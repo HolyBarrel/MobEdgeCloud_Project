@@ -30,9 +30,11 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
     - Verified on the emulator: build, unit tests, instrumented tests, lint, and scripted `adb` key injection (hold and release, repeats, the 5 s timeout, the notification shade, Home, screen off, rotation while armed, volume pass-through in Idle).
     - **On the user's physical phone** (27 Nov 2026, debug APK sideloaded), the user reported that it works: the button works, the app responds quickly, and the shortest press-to-release seen was about 50 ms. The interruption cancels and the comfort of a full throwing motion weren't reported separately.
     - The user later asked for the remaining boxes to be ticked without an item-by-item phone report; the closing comment says which checks rest on the emulator.
-  - **#3, sensor recording, is implemented** (27 Nov 2026), uncommitted until the user's phone check. Its rules are under "Sensor recording" below.
+  - **#3, sensor recording, is implemented and committed** (29 Nov 2026), with one "Done when" box still open. Its rules are under "Sensor recording" below.
     - Verified on the emulator: build, unit tests, instrumented tests, lint, the sensor list (all three present), per-stream stats for an injected throw (100 Hz, about 5 ms mean delivery lag), and 0 events while in the background.
-  - Next: the phone check for #3, then #4.
+    - **On the user's phone** (29 Nov 2026, five screenshots): the sensor list, two captured throws with their rates and delivery lags, a "held too long" cancel followed by a normal throw, and the last throw's stats kept after disarming. The numbers are under "Sensor recording" below.
+    - Still open: the background check on the phone. The last screenshot showed 0 events, but also "No throws yet", so the app had restarted and its counter with it. It needs a leave with Home (Back destroys the Activity on this phone's Android version), a wait and a return.
+  - Next: the background check for #3 on the phone, then #4.
 - Tests: `CaptureMachineTest` (JVM, the throw button's rules), `SampleBufferTest` (JVM, ring wrap-around, capacity bound, pre-roll cutoff, rate), `MainViewModelTest` (JVM, key consumption, the hold timer and recorder calls, using `MainDispatcherRule` and the mock `FakeRecorder`) and `MainActivityTest` (instrumented: arms capture, injects a volume-down press through the system's input pipeline, and checks the sensor list and gesture stats), plus the template examples.
 - There is no backend code in the repo yet. When it's added, record its location and commands here.
 
@@ -162,6 +164,18 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
 - Between throws each stream fills a pre-roll ring. On the press, the samples from the last 500 ms move into the gesture log, which takes everything up to the release. Buffers are sized for 500 Hz; the log holds the pre-roll plus the 5 s maximum hold and counts drops.
 - A captured throw keeps its samples in the recorder until the next press; a cancelled one is cleared. The ViewModel only gets `StreamStats`: count, rate, mean and max delivery lag (`elapsedRealtimeNanos()` at delivery minus `SensorEvent.timestamp`, over the samples after the press) and drops.
 - `eventsWhileStopped` counts events sampled after `stop()` returned; the screen shows it, and it must stay 0.
+- **The user's phone** is a Huawei P20 Pro, reported by the app as `HUAWEI CLT-L29`. Its sensors:
+  - accelerometer: `accelerometer-icm20690` (invensense),
+  - gyroscope: `gyroscope-icm20690` (invensense),
+  - game rotation vector: `game Rotation Vector` (huawei).
+- Measured on that phone for two real throws (29 Nov 2026, held 1400 ms and 1264 ms, read from screenshots):
+  - Accelerometer and gyroscope: 250.0 Hz with equal sample counts (438 and 405). That's faster than the 200 Hz requested, so the request is only a hint on this phone.
+  - Game rotation vector: 100.0 Hz (175 and 162 samples). Orientation arrives at 0.4 times the rate of the other two streams.
+  - Delivery lag: mean 7.6–9.2 ms, max 18.7 ms, so the sensor timestamps are on the `elapsedRealtimeNanos()` base. No drops.
+- **The pre-roll before the press is about 350 ms on the phone, not 500 ms.** Each gesture log spanned about 150 ms less than the hold plus 500 ms, on both throws and all three streams.
+  - `beginGesture()` cuts the pre-roll 500 ms before the time of the call, not before the press's event time.
+  - The likely cause is that Android holds a volume-down key-down for 150 ms before dispatching it, to detect the screenshot chord with the power key. Key-ups aren't held. This is inferred from the sample counts, not measured directly.
+  - No samples are lost and the release time is unaffected. #4 should cut the pre-roll from the converted press time instead.
 
 ### Motion processing (backend, pure functions)
 

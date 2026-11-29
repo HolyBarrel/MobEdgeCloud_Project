@@ -9,11 +9,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.rules.TestWatcher
 import org.junit.runner.Description
 
-/**
- * JVM unit tests have no Android main thread. This rule replaces the main dispatcher with a test
- * dispatcher whose virtual clock the test controls. viewModelScope runs on it, so the ViewModel's
- * 5 s hold timer can be tested without waiting 5 real seconds.
- */
+/** Replaces the main dispatcher with a test dispatcher on a virtual clock during each test. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainDispatcherRule(
     private val dispatcher: TestDispatcher = StandardTestDispatcher(),

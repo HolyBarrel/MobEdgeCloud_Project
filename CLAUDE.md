@@ -26,11 +26,14 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
   - Verified on the `Medium_Phone_API_37.0` emulator (API 37): build, unit tests, instrumented tests, cold launch, and state surviving rotation.
   - Stage 0 itself never ran on a phone. The app's first phone run came with #2 (below).
 - **Stage 1 (Capture) is in progress** on branch `feature/stage1-capture`, as GitHub issues #2–#7 in the "Stage 1: Capture" milestone. Implement one issue at a time, and only when asked. Don't start later stages unless asked.
-  - **#2, the volume-down throw button, is implemented** (27 Nov 2026) and replaced the Stage 0 tap counter. Its rules are under "Controller and calibration" below.
+  - **#2, the volume-down throw button, is done** (closed 27 Nov 2026) and replaced the Stage 0 tap counter. Its rules are under "Controller and calibration" below.
     - Verified on the emulator: build, unit tests, instrumented tests, lint, and scripted `adb` key injection (hold and release, repeats, the 5 s timeout, the notification shade, Home, screen off, rotation while armed, volume pass-through in Idle).
     - **On the user's physical phone** (27 Nov 2026, debug APK sideloaded), the user reported that it works: the button works, the app responds quickly, and the shortest press-to-release seen was about 50 ms. The interruption cancels and the comfort of a full throwing motion weren't reported separately.
-  - Next: #3, sensor recording.
-- Tests: `CaptureMachineTest` (JVM, the throw button's rules), `MainViewModelTest` (JVM, key consumption and the hold timer, using `MainDispatcherRule`) and `MainActivityTest` (instrumented: arms capture and injects a volume-down press through the system's input pipeline), plus the template examples.
+    - The user later asked for the remaining boxes to be ticked without an item-by-item phone report; the closing comment says which checks rest on the emulator.
+  - **#3, sensor recording, is implemented** (27 Nov 2026), uncommitted until the user's phone check. Its rules are under "Sensor recording" below.
+    - Verified on the emulator: build, unit tests, instrumented tests, lint, the sensor list (all three present), per-stream stats for an injected throw (100 Hz, about 5 ms mean delivery lag), and 0 events while in the background.
+  - Next: the phone check for #3, then #4.
+- Tests: `CaptureMachineTest` (JVM, the throw button's rules), `SampleBufferTest` (JVM, ring wrap-around, capacity bound, pre-roll cutoff, rate), `MainViewModelTest` (JVM, key consumption, the hold timer and recorder calls, using `MainDispatcherRule` and the mock `FakeRecorder`) and `MainActivityTest` (instrumented: arms capture, injects a volume-down press through the system's input pipeline, and checks the sensor list and gesture stats), plus the template examples.
 - There is no backend code in the repo yet. When it's added, record its location and commands here.
 
 ## Sources of truth
@@ -149,6 +152,16 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - The landmark's distance is irrelevant.
   - Calibration only defines a coordinate frame. It must never snap the flight toward the landmark or the basket.
 - Track relative orientation from the aiming pose to the throwing grip. Recalibrate when the sensor session restarts or the reference is lost. The game rotation vector drifts, so don't assume a calibration can be reused indefinitely.
+
+### Sensor recording (#3, as implemented)
+
+- `capture/SensorRecorder.kt` implements the pure `MotionRecorder` interface (`capture/MotionRecorder.kt`); `MainViewModel` owns it, created in `MainActivity` through a `viewModelFactory` on the application context, so the samples survive rotation.
+- Streams: `TYPE_ACCELEROMETER` (m/s², gravity included), `TYPE_GYROSCOPE` (rad/s) and `TYPE_GAME_ROTATION_VECTOR` (quaternion x, y, z, w). Device axes, natural orientation. Missing sensors are listed as missing and the others still record.
+- Requested period: 5000 µs (200 Hz), the cap for apps targeting Android 12+ without `HIGH_SAMPLING_RATE_SENSORS`. The emulator delivers 100 Hz.
+- Listeners are registered in `onStart` and unregistered in `onStop`. Events arrive on a `HandlerThread` and are copied into `SampleBuffer`s (preallocated primitive arrays) under one lock.
+- Between throws each stream fills a pre-roll ring. On the press, the samples from the last 500 ms move into the gesture log, which takes everything up to the release. Buffers are sized for 500 Hz; the log holds the pre-roll plus the 5 s maximum hold and counts drops.
+- A captured throw keeps its samples in the recorder until the next press; a cancelled one is cleared. The ViewModel only gets `StreamStats`: count, rate, mean and max delivery lag (`elapsedRealtimeNanos()` at delivery minus `SensorEvent.timestamp`, over the samples after the press) and drops.
+- `eventsWhileStopped` counts events sampled after `stop()` returned; the screen shows it, and it must stay 0.
 
 ### Motion processing (backend, pure functions)
 
@@ -289,6 +302,7 @@ These come from the design conversation. Don't re-propose a rejected option with
 7. Mark versions with git tags once an iteration delivers useful, working functionality, such as a finished stage or a completion level. Stage 0 is deliberately untagged.
    - The naming scheme isn't agreed yet. Before the first tag, propose one (for example an annotated `v0.1.0`) and agree on it with the user, including whether `versionName`/`versionCode` in `app/build.gradle.kts` follow the tags.
    - Confirm the tag name and target commit before pushing a tag.
-8. Work on one branch per stage, created from `main` and named `feature/stage<N>-<milestone>`: Stage 1 is `feature/stage1-capture`, and Stage 0 used `setup/stage0-wiring`. Implement the stage's issues on that branch one at a time.
+8. Code comments: KDoc `/** … */` on declarations and `//` on non-obvious lines, each one present-tense sentence stating what the code does, with units and time bases where they apply. No rationale, history, analogies, or references to issues, stages, plans, docs or other external things; that context goes here or in the issues. Generated template files are left as they are.
+9. Work on one branch per stage, created from `main` and named `feature/stage<N>-<milestone>`: Stage 1 is `feature/stage1-capture`, and Stage 0 used `setup/stage0-wiring`. Implement the stage's issues on that branch one at a time.
    - Always work towards the remote repo. After each commit, push the stage branch to `origin` and check that it arrived.
    - Then update the issue. Tick only the "Done when" items that were actually verified, and comment with the commit, the changes, any deviations from the plan, what was verified (and where), and what's still open.

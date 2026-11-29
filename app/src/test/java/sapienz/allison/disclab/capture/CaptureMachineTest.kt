@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import sapienz.allison.disclab.capture.CaptureMachine.MAX_HOLD_MS
 
-/** The throw button's rules (issue #2). Times are made-up uptime milliseconds. */
+/** Tests [CaptureMachine]; times are arbitrary ms values. */
 class CaptureMachineTest {
     private val idle = CaptureState()
     private val ready = CaptureState(phase = CapturePhase.Ready)

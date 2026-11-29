@@ -1,0 +1,99 @@
+package sapienz.allison.disclab.capture
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import sapienz.allison.disclab.capture.SampleBuffer.WhenFull
+
+/** Tests [SampleBuffer]; timestamps are arbitrary ns values. */
+class SampleBufferTest {
+    private fun SampleBuffer.times() = (0 until size).map { timeAt(it) }
+
+    private fun SampleBuffer.addAll(vararg times: Long) =
+        times.forEach { add(it, floatArrayOf(it.toFloat(), -it.toFloat(), 0f)) }
+
+    @Test
+    fun ringWrapsAroundAndKeepsTheNewestInOrder() {
+        val ring = SampleBuffer(capacity = 3, width = 3, WhenFull.OVERWRITE_OLDEST)
+        ring.addAll(1, 2, 3, 4, 5)
+
+        assertEquals(3, ring.size)
+        assertEquals(listOf(3L, 4L, 5L), ring.times())
+        assertEquals(4f, ring.valueAt(1, axis = 0))
+        assertEquals(-5f, ring.valueAt(2, axis = 1))
+        assertEquals(0, ring.dropped)
+    }
+
+    @Test
+    fun logStopsAtItsCapacityAndCountsTheDrops() {
+        val log = SampleBuffer(capacity = 3, width = 3, WhenFull.DROP_NEWEST)
+        log.addAll(1, 2, 3, 4, 5)
+
+        assertEquals(3, log.size)
+        assertEquals(listOf(1L, 2L, 3L), log.times())
+        assertEquals(2, log.dropped)
+    }
+
+    @Test
+    fun movingAWrappedRingKeepsTimeOrderAndEmptiesIt() {
+        val ring = SampleBuffer(capacity = 3, width = 3, WhenFull.OVERWRITE_OLDEST)
+        val log = SampleBuffer(capacity = 10, width = 3, WhenFull.DROP_NEWEST)
+        ring.addAll(1, 2, 3, 4)
+        log.addAll(0)
+
+        ring.moveTo(log)
+        log.addAll(5)
+
+        assertEquals(0, ring.size)
+        assertEquals(listOf(0L, 2L, 3L, 4L, 5L), log.times())
+        assertEquals(-3f, log.valueAt(2, axis = 1))
+    }
+
+    @Test
+    fun movingSkipsSamplesBeforeTheCutoff() {
+        val ring = SampleBuffer(capacity = 5, width = 3, WhenFull.OVERWRITE_OLDEST)
+        val log = SampleBuffer(capacity = 10, width = 3, WhenFull.DROP_NEWEST)
+        ring.addAll(1, 2, 3, 4)
+
+        ring.moveTo(log, sinceNs = 3)
+
+        assertEquals(0, ring.size)
+        assertEquals(listOf(3L, 4L), log.times())
+    }
+
+    @Test
+    fun extraValuesAreIgnoredAndMissingOnesAreNaN() {
+        val buffer = SampleBuffer(capacity = 2, width = 4, WhenFull.DROP_NEWEST)
+        buffer.add(1, floatArrayOf(1f, 2f, 3f))
+        buffer.add(2, floatArrayOf(1f, 2f, 3f, 4f, 5f))
+
+        assertTrue(buffer.valueAt(0, axis = 3).isNaN())
+        assertEquals(4f, buffer.valueAt(1, axis = 3))
+    }
+
+    @Test
+    fun clearEmptiesTheBufferAndResetsTheDrops() {
+        val log = SampleBuffer(capacity = 1, width = 3, WhenFull.DROP_NEWEST)
+        log.addAll(1, 2)
+        log.clear()
+
+        assertEquals(0, log.size)
+        assertEquals(0, log.dropped)
+        log.addAll(7)
+        assertEquals(listOf(7L), log.times())
+    }
+
+    @Test
+    fun rateIsTheMeanOverTheBufferedSpan() {
+        val log = SampleBuffer(capacity = 10, width = 3, WhenFull.DROP_NEWEST)
+        assertNull(log.rateHz())
+
+        log.addAll(0)
+        assertNull(log.rateHz())
+
+        // Five samples 5 ms apart give 200 Hz.
+        log.addAll(5_000_000, 10_000_000, 15_000_000, 20_000_000)
+        assertEquals(200.0, log.rateHz()!!, 1e-9)
+    }
+}

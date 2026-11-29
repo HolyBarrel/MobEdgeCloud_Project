@@ -5,6 +5,8 @@ import android.view.KeyEvent
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -13,7 +15,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Launches the real Activity and checks the key -> ViewModel -> screen wiring end to end. */
+/** Tests [MainActivity] with injected volume-down events and real sensors. */
 @RunWith(AndroidJUnit4::class)
 class MainActivityTest {
     @get:Rule
@@ -23,6 +25,8 @@ class MainActivityTest {
     fun armsAndCapturesAVolumeDownPress() {
         composeRule.onNodeWithText("DiscLab").assertExists()
         composeRule.onNodeWithText("No throws yet.").assertExists()
+        composeRule.onNodeWithText("Sensors on", substring = true).assertExists()
+        composeRule.onNodeWithText("while in the background: 0", substring = true).assertExists()
 
         composeRule.onNodeWithText("Arm capture").performClick()
         composeRule.onNodeWithText("Disarm").assertIsEnabled()
@@ -35,16 +39,13 @@ class MainActivityTest {
 
         composeRule.onNodeWithText("Last throw: captured").assertExists()
         composeRule.onNodeWithText("Held for", substring = true).assertExists()
+        composeRule.onAllNodesWithText("samples", substring = true).onFirst().assertExists()
 
         composeRule.onNodeWithText("Disarm").performClick()
         composeRule.onNodeWithText("Arm capture").assertExists()
     }
 
-    /**
-     * Injects a volume-down event through the system's input pipeline, as a real key press would
-     * arrive, and waits until the app has handled it. The times must be real: the system drops
-     * key events that are more than a few seconds old.
-     */
+    /** Injects a volume-down [action] with [downTime] and the current event time, and waits for it. */
     private fun sendVolumeDown(action: Int, downTime: Long) {
         val event = KeyEvent(
             downTime,

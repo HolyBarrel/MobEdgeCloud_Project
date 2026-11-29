@@ -1,6 +1,7 @@
 package sapienz.allison.disclab
 
 import android.content.pm.ActivityInfo
+import android.hardware.SensorManager
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.WindowManager
@@ -15,19 +16,25 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import sapienz.allison.disclab.capture.CancelReason
 import sapienz.allison.disclab.capture.CapturePhase
+import sapienz.allison.disclab.capture.SensorRecorder
 import sapienz.allison.disclab.capture.ThrowKey
 import sapienz.allison.disclab.ui.theme.DiscLabTheme
 
-/**
- * The Android-facing side of the screen. It receives the hardware key and the lifecycle
- * callbacks, turns them into plain events for [MainViewModel], and hosts [MainScreen].
- */
+/** Hosts [MainScreen] and forwards key, lifecycle and focus events to [MainViewModel]. */
 class MainActivity : ComponentActivity() {
-    // The Activity owns the ViewModel because the Activity is what receives the volume key. The
-    // same instance survives rotation and other configuration changes.
-    private val viewModel: MainViewModel by viewModels()
+    /** ViewModel created with a [SensorRecorder] on the application context. */
+    private val viewModel: MainViewModel by viewModels {
+        viewModelFactory {
+            initializer {
+                val sensorManager = applicationContext.getSystemService(SensorManager::class.java)
+                MainViewModel(SensorRecorder(sensorManager))
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,15 +57,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // Volume-down is the throw button. Android calls onKeyDown and onKeyUp for keys no view
-    // handled, before its own volume handling, so returning true keeps the key from changing the
-    // volume. The ViewModel decides, and it consumes the key only while capture is armed. These
-    // two callbacks are used instead of dispatchKeyEvent: androidx's ComponentActivity marks its
-    // dispatchKeyEvent override as library-internal, and lint reports overriding it as an error.
-    //
-    // getEventTime() is in the SystemClock.uptimeMillis() base. It's stored as-is, and #4
-    // converts it to the sensor clock.
-
+    /** Forwards a volume-down key-down to the ViewModel; returns true when the key is consumed. */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN &&
             viewModel.onThrowKey(ThrowKey.Down(event.eventTime, event.repeatCount))
@@ -68,6 +67,7 @@ class MainActivity : ComponentActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
+    /** Forwards a volume-down key-up to the ViewModel; returns true when the key is consumed. */
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN &&
             viewModel.onThrowKey(ThrowKey.Up(event.eventTime, canceled = event.isCanceled))
@@ -77,24 +77,31 @@ class MainActivity : ComponentActivity() {
         return super.onKeyUp(keyCode, event)
     }
 
-    // Switching apps and locking the screen both pause the Activity. onStop always follows
-    // onPause, so cancelling here covers stopping too.
+    /** Starts sensor streaming. */
+    override fun onStart() {
+        super.onStart()
+        viewModel.onScreenStarted()
+    }
+
+    /** Stops sensor streaming. */
+    override fun onStop() {
+        viewModel.onScreenStopped()
+        super.onStop()
+    }
+
+    /** Cancels an active throw. */
     override fun onPause() {
         super.onPause()
         viewModel.onInterrupted(CancelReason.APP_PAUSED)
     }
 
-    // The notification shade and system dialogs take window focus without pausing the Activity.
+    /** Cancels an active throw when the window loses focus. */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus) viewModel.onInterrupted(CancelReason.FOCUS_LOST)
     }
 
-    /**
-     * While capture is armed, keeps the screen on and the orientation fixed. A screen timeout
-     * would pause the Activity. A rotation would recreate it, which also passes through onPause.
-     * Either one would cancel the throw.
-     */
+    /** Keeps the screen on and locks the orientation while [armed]; clears both otherwise. */
     private fun holdWindowForCapture(armed: Boolean) {
         if (armed) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

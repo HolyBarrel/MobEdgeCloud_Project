@@ -23,4 +23,16 @@
     <string name="cancel_app_paused">app paused</string>
     <string name="cancel_focus_lost">app lost focus</string>
     <string name="cancel_held_too_long">held too long</string>
+
+    <!-- Sensors (#3) -->
+    <string name="stream_accelerometer">Accelerometer</string>
+    <string name="stream_gyroscope">Gyroscope</string>
+    <string name="stream_game_rotation_vector">Game rotation vector</string>
+    <string name="sensors_on">Sensors on %1$s</string>
+    <string name="sensor_available">%1$s: %2$s (%3$s)</string>
+    <string name="sensor_missing">%1$s: missing</string>
+    <string name="events_while_stopped">Sensor events while in the background: %1$d</string>
+    <string name="stream_stats">%1$s: samples %2$d, %3$.1f Hz, lag %4$.1f ms (max %5$.1f)</string>
+    <string name="stream_samples_only">%1$s: samples %2$d</string>
+    <string name="stream_dropped">%1$s: samples dropped %2$d</string>
 </resources>

@@ -1,0 +1,87 @@
+package sapienz.allison.disclab.capture
+
+/**
+ * Motion sensor stream in device axes (x right, y up, z out of the screen, natural orientation);
+ * [width] is the number of values per sample.
+ */
+enum class MotionStream(val width: Int) {
+    /** `TYPE_ACCELEROMETER`: x, y, z in m/s², gravity included. */
+    ACCELEROMETER(3),
+
+    /** `TYPE_GYROSCOPE`: angular rate about x, y, z in rad/s. */
+    GYROSCOPE(3),
+
+    /** `TYPE_GAME_ROTATION_VECTOR`: orientation quaternion x, y, z, w, unitless. */
+    GAME_ROTATION_VECTOR(4),
+}
+
+/** Metadata of one sensor. */
+data class SensorDetails(
+    /** `Sensor.getStringType()`. */
+    val type: String,
+    val name: String,
+    val vendor: String,
+    val version: Int,
+    /** Resolution in the stream's units. */
+    val resolution: Float,
+    /** Maximum range in the stream's units. */
+    val maximumRange: Float,
+    /** Shortest supported sampling period in µs; 0 for on-change sensors. */
+    val minDelayUs: Int,
+    /** Requested sampling period in µs. */
+    val requestedPeriodUs: Int,
+)
+
+/** A [stream] and its sensor's [details], or null [details] when the device lacks the sensor. */
+data class SensorInfo(val stream: MotionStream, val details: SensorDetails?)
+
+/** Statistics of one stream over the last captured gesture. */
+data class StreamStats(
+    val stream: MotionStream,
+    /** Number of samples, pre-roll included. */
+    val samples: Int,
+    /** Mean sampling rate in Hz; null with fewer than two samples. */
+    val rateHz: Double?,
+    /**
+     * Mean delivery lag in ms (elapsedRealtimeNanos at delivery minus the sample timestamp) over
+     * the samples after the press; null without such samples.
+     */
+    val meanLagMs: Double?,
+    /** Maximum delivery lag in ms; null without samples after the press. */
+    val maxLagMs: Double?,
+    /** Number of samples discarded because the gesture log was full. */
+    val dropped: Int,
+)
+
+/**
+ * Records motion sensor samples while started and keeps the samples of one gesture; sample
+ * timestamps are in ns (elapsedRealtimeNanos base).
+ */
+interface MotionRecorder {
+    /** Manufacturer and model of the device. */
+    val deviceModel: String
+
+    /** One entry per [MotionStream], in declaration order. */
+    val sensors: List<SensorInfo>
+
+    /** Number of sensor events sampled while stopped. */
+    val eventsWhileStopped: Int
+
+    /** Starts streaming every available sensor into the pre-roll. */
+    fun start()
+
+    /** Stops streaming. */
+    fun stop()
+
+    /** Moves the pre-roll into the gesture log and appends new samples to the log. */
+    fun beginGesture()
+
+    /** Stops appending to the gesture log and returns its per-stream statistics. */
+    fun finishGesture(): List<StreamStats>
+
+    /** Stops appending to the gesture log and clears it. */
+    fun discardGesture()
+
+    /** Stops streaming and releases the recorder's resources. */
+    fun close()
+}

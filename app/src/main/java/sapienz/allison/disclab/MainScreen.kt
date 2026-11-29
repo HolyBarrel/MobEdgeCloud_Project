@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -22,15 +24,13 @@ import sapienz.allison.disclab.capture.CancelReason
 import sapienz.allison.disclab.capture.CaptureMachine
 import sapienz.allison.disclab.capture.CapturePhase
 import sapienz.allison.disclab.capture.CaptureState
+import sapienz.allison.disclab.capture.MotionStream
+import sapienz.allison.disclab.capture.SensorInfo
+import sapienz.allison.disclab.capture.StreamStats
 import sapienz.allison.disclab.capture.ThrowOutcome
 import sapienz.allison.disclab.ui.theme.DiscLabTheme
 
-/**
- * Stateless screen: it draws [state] and forwards taps to [onArm] and [onDisarm]. It knows nothing
- * about the ViewModel, which keeps it previewable and testable on its own.
- *
- * Plain text for now; issue #5 turns it into a diagnostics screen.
- */
+/** Renders [state] and forwards button taps to [onArm] and [onDisarm]. */
 @Composable
 fun MainScreen(
     state: MainUiState,
@@ -42,6 +42,7 @@ fun MainScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -72,17 +73,78 @@ fun MainScreen(
                 Text(text = stringResource(R.string.arm_capture))
             }
         } else {
-            // Disabled while recording, so a palm on the screen can't end a throw.
+            // Disarm is disabled while recording.
             OutlinedButton(onClick = onDisarm, enabled = capture.phase == CapturePhase.Ready) {
                 Text(text = stringResource(R.string.disarm_capture))
             }
         }
         Spacer(Modifier.height(32.dp))
         LastThrow(capture.lastThrow)
+        GestureStats(state.lastGesture)
+        Spacer(Modifier.height(32.dp))
+        Sensors(state.deviceModel, state.sensors, state.eventsWhileStopped)
     }
 }
 
-/** The outcome of the most recent throw: its press and release times, or why it was cancelled. */
+/** Shows the sample count, rate and delivery lag of each entry in [streams]. */
+@Composable
+private fun GestureStats(streams: List<StreamStats>) {
+    for (stats in streams) {
+        val label = stringResource(stats.stream.label())
+        val rateHz = stats.rateHz
+        val meanLagMs = stats.meanLagMs
+        val maxLagMs = stats.maxLagMs
+        Text(
+            text = if (rateHz != null && meanLagMs != null && maxLagMs != null) {
+                stringResource(R.string.stream_stats, label, stats.samples, rateHz, meanLagMs, maxLagMs)
+            } else {
+                stringResource(R.string.stream_samples_only, label, stats.samples)
+            },
+            style = MaterialTheme.typography.bodySmall,
+        )
+        if (stats.dropped > 0) {
+            Text(
+                text = stringResource(R.string.stream_dropped, label, stats.dropped),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+/** Shows [deviceModel], each sensor's name and vendor or "missing", and [eventsWhileStopped]. */
+@Composable
+private fun Sensors(deviceModel: String, sensors: List<SensorInfo>, eventsWhileStopped: Int) {
+    Text(
+        text = stringResource(R.string.sensors_on, deviceModel),
+        style = MaterialTheme.typography.titleSmall,
+    )
+    for (sensor in sensors) {
+        val label = stringResource(sensor.stream.label())
+        val details = sensor.details
+        Text(
+            text = if (details != null) {
+                stringResource(R.string.sensor_available, label, details.name, details.vendor)
+            } else {
+                stringResource(R.string.sensor_missing, label)
+            },
+            style = MaterialTheme.typography.bodySmall,
+            textAlign = TextAlign.Center,
+        )
+    }
+    Text(
+        text = stringResource(R.string.events_while_stopped, eventsWhileStopped),
+        style = MaterialTheme.typography.bodySmall,
+    )
+}
+
+@StringRes
+private fun MotionStream.label(): Int = when (this) {
+    MotionStream.ACCELEROMETER -> R.string.stream_accelerometer
+    MotionStream.GYROSCOPE -> R.string.stream_gyroscope
+    MotionStream.GAME_ROTATION_VECTOR -> R.string.stream_game_rotation_vector
+}
+
+/** Shows the press and release times of [outcome], or its cancel reason. */
 @Composable
 private fun LastThrow(outcome: ThrowOutcome?) {
     when (outcome) {

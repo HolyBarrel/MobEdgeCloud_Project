@@ -12,17 +12,12 @@ import org.junit.Test
 import sapienz.allison.disclab.capture.CancelReason
 import sapienz.allison.disclab.capture.CaptureMachine.MAX_HOLD_MS
 import sapienz.allison.disclab.capture.CapturePhase
+import sapienz.allison.disclab.capture.CaptureState
+import sapienz.allison.disclab.capture.StreamStats
 import sapienz.allison.disclab.capture.ThrowKey
 import sapienz.allison.disclab.capture.ThrowOutcome
 
-/**
- * The ViewModel's own jobs: which keys it consumes, and the hold timer. The state machine's rules
- * are covered in CaptureMachineTest.
- *
- * Key times are made-up uptime milliseconds. The timer runs on the test dispatcher's virtual
- * clock instead.
- */
-// advanceTimeBy and runCurrent are still marked experimental in kotlinx-coroutines-test 1.9.0.
+/** Tests [MainViewModel] with a [FakeRecorder]; key times are arbitrary ms values. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModelTest {
     @get:Rule
@@ -31,14 +26,61 @@ class MainViewModelTest {
     private val MainViewModel.capture get() = uiState.value.capture
 
     @Test
-    fun startsIdleWithNoThrows() {
-        assertEquals(MainUiState(), MainViewModel().uiState.value)
-        assertEquals(CapturePhase.Idle, MainViewModel().capture.phase)
+    fun startsIdleWithNoThrowsAndListsTheSensors() {
+        val recorder = FakeRecorder()
+        val state = MainViewModel(recorder).uiState.value
+
+        assertEquals(CaptureState(), state.capture)
+        assertEquals("Test Phone", state.deviceModel)
+        assertEquals(recorder.sensors, state.sensors)
+        assertEquals(emptyList<StreamStats>(), state.lastGesture)
+    }
+
+    @Test
+    fun theRecorderRunsWhileTheScreenIsVisible() {
+        val recorder = FakeRecorder()
+        val viewModel = MainViewModel(recorder)
+
+        recorder.eventsWhileStopped = 3
+        viewModel.onScreenStarted()
+        viewModel.onScreenStopped()
+
+        assertEquals(listOf("start", "stop"), recorder.calls)
+        assertEquals(3, viewModel.uiState.value.eventsWhileStopped)
+    }
+
+    @Test
+    fun aCapturedThrowKeepsItsGestureAndShowsItsStats() {
+        val recorder = FakeRecorder()
+        val viewModel = MainViewModel(recorder)
+        viewModel.onArm()
+
+        viewModel.onThrowKey(ThrowKey.Down(1_000, repeatCount = 0))
+        viewModel.onThrowKey(ThrowKey.Down(1_500, repeatCount = 1))
+        viewModel.onThrowKey(ThrowKey.Up(1_600, canceled = false))
+
+        assertEquals(listOf("begin", "finish"), recorder.calls)
+        assertEquals(recorder.stats, viewModel.uiState.value.lastGesture)
+    }
+
+    @Test
+    fun aCancelledThrowDropsItsGestureAndClearsTheStats() {
+        val recorder = FakeRecorder()
+        val viewModel = MainViewModel(recorder)
+        viewModel.onArm()
+        viewModel.onThrowKey(ThrowKey.Down(1_000, repeatCount = 0))
+        viewModel.onThrowKey(ThrowKey.Up(1_600, canceled = false))
+
+        viewModel.onThrowKey(ThrowKey.Down(2_000, repeatCount = 0))
+        viewModel.onInterrupted(CancelReason.APP_PAUSED)
+
+        assertEquals(listOf("begin", "finish", "begin", "discard"), recorder.calls)
+        assertEquals(emptyList<StreamStats>(), viewModel.uiState.value.lastGesture)
     }
 
     @Test
     fun volumeDownBelongsToDiscLabOnlyWhileArmed() {
-        val viewModel = MainViewModel()
+        val viewModel = MainViewModel(FakeRecorder())
 
         assertFalse(viewModel.onThrowKey(ThrowKey.Down(1_000, repeatCount = 0)))
         assertFalse(viewModel.onThrowKey(ThrowKey.Up(1_100, canceled = false)))
@@ -53,7 +95,7 @@ class MainViewModelTest {
 
     @Test
     fun holdingPastTheMaximumCancelsWithoutAKeyUp() = runTest {
-        val viewModel = MainViewModel()
+        val viewModel = MainViewModel(FakeRecorder())
         viewModel.onArm()
         viewModel.onThrowKey(ThrowKey.Down(1_000, repeatCount = 0))
 
@@ -72,7 +114,7 @@ class MainViewModelTest {
 
     @Test
     fun anEarlierThrowsTimerDoesNotCancelTheNextThrow() = runTest {
-        val viewModel = MainViewModel()
+        val viewModel = MainViewModel(FakeRecorder())
         viewModel.onArm()
 
         viewModel.onThrowKey(ThrowKey.Down(1_000, repeatCount = 0))

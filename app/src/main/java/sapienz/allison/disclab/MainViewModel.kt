@@ -14,61 +14,102 @@ import sapienz.allison.disclab.capture.CaptureEvent
 import sapienz.allison.disclab.capture.CaptureMachine
 import sapienz.allison.disclab.capture.CapturePhase
 import sapienz.allison.disclab.capture.CaptureState
+import sapienz.allison.disclab.capture.MotionRecorder
+import sapienz.allison.disclab.capture.SensorInfo
+import sapienz.allison.disclab.capture.StreamStats
 import sapienz.allison.disclab.capture.ThrowKey
+import sapienz.allison.disclab.capture.ThrowOutcome
 
-/**
- * Everything [MainScreen] needs to draw itself. It is immutable: the ViewModel publishes a new
- * copy on every change instead of mutating this one.
- */
+/** State rendered by [MainScreen]. */
 data class MainUiState(
+    /** Throw button state. */
     val capture: CaptureState = CaptureState(),
+    /** Manufacturer and model of the device. */
+    val deviceModel: String = "",
+    /** Availability and metadata of each motion sensor. */
+    val sensors: List<SensorInfo> = emptyList(),
+    /** Per-stream statistics of the last captured throw; empty after a cancel. */
+    val lastGesture: List<StreamStats> = emptyList(),
+    /** Number of sensor events sampled while the recorder was stopped. */
+    val eventsWhileStopped: Int = 0,
 )
 
-/**
- * Owns the screen state and drives the throw button's state machine. Android keeps one instance
- * alive across configuration changes, so the state survives while the Activity is recreated.
- *
- * Input arrives as plain events. MainActivity forwards volume-down, pauses and focus loss, and the
- * screen forwards taps. Each event goes through the pure [CaptureMachine.transition], and the
- * result is published on [uiState]. The UI only reads that state and never changes it directly
- * (unidirectional data flow).
- *
- * Every event arrives on the main thread. The hold timer does too, because [viewModelScope] runs on
- * the main dispatcher.
- */
-class MainViewModel : ViewModel() {
-    private val _uiState = MutableStateFlow(MainUiState())
+/** Runs [CaptureMachine] on incoming events, drives [recorder] and publishes [uiState]. */
+class MainViewModel(private val recorder: MotionRecorder) : ViewModel() {
+    private val _uiState = MutableStateFlow(
+        MainUiState(deviceModel = recorder.deviceModel, sensors = recorder.sensors),
+    )
+
+    /** Current screen state. */
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
-    /** Cancels a press held past [CaptureMachine.MAX_HOLD_MS], even when no key-up arrives. */
+    /** Timer that cancels a hold after [CaptureMachine.MAX_HOLD_MS]. */
     private var holdTimer: Job? = null
 
+    /** Arms capture. */
     fun onArm() = handle(CaptureEvent.Arm)
 
+    /** Disarms capture. */
     fun onDisarm() = handle(CaptureEvent.Disarm)
 
-    /**
-     * Handles one volume-down event. Returns true when DiscLab consumes the key, which keeps it
-     * from changing the volume, and false to hand it back to the system.
-     */
+    /** Applies [key]; returns true when the key is consumed. */
     fun onThrowKey(key: ThrowKey): Boolean {
         val consumed = CaptureMachine.consumesThrowKey(_uiState.value.capture.phase)
         handle(key)
         return consumed
     }
 
-    /** The Activity paused or lost window focus. This cancels a throw in progress. */
+    /** Cancels an active throw for [reason]. */
     fun onInterrupted(reason: CancelReason) = handle(CaptureEvent.Interrupted(reason))
 
+    /** Starts the recorder and refreshes [MainUiState.eventsWhileStopped]. */
+    fun onScreenStarted() {
+        recorder.start()
+        _uiState.update { it.copy(eventsWhileStopped = recorder.eventsWhileStopped) }
+    }
+
+    /** Stops the recorder. */
+    fun onScreenStopped() = recorder.stop()
+
+    /** Closes the recorder. */
+    override fun onCleared() = recorder.close()
+
+    /** Applies [event] to the state machine and publishes the result. */
     private fun handle(event: CaptureEvent) {
         val before = _uiState.value.capture
         val after = CaptureMachine.transition(before, event)
         if (after == before) return
-        _uiState.update { it.copy(capture = after) }
+        val gesture = updateRecorder(before.phase, after)
+        _uiState.update { it.copy(capture = after, lastGesture = gesture ?: it.lastGesture) }
         updateHoldTimer(before.phase, after.phase)
     }
 
-    /** Starts the hold timer when a throw starts, and stops it when the throw ends. */
+    /**
+     * Begins the recorder's gesture when recording starts, and finishes or discards it when
+     * recording ends; returns the new gesture statistics, or null when they are unchanged.
+     */
+    private fun updateRecorder(before: CapturePhase, after: CaptureState): List<StreamStats>? {
+        val wasRecording = before is CapturePhase.Recording
+        val isRecording = after.phase is CapturePhase.Recording
+        return when {
+            isRecording && !wasRecording -> {
+                recorder.beginGesture()
+                null
+            }
+
+            wasRecording && !isRecording ->
+                if (after.lastThrow is ThrowOutcome.Captured) {
+                    recorder.finishGesture()
+                } else {
+                    recorder.discardGesture()
+                    emptyList()
+                }
+
+            else -> null
+        }
+    }
+
+    /** Starts the hold timer when recording starts and cancels it when recording ends. */
     private fun updateHoldTimer(before: CapturePhase, after: CapturePhase) {
         if (after is CapturePhase.Recording && before !is CapturePhase.Recording) {
             holdTimer = viewModelScope.launch {

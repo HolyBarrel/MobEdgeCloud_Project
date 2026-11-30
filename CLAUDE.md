@@ -40,15 +40,14 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
   - **#5, the capture diagnostics screen, is done** (closed 30 Nov 2026). Its rules are under "Capture diagnostics" below.
     - Verified on the emulator (30 Nov 2026): build, unit tests, instrumented tests, lint, a scripted throw (held 1123 ms: 182 samples per stream at 100 Hz against 200 Hz requested, pre-roll 491–495 of 500 ms, tail 192–196 of 200 ms, largest gap 10.0 ms, the release inside every stream) and a scripted 6 s hold (cancelled as "held too long", with no recording shown).
     - **On the user's phone** (30 Nov 2026, two screenshots, not committed): a real throw showed steady rates, no unexpected gaps and the release inside every stream, and a hold of more than 5 s showed "cancelled (held too long)" with no recording. The numbers are under "Capture diagnostics" below.
-  - **#6, the developer export, is committed but still open** (30 Nov 2026): it waits for the phone check. Its rules are under "Developer export" below.
+  - **#6, the developer export, is done** (closed 30 Nov 2026). Its rules are under "Developer export" below.
     - Verified on the emulator (30 Nov 2026): build, unit tests, instrumented tests, lint, and a scripted run:
       - After a throw with the switch off, the app's external files folder didn't exist.
       - After switching it on and exporting, the folder held one 24 kB file.
       - `adb pull` copied it into `recordings/`, and git ignored it.
       - A Python read of the file showed format 1 and all three streams, with increasing timestamps and the release inside each.
-    - Not checked on the phone yet: exporting a real gesture, copying it to the PC, and the file matching the format. The phone has no USB connection, so the copy route still has to be found; see "Developer export".
-    - **To read from the phone's first exported file:** the game rotation vector's `minDelayUs`. It tells whether 100 Hz is that sensor's own maximum (the user asked to remember this, 30 Nov 2026).
-  - Next: the phone check for #6, then #7.
+    - **On the user's phone** (30 Nov 2026): the user exported a real throw, opened the folder in the phone's file manager and copied the file into `recordings/` on the PC ("the process went really easy"). A Python read of that file showed format 1 with every field. The numbers are under "Developer export" below.
+  - Next: #7, the inspection script, when asked. One real recording from the phone is in `recordings/` (ignored by git).
 - Tests (JVM unless noted):
   - `CaptureMachineTest`: the throw button's rules and the tail phase.
   - `SampleBufferTest`: ring wrap-around, capacity bound, pre-roll cutoff, copies.
@@ -88,7 +87,8 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
 | Emulator | `emulator -avd Medium_Phone_API_37.0` (add `-no-window` for headless) |
 | Simulate a throw (emulator) | `adb shell input keyevent --duration 800 KEYCODE_VOLUME_DOWN` holds volume-down for 0.8 s; `--longpress` instead sends one auto-repeat |
 | Export a recording | On the capture screen: switch on "Developer export", capture a throw, tap "Export last recording". The screen shows the file's path |
-| Pull recordings to the PC | `adb pull /sdcard/Android/data/sapienz.allison.disclab/files/recordings .` from the repo root. It fills `recordings/`, which git ignores. In Git Bash, put `MSYS_NO_PATHCONV=1` in front |
+| Copy recordings to the PC (phone, no USB) | In the phone's file manager, open `Android/data/sapienz.allison.disclab/files/recordings/` and send the files to the PC, into `recordings/` in the repo root, which git ignores |
+| Copy recordings to the PC (`adb`) | `adb pull /sdcard/Android/data/sapienz.allison.disclab/files/recordings .` from the repo root. It fills `recordings/`. In Git Bash, put `MSYS_NO_PATHCONV=1` in front |
 
 - All of these were run successfully on 26 Nov 2026, and again on 27 Nov 2026 for #2. A cold build takes about a minute.
 - `connectedAndroidTest` **uninstalls the app** when it finishes, so run `installDebug` again before launching by hand. Uninstalling also deletes the exported recordings, so pull them first.
@@ -196,6 +196,10 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - accelerometer: `accelerometer-icm20690` (invensense),
   - gyroscope: `gyroscope-icm20690` (invensense),
   - game rotation vector: `game Rotation Vector` (huawei).
+- **That phone's sensor limits**, read from its first exported recording (30 Nov 2026). The phone runs Android 10 (SDK 29).
+  - Accelerometer: minimum delay 2000 µs (500 Hz), range ±78.45 m/s² (8 g).
+  - Gyroscope: minimum delay 2000 µs (500 Hz), range ±34.9 rad/s (2000 °/s).
+  - Game rotation vector: minimum delay 10 000 µs. **So 100 Hz is that sensor's own maximum**, and no request can raise it.
 - Measured on that phone for three real throws (29 Nov 2026, held 1400, 1264 and 1036 ms, read from screenshots):
   - Accelerometer and gyroscope: 250.0 Hz with equal sample counts (438, 405 and 347). That's faster than the 200 Hz requested, so the request is only a hint on this phone.
   - Game rotation vector: 100.0 Hz (175, 162 and 138 samples). Orientation arrives at 0.4 times the rate of the other two streams.
@@ -263,7 +267,13 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
 - File name: `throw-<creation time>-<first 8 characters of the ID>.json`. Exporting the same recording again replaces its file.
 - On the emulator the path is `/storage/emulated/0/Android/data/sapienz.allison.disclab/files/recordings/`, which `adb` reaches as `/sdcard/Android/data/…`.
 - Pulled recordings go to `recordings/` in the repo root, which `.gitignore` excludes: the repo is public and captures stay private.
-- **Copying from the user's phone isn't settled yet.** `adb pull` needs USB or wireless debugging (Android 11+), and the phone is used without USB. The fallback is the phone's file manager, if it can open `Android/data`. A share sheet is the next step if neither works.
+- **Copying from the user's phone** goes through its file manager, which opens `Android/data/sapienz.allison.disclab/files/recordings/` (confirmed by the user, 30 Nov 2026). The phone runs Android 10 (SDK 29), so it has no wireless debugging, and `adb pull` would need USB. No share sheet is needed.
+- **The phone's first exported file** (30 Nov 2026, `throw-20261130T190643885Z-99ec975c.json`, read on the PC with Python):
+  - 69 682 bytes of UTF-8 JSON on one line, format 1, with all 13 top-level fields, no missing streams and no dropped samples.
+  - Held 1548 ms. Accelerometer and gyroscope: 562 samples at 250.0 Hz, 125 before the press and 50 after the release. Game rotation vector: 224 samples at 100.0 Hz, 50 and 20.
+  - Timestamps increase on every stream, the release lies inside each, and the largest gaps are 4.1, 4.2 and 10.0 ms.
+  - Every sample has its 3 or 4 values, none is null, and the quaternions have length 1.
+  - Peak values: 34.7 m/s² and 10.2 rad/s, well inside the sensors' ranges (see "Sensor recording").
 
 ### Motion processing (backend, pure functions)
 

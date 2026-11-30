@@ -25,7 +25,7 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
 - **Stage 0 is done** (26 Nov 2026). `MainActivity` hosts `MainScreen` (stateless composable), which renders `MainUiState` from `MainViewModel` (a `StateFlow`, collected with `collectAsStateWithLifecycle`).
   - Verified on the `Medium_Phone_API_37.0` emulator (API 37): build, unit tests, instrumented tests, cold launch, and state surviving rotation.
   - Stage 0 itself never ran on a phone. The app's first phone run came with #2 (below).
-- **Stage 1 (Capture) is in progress** on branch `feature/stage1-capture`, as GitHub issues #2–#7 and #9 in the "Stage 1: Capture" milestone. Implement one issue at a time, and only when asked. Don't start later stages unless asked.
+- **Stage 1 (Capture) is in progress** on branch `feature/stage1-capture`, as GitHub issues #2–#7, #9 and the review issues #10–#13 in the "Stage 1: Capture" milestone. Implement one issue at a time, and only when asked. Don't start later stages unless asked.
   - **#2, the volume-down throw button, is done** (closed 27 Nov 2026) and replaced the Stage 0 tap counter. Its rules are under "Controller and calibration" below.
     - Verified on the emulator: build, unit tests, instrumented tests, lint, and scripted `adb` key injection (hold and release, repeats, the 5 s timeout, the notification shade, Home, screen off, rotation while armed, volume pass-through in Idle).
     - **On the user's physical phone** (27 Nov 2026, debug APK sideloaded), the user reported that it works: the button works, the app responds quickly, and the shortest press-to-release seen was about 50 ms. The interruption cancels and the comfort of a full throwing motion weren't reported separately.
@@ -51,8 +51,13 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
     - Verified on the PC (30 Nov 2026, Python 3.14.7): the Python tests pass, the script accepts the mock fixture and rejects broken copies with a named problem, and it inspected the phone's real recording from #6.
     - That recording's plot: the phone is still for the first 1.2 s of the hold, the swing takes the last 350 ms, the angular velocity peaks at 10 rad/s 60 ms before the release and collapses at it, and the orientation stops changing there. The acceleration peaks at 35 m/s² 20 ms after the release and is back at gravity by the end of the tail.
   - **#9, continuous integration, is done** (closed 30 Nov 2026). It's under "Continuous integration" below.
-  - **All Stage 1 issues are closed.** The stage branch is open as pull request #8 into `main`; merging it is the user's call.
-  - **After Stage 1 is built: compress this file** to its most important content (the user's request, 30 Nov 2026). Keep additions short until then.
+  - **The planned issues (#2–#7, #9) are closed, and the after-stage review ran** (30 Nov 2026): two review agents, one on the production code and one on the tests. Neither found a serious defect. Four issues came out of it, in the suggested working order:
+    - #10: the recorder's buffering. A quick re-press can lose the start of its hold unnoticed, and the buffering has no JVM test.
+    - #12: six quick fixes, one of them an optimization (stale export status, double JSON encoding, unguarded sensor metadata, backup of recordings, two script crashes, unpinned format constants).
+    - #11: tests for `MainActivity`'s wiring, and the phone check of the interruptions that the stage's acceptance asks for.
+    - #13: the cross-check on an API 26 device and on a device without a gyroscope. The version tag follows it.
+  - The stage branch is open as pull request #8 into `main`; merging it is the user's call.
+  - **After the after-stage steps: compress this file** to its most important content (the user's request, 30 Nov 2026). Keep additions short until then.
 - Tests (JVM unless noted):
   - `CaptureMachineTest`: the throw button's rules and the tail phase.
   - `SampleBufferTest`: ring wrap-around, capacity bound, pre-roll cutoff, copies.

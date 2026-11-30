@@ -37,10 +37,10 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
   - **#4, the throw recording, is done** (closed 30 Nov 2026). Its rules are under "Throw recording" below.
     - Verified on the emulator (30 Nov 2026): build, unit tests, instrumented tests, lint, and a scripted throw (`--duration 800`, held 1330 ms): 203 samples per stream at 100 Hz, 50 before the press and 20 after the release, timestamps increasing, the release inside every stream, and 26 kB of JSON.
     - **On the user's phone** (30 Nov 2026, one screenshot, kept as `docs/screenshots/2026-11-30-throw-recording-phone.webp`): a real throw gave a recording with increasing timestamps on all three streams and the release inside every stream. The numbers are under "Throw recording" below.
-  - **#5, the capture diagnostics screen, is committed but still open** (30 Nov 2026): it waits for the phone check. Its rules are under "Capture diagnostics" below.
+  - **#5, the capture diagnostics screen, is done** (closed 30 Nov 2026). Its rules are under "Capture diagnostics" below.
     - Verified on the emulator (30 Nov 2026): build, unit tests, instrumented tests, lint, a scripted throw (held 1123 ms: 182 samples per stream at 100 Hz against 200 Hz requested, pre-roll 491–495 of 500 ms, tail 192–196 of 200 ms, largest gap 10.0 ms, the release inside every stream) and a scripted 6 s hold (cancelled as "held too long", with no recording shown).
-    - Not checked on the phone yet: the rates, the gaps, the release inside the recorded span, and a cancelled throw showing its reason.
-  - Next: the phone check for #5, then #6.
+    - **On the user's phone** (30 Nov 2026, two screenshots, not committed): a real throw showed steady rates, no unexpected gaps and the release inside every stream, and a hold of more than 5 s showed "cancelled (held too long)" with no recording. The numbers are under "Capture diagnostics" below.
+  - Next: #6, the developer export, when asked.
 - Tests (JVM unless noted):
   - `CaptureMachineTest`: the throw button's rules and the tail phase.
   - `SampleBufferTest`: ring wrap-around, capacity bound, pre-roll cutoff, copies.
@@ -232,6 +232,16 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
 - The delivery lags come from the recorder's `StreamSamples`, because a recording doesn't hold them.
 - "Held for" is computed from the recording, so a cancelled throw shows only its press time and reason.
 - The issue's optional `Canvas` plot of |acceleration| and |angular velocity| was left out.
+- The screen formats its figures in the phone's locale, so the user's phone shows a decimal comma ("250,0 Hz"). The JSON always uses a decimal point.
+- **Measured on the user's phone** for one real throw (30 Nov 2026, held 1468 ms, read from a screenshot):
+  - Accelerometer and gyroscope: 542 samples at 250.0 Hz against 200 Hz requested, with 125 before the press and 50 after the release. Pre-roll 497–498 of 500 ms, tail 198–199 of 200 ms, largest gap 4.3 ms (mean 4.0).
+  - Game rotation vector: 217 samples at 100.0 Hz against 200 Hz requested, with 50 before the press and 20 after the release. Pre-roll 498 of 500 ms, tail 194 of 200 ms, largest gap 10.0 ms (mean 10.0).
+  - So the largest gap is within 0.3 ms of the mean on every stream, and the counts match the 2168 ms window.
+  - The rates are the phone's own, the same as in #3 and #4, and not the requested 200 Hz. The recording holds each sensor's minimum delay (`minDelayUs`), which the screen doesn't show.
+  - Timestamps increase on all three streams, and the release lies inside every stream.
+  - Delivery lag: mean 7.1–8.8 ms, max 12.9 ms. No drops were shown.
+  - The JSON is 67 619 bytes, and the clock offset was 261 919 191 ms.
+- **A cancelled throw on the phone** (30 Nov 2026, held for more than 5 s): the screen showed "Last throw: cancelled (held too long)" with the press time and no recording, and 0 sensor events while in the background.
 
 ### Motion processing (backend, pure functions)
 

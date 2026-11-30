@@ -442,16 +442,21 @@ These come from the design conversation. Don't re-propose a rejected option with
 Recorded on 30 Nov 2026 as the user described it. The diagram is `docs/diagrams/dev-workflow.puml`.
 
 - **Start of the project:** the user's ideas, then brainstorming them with ChatGPT. ChatGPT was used because it produces very intuitive graphical showcases of the ideas.
-- **The loop, once per phase:**
-  1. **Plan:** Claude turns the phase into issues grouped into a milestone.
-  2. **Implement:** Claude.
-  3. **Test on the emulator:** Claude.
-  4. **Commit and push:** Claude. This comes before the phone test, so the work is saved to the remote repo early.
-  5. **Test on the physical phone:** the user.
-  6. **Fix or confirm.**
-  7. **Commit and push the fixes:** Claude.
-  8. **Next phase.**
+- **Plan the stage:** Claude turns it into issues grouped into a milestone.
+- **The loop, once per issue:**
+  1. **Implement:** Claude.
+  2. **Test on the emulator:** Claude.
+  3. **Commit and push:** Claude. This comes before the phone test, so the work is saved to the remote repo early.
+  4. **Test on the physical phone:** the user.
+  5. **Fix or confirm.**
+  6. **Commit and push the fixes:** Claude.
 - An issue stays open until the phone has confirmed it, even though its code is already committed.
+- **After each stage** (the user's rule, 30 Nov 2026; it applies to every stage, not only Stage 1):
+  1. **Impartial review:** at most two separate review agents with fresh context. They are read-only and bounded: one pass each and a capped list of findings, so they can't run forever. Between them they look for quick optimizations, check that the tests really verify the behaviour (negative tests included) and cross-check the intended features against the issues.
+  2. **Evaluate the feedback:** Claude checks each finding against the code and creates GitHub issues only for those that are needed. The agents never write to GitHub.
+  3. **Work the new issues** through the loop above.
+  4. **Cross-check the features** on another emulator device.
+  5. **Tag the version** once every check has passed in the app. Version numbers stay below 1.0.
 
 ## Working rules for agents
 
@@ -464,7 +469,8 @@ Recorded on 30 Nov 2026 as the user described it. The diagram is `docs/diagrams/
    - One exception, at the user's request (30 Nov 2026): `docs/images/example-recording-plot.png`, the plot of their throw from #7, is shown in the README as an example.
 6. Get approval before provisioning billable cloud infrastructure.
 7. Mark versions with git tags once an iteration delivers useful, working functionality, such as a finished stage or a completion level. Stage 0 is deliberately untagged.
-   - The naming scheme isn't agreed yet. Before the first tag, propose one (for example an annotated `v0.1.0`) and agree on it with the user, including whether `versionName`/`versionCode` in `app/build.gradle.kts` follow the tags.
+   - The user wants version numbers below 1.0 (30 Nov 2026); the exact scheme isn't agreed yet. Before the first tag, propose one (for example an annotated `v0.1.0`) and agree on it with the user, including whether `versionName`/`versionCode` in `app/build.gradle.kts` follow the tags.
+   - A stage is tagged at the end of its after-stage steps; see "Development workflow".
    - Confirm the tag name and target commit before pushing a tag.
 8. Code comments: KDoc `/** … */` on declarations and `//` on non-obvious lines, each one present-tense sentence stating what the code does, with units and time bases where they apply. No rationale, history, analogies, or references to issues, stages, plans, docs or other external things; that context goes here or in the issues. Generated template files are left as they are.
 9. Work on one branch per stage, created from `main` and named `feature/stage<N>-<milestone>`: Stage 1 is `feature/stage1-capture`, and Stage 0 used `setup/stage0-wiring`. Implement the stage's issues on that branch one at a time.

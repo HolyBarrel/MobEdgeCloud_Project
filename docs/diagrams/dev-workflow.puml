@@ -6,6 +6,7 @@ skinparam shadowing false
 !$developer = "#BBDEFB"
 !$chatgpt = "#E1BEE7"
 !$claude = "#FFCC80"
+!$reviewers = "#C8E6C9"
 
 partition "Start of the project" {
   start
@@ -16,23 +17,37 @@ partition "Start of the project" {
     graphical showcases of the ideas.
   end note
 }
-partition "Development loop" {
-  repeat
-    :**Plan** (Claude)
-    issues grouped into milestones; <<$claude>>
-    :**Implement** (Claude); <<$claude>>
-    :**Test on the emulator** (Claude); <<$claude>>
-    :**Commit and push** (Claude); <<$claude>>
-    :**Test on the physical phone** (developer); <<$developer>>
-    :**Fix or confirm**;
-    :**Commit and push the fixes** (Claude); <<$claude>>
-  backward :**Next phase**;
-  repeat while ()
-}
+repeat
+  :**Plan the stage** (Claude)
+  issues grouped into a milestone; <<$claude>>
+  partition "Development loop, once per issue" {
+    repeat
+      :**Implement** (Claude); <<$claude>>
+      :**Test on the emulator** (Claude); <<$claude>>
+      :**Commit and push** (Claude); <<$claude>>
+      :**Test on the physical phone** (developer); <<$developer>>
+      :**Fix or confirm**;
+      :**Commit and push the fixes** (Claude); <<$claude>>
+    backward :**Next issue**;
+    repeat while (More issues in the stage?) is (yes) not (no)
+  }
+  partition "After each stage" {
+    :**Impartial review** (at most 2 review agents)
+    quick optimizations, tests, intended features; <<$reviewers>>
+    :**Evaluate the feedback** (Claude)
+    new issues only if needed, worked in the loop above; <<$claude>>
+    :**Cross-check the features** (Claude)
+    on another emulator device; <<$claude>>
+    :**Tag the version** (Claude)
+    below 1.0, once every check has passed in the app; <<$claude>>
+  }
+backward :**Next stage**;
+repeat while ()
 
 legend right
   |<$developer>      | Developer |
   |<$chatgpt>      | ChatGPT |
   |<$claude>      | Claude |
+  |<$reviewers>      | Review agents |
 endlegend
 @enduml

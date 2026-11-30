@@ -1,0 +1,38 @@
+@startuml dev-workflow
+title DiscLab: how the project is developed
+
+skinparam shadowing false
+
+!$developer = "#BBDEFB"
+!$chatgpt = "#E1BEE7"
+!$claude = "#FFCC80"
+
+partition "Start of the project" {
+  start
+  :**Ideas** (developer); <<$developer>>
+  :**Brainstorm the ideas** (ChatGPT); <<$chatgpt>>
+  note right
+    ChatGPT produces very intuitive
+    graphical showcases of the ideas.
+  end note
+}
+partition "Development loop" {
+  repeat
+    :**Plan** (Claude)
+    issues grouped into milestones; <<$claude>>
+    :**Implement** (Claude); <<$claude>>
+    :**Test on the emulator** (Claude); <<$claude>>
+    :**Commit and push** (Claude); <<$claude>>
+    :**Test on the physical phone** (developer); <<$developer>>
+    :**Fix or confirm**;
+    :**Commit and push the fixes** (Claude); <<$claude>>
+  backward :**Next phase**;
+  repeat while ()
+}
+
+legend right
+  |<$developer>      | Developer |
+  |<$chatgpt>      | ChatGPT |
+  |<$claude>      | Claude |
+endlegend
+@enduml

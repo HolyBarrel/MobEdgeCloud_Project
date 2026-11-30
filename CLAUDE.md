@@ -338,6 +338,22 @@ These come from the design conversation. Don't re-propose a rejected option with
 - The project was first called Discscape, then renamed to **DiscLab**.
 - MVVM was chosen over MVC, MVP, MVI and full Clean Architecture, and the backend is a layered modular monolith. Use the Strategy pattern only where implementations really differ; identical edge and cloud APIs just need a configurable endpoint.
 
+## Development workflow
+
+Recorded on 30 Nov 2026 as the user described it. The diagram is `docs/diagrams/dev-workflow.puml`.
+
+- **Start of the project:** the user's ideas, then brainstorming them with ChatGPT. ChatGPT was used because it produces very intuitive graphical showcases of the ideas.
+- **The loop, once per phase:**
+  1. **Plan:** Claude turns the phase into issues grouped into a milestone.
+  2. **Implement:** Claude.
+  3. **Test on the emulator:** Claude.
+  4. **Commit and push:** Claude. This comes before the phone test, so the work is saved to the remote repo early.
+  5. **Test on the physical phone:** the user.
+  6. **Fix or confirm.**
+  7. **Commit and push the fixes:** Claude.
+  8. **Next phase.**
+- An issue stays open until the phone has confirmed it, even though its code is already committed.
+
 ## Working rules for agents
 
 1. Inspect the actual repository first and preserve the existing configuration.
@@ -354,7 +370,7 @@ These come from the design conversation. Don't re-propose a rejected option with
    - Always work towards the remote repo. After each commit, push the stage branch to `origin` and check that it arrived.
    - Then update the issue. Tick only the "Done when" items that were actually verified, and comment with the commit, the changes, any deviations from the plan, what was verified (and where), and what's still open.
 10. Diagrams are PlantUML sources in `docs/diagrams/*.puml`, each with an exported SVG of the same name committed beside it, which GitHub shows (the user's choice, 30 Nov 2026).
-    - Diagram only the core app flows.
+    - Diagram only the core app flows. `dev-workflow` is the exception, because the user asked for it.
     - Export the SVG again whenever its source changes.
     - Export command (PowerShell, from the repo root; run on 30 Nov 2026 with PlantUML 1.2026.10): `& "$env:JAVA_HOME\bin\java.exe" -jar "$env:USERPROFILE\plantuml.jar" -tsvg -nometadata docs\diagrams`
     - The PlantUML jar is in the user's home folder, downloaded by the user from PlantUML's GitHub releases; it isn't in the repo. Graphviz isn't installed, and sequence and activity diagrams don't need it.

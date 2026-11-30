@@ -21,6 +21,13 @@ flowchart LR
 
 Solid arrows are the three-tier path. Dotted arrows are the two-tier path, which is also the automatic fallback when the edge PC can't be reached.
 
+## Diagrams
+
+- [Capturing one throw](docs/diagrams/capture-flow.svg): from arming capture, through the press, the release and the tail, to the finished recording.
+- [How the project is developed](docs/diagrams/dev-workflow.svg): from the first ideas to the development loop.
+
+The PlantUML sources are beside them in [docs/diagrams](docs/diagrams).
+
 ## Status
 
 🚧 Early development. Progress is tracked in the [milestones](https://github.com/HolyBarrel/MobEdgeCloud_Project/milestones), and the full plan is in [brainstorm-v2.md](brainstorm-v2.md).

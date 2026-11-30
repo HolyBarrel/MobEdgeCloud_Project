@@ -83,11 +83,17 @@ class SampleBuffer(val capacity: Int, val width: Int, private val whenFull: When
         dropped = 0
     }
 
-    /** Returns the mean sampling rate in Hz, or null with fewer than two samples or a zero span. */
-    fun rateHz(): Double? {
-        if (size < 2) return null
-        val spanNs = timeAt(size - 1) - timeAt(0)
-        return if (spanNs > 0) (size - 1) * 1e9 / spanNs else null
+    /** Returns a copy of the timestamps of all samples, oldest first. */
+    fun copyTimes(): LongArray = LongArray(size) { times[slotOf(it)] }
+
+    /** Returns a copy of the values of all samples, oldest first, [width] per sample. */
+    fun copyValues(): FloatArray {
+        val copy = FloatArray(size * width)
+        for (index in 0 until size) {
+            val from = slotOf(index) * width
+            values.copyInto(copy, index * width, from, from + width)
+        }
+        return copy
     }
 
     /** Returns the array slot of sample [index]; throws when [index] is out of range. */

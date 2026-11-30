@@ -2,26 +2,23 @@ package sapienz.allison.disclab
 
 import sapienz.allison.disclab.capture.MotionRecorder
 import sapienz.allison.disclab.capture.MotionStream
-import sapienz.allison.disclab.capture.SensorDetails
-import sapienz.allison.disclab.capture.SensorInfo
-import sapienz.allison.disclab.capture.StreamStats
+import sapienz.allison.disclab.capture.StreamSamples
+import sapienz.allison.disclab.capture.mockSensors
 
-/** Mock [MotionRecorder] that logs calls in [calls] and returns [stats] from [finishGesture]. */
+/**
+ * Mock [MotionRecorder] with an accelerometer only; logs calls in [calls] and returns [samples]
+ * from [finishGesture] and [offsetNs] from [keyClockOffsetNs].
+ */
 class FakeRecorder : MotionRecorder {
-    override val deviceModel = "Test Phone"
-
-    override val sensors = listOf(
-        SensorInfo(
-            MotionStream.ACCELEROMETER,
-            SensorDetails("android.sensor.accelerometer", "Fake accel", "Mock", 1, 0.01f, 78f, 5_000, 5_000),
-        ),
-        SensorInfo(MotionStream.GYROSCOPE, details = null),
-        SensorInfo(MotionStream.GAME_ROTATION_VECTOR, details = null),
-    )
+    override val sensors = mockSensors(MotionStream.ACCELEROMETER)
 
     override var eventsWhileStopped = 0
 
-    val stats = listOf(StreamStats(MotionStream.ACCELEROMETER, 120, 200.0, 2.0, 4.0, dropped = 0))
+    /** Offset in ns from the key clock to the sample clock. */
+    var offsetNs = 0L
+
+    /** Samples of the gesture log. */
+    var samples = emptyList<StreamSamples>()
 
     /** Names of the called methods, in call order. */
     val calls = mutableListOf<String>()
@@ -30,11 +27,16 @@ class FakeRecorder : MotionRecorder {
 
     override fun stop() { calls += "stop" }
 
+    override fun keyClockOffsetNs(): Long {
+        calls += "offset"
+        return offsetNs
+    }
+
     override fun beginGesture() { calls += "begin" }
 
-    override fun finishGesture(): List<StreamStats> {
+    override fun finishGesture(): List<StreamSamples> {
         calls += "finish"
-        return stats
+        return samples
     }
 
     override fun discardGesture() { calls += "discard" }

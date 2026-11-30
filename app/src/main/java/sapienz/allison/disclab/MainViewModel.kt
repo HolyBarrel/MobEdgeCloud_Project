@@ -9,16 +9,23 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import sapienz.allison.disclab.capture.AppInfo
 import sapienz.allison.disclab.capture.CancelReason
 import sapienz.allison.disclab.capture.CaptureEvent
 import sapienz.allison.disclab.capture.CaptureMachine
 import sapienz.allison.disclab.capture.CapturePhase
 import sapienz.allison.disclab.capture.CaptureState
+import sapienz.allison.disclab.capture.DeviceInfo
 import sapienz.allison.disclab.capture.MotionRecorder
+import sapienz.allison.disclab.capture.RecordingBuilder
+import sapienz.allison.disclab.capture.RecordingJson
+import sapienz.allison.disclab.capture.RecordingSummary
 import sapienz.allison.disclab.capture.SensorInfo
-import sapienz.allison.disclab.capture.StreamStats
 import sapienz.allison.disclab.capture.ThrowKey
 import sapienz.allison.disclab.capture.ThrowOutcome
+import sapienz.allison.disclab.capture.ThrowRecording
+import java.time.Instant
+import java.util.UUID
 
 /** State rendered by [MainScreen]. */
 data class MainUiState(
@@ -28,23 +35,45 @@ data class MainUiState(
     val deviceModel: String = "",
     /** Availability and metadata of each motion sensor. */
     val sensors: List<SensorInfo> = emptyList(),
-    /** Per-stream statistics of the last captured throw; empty after a cancel. */
-    val lastGesture: List<StreamStats> = emptyList(),
+    /** Summary of the last captured throw's recording; null after a cancel. */
+    val lastRecording: RecordingSummary? = null,
     /** Number of sensor events sampled while the recorder was stopped. */
     val eventsWhileStopped: Int = 0,
 )
 
-/** Runs [CaptureMachine] on incoming events, drives [recorder] and publishes [uiState]. */
-class MainViewModel(private val recorder: MotionRecorder) : ViewModel() {
+/**
+ * Runs [CaptureMachine] on incoming events, drives [recorder], builds a [ThrowRecording] for each
+ * captured throw and publishes [uiState].
+ *
+ * [app] and [device] are copied into each recording, [newRecordingId] returns its ID and
+ * [wallClockMs] returns its creation time in ms since the Unix epoch.
+ */
+class MainViewModel(
+    private val recorder: MotionRecorder,
+    private val app: AppInfo,
+    private val device: DeviceInfo,
+    private val newRecordingId: () -> String = { UUID.randomUUID().toString() },
+    private val wallClockMs: () -> Long = System::currentTimeMillis,
+) : ViewModel() {
     private val _uiState = MutableStateFlow(
-        MainUiState(deviceModel = recorder.deviceModel, sensors = recorder.sensors),
+        MainUiState(
+            deviceModel = "${device.manufacturer} ${device.model}",
+            sensors = recorder.sensors,
+        ),
     )
 
     /** Current screen state. */
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
-    /** Timer that cancels a hold after [CaptureMachine.MAX_HOLD_MS]. */
-    private var holdTimer: Job? = null
+    /** Recording of the last captured throw; null before the first one and after a cancel. */
+    var lastRecording: ThrowRecording? = null
+        private set
+
+    /** Offset in ns from the key clock to the sample clock, sampled at the last press. */
+    private var keyClockOffsetNs = 0L
+
+    /** Timer of the current phase: the maximum hold while recording, the tail while finalizing. */
+    private var phaseTimer: Job? = null
 
     /** Arms capture. */
     fun onArm() = handle(CaptureEvent.Arm)
@@ -79,46 +108,75 @@ class MainViewModel(private val recorder: MotionRecorder) : ViewModel() {
         val before = _uiState.value.capture
         val after = CaptureMachine.transition(before, event)
         if (after == before) return
-        val gesture = updateRecorder(before.phase, after)
-        _uiState.update { it.copy(capture = after, lastGesture = gesture ?: it.lastGesture) }
-        updateHoldTimer(before.phase, after.phase)
+        val summary = updateRecording(before.phase, after)
+        _uiState.update { it.copy(capture = after, lastRecording = summary) }
+        updatePhaseTimer(after.phase)
     }
 
     /**
-     * Begins the recorder's gesture when recording starts, and finishes or discards it when
-     * recording ends; returns the new gesture statistics, or null when they are unchanged.
+     * Begins the recorder's gesture when recording starts, builds the recording when the tail
+     * ends and discards the gesture on a cancel; returns the summary to show.
      */
-    private fun updateRecorder(before: CapturePhase, after: CaptureState): List<StreamStats>? {
-        val wasRecording = before is CapturePhase.Recording
-        val isRecording = after.phase is CapturePhase.Recording
+    private fun updateRecording(before: CapturePhase, after: CaptureState): RecordingSummary? {
+        val outcome = after.lastThrow
         return when {
-            isRecording && !wasRecording -> {
+            after.phase is CapturePhase.Recording -> {
+                keyClockOffsetNs = recorder.keyClockOffsetNs()
                 recorder.beginGesture()
+                _uiState.value.lastRecording
+            }
+
+            before is CapturePhase.Finalizing && outcome is ThrowOutcome.Captured -> record(outcome)
+
+            before is CapturePhase.Recording && after.phase !is CapturePhase.Finalizing -> {
+                recorder.discardGesture()
+                lastRecording = null
                 null
             }
 
-            wasRecording && !isRecording ->
-                if (after.lastThrow is ThrowOutcome.Captured) {
-                    recorder.finishGesture()
-                } else {
-                    recorder.discardGesture()
-                    emptyList()
-                }
+            else -> _uiState.value.lastRecording
+        }
+    }
+
+    /** Finishes the recorder's gesture, stores its recording for [captured] and returns its summary. */
+    private fun record(captured: ThrowOutcome.Captured): RecordingSummary {
+        val samples = recorder.finishGesture()
+        val recording = RecordingBuilder.build(
+            recordingId = newRecordingId(),
+            createdAtUtc = Instant.ofEpochMilli(wallClockMs()).toString(),
+            app = app,
+            device = device,
+            pressTimeMs = captured.pressTimeMs,
+            releaseTimeMs = captured.releaseTimeMs,
+            keyClockOffsetNs = keyClockOffsetNs,
+            sensors = recorder.sensors,
+            samples = samples,
+        )
+        lastRecording = recording
+        val jsonBytes = RecordingJson.encode(recording).encodeToByteArray().size
+        return RecordingSummary.of(recording, samples, jsonBytes)
+    }
+
+    /** Replaces [phaseTimer] with the timer of [phase], if it has one. */
+    private fun updatePhaseTimer(phase: CapturePhase) {
+        phaseTimer?.cancel()
+        phaseTimer = when (phase) {
+            is CapturePhase.Recording -> viewModelScope.launch {
+                delay(CaptureMachine.MAX_HOLD_MS)
+                handle(CaptureEvent.HoldTimedOut(phase.pressTimeMs))
+            }
+
+            is CapturePhase.Finalizing -> viewModelScope.launch {
+                delay(RecordingBuilder.TAIL_MS + TAIL_DELIVERY_MS)
+                handle(CaptureEvent.TailElapsed(phase.pressTimeMs))
+            }
 
             else -> null
         }
     }
 
-    /** Starts the hold timer when recording starts and cancels it when recording ends. */
-    private fun updateHoldTimer(before: CapturePhase, after: CapturePhase) {
-        if (after is CapturePhase.Recording && before !is CapturePhase.Recording) {
-            holdTimer = viewModelScope.launch {
-                delay(CaptureMachine.MAX_HOLD_MS)
-                handle(CaptureEvent.HoldTimedOut(after.pressTimeMs))
-            }
-        } else if (after !is CapturePhase.Recording) {
-            holdTimer?.cancel()
-            holdTimer = null
-        }
+    private companion object {
+        /** Time in ms allowed for the last tail samples to be delivered. */
+        const val TAIL_DELIVERY_MS = 50L
     }
 }

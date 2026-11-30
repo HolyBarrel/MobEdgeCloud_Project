@@ -25,8 +25,8 @@ import sapienz.allison.disclab.capture.CaptureMachine
 import sapienz.allison.disclab.capture.CapturePhase
 import sapienz.allison.disclab.capture.CaptureState
 import sapienz.allison.disclab.capture.MotionStream
+import sapienz.allison.disclab.capture.RecordingSummary
 import sapienz.allison.disclab.capture.SensorInfo
-import sapienz.allison.disclab.capture.StreamStats
 import sapienz.allison.disclab.capture.ThrowOutcome
 import sapienz.allison.disclab.ui.theme.DiscLabTheme
 
@@ -63,6 +63,7 @@ fun MainScreen(
                 CapturePhase.Ready ->
                     stringResource(R.string.phase_ready, CaptureMachine.MAX_HOLD_MS / 1000)
                 is CapturePhase.Recording -> stringResource(R.string.phase_recording)
+                is CapturePhase.Finalizing -> stringResource(R.string.phase_finalizing)
             },
             style = MaterialTheme.typography.titleMedium,
             textAlign = TextAlign.Center,
@@ -73,42 +74,69 @@ fun MainScreen(
                 Text(text = stringResource(R.string.arm_capture))
             }
         } else {
-            // Disarm is disabled while recording.
+            // Disarm is disabled while recording or finalizing.
             OutlinedButton(onClick = onDisarm, enabled = capture.phase == CapturePhase.Ready) {
                 Text(text = stringResource(R.string.disarm_capture))
             }
         }
         Spacer(Modifier.height(32.dp))
         LastThrow(capture.lastThrow)
-        GestureStats(state.lastGesture)
+        state.lastRecording?.let { Recording(it) }
         Spacer(Modifier.height(32.dp))
         Sensors(state.deviceModel, state.sensors, state.eventsWhileStopped)
     }
 }
 
-/** Shows the sample count, rate and delivery lag of each entry in [streams]. */
+/**
+ * Shows the ID, format version, JSON size and clock offset of [summary], the figures of each of
+ * its streams, and whether the release lies inside every stream.
+ */
 @Composable
-private fun GestureStats(streams: List<StreamStats>) {
-    for (stats in streams) {
-        val label = stringResource(stats.stream.label())
-        val rateHz = stats.rateHz
-        val meanLagMs = stats.meanLagMs
-        val maxLagMs = stats.maxLagMs
+private fun Recording(summary: RecordingSummary) {
+    val small = MaterialTheme.typography.bodySmall
+    Text(
+        text = stringResource(
+            R.string.recording_id,
+            summary.recordingId.take(8),
+            summary.formatVersion,
+            summary.jsonBytes,
+        ),
+        style = small,
+    )
+    Text(text = stringResource(R.string.recording_clock_offset, summary.keyClockOffsetMs), style = small)
+    for (stream in summary.streams) {
+        val label = stringResource(stream.stream.label())
+        val rateHz = stream.rateHz
+        val meanLagMs = stream.meanLagMs
+        val maxLagMs = stream.maxLagMs
         Text(
             text = if (rateHz != null && meanLagMs != null && maxLagMs != null) {
-                stringResource(R.string.stream_stats, label, stats.samples, rateHz, meanLagMs, maxLagMs)
+                stringResource(R.string.stream_stats, label, stream.samples, rateHz, meanLagMs, maxLagMs)
             } else {
-                stringResource(R.string.stream_samples_only, label, stats.samples)
+                stringResource(R.string.stream_samples_only, label, stream.samples)
             },
-            style = MaterialTheme.typography.bodySmall,
+            style = small,
         )
-        if (stats.dropped > 0) {
-            Text(
-                text = stringResource(R.string.stream_dropped, label, stats.dropped),
-                style = MaterialTheme.typography.bodySmall,
-            )
+        Text(
+            text = stringResource(
+                R.string.stream_window,
+                stream.beforePress,
+                stream.afterRelease,
+                stringResource(if (stream.increasing) R.string.yes else R.string.no),
+            ),
+            style = small,
+        )
+        if (stream.dropped > 0) {
+            Text(text = stringResource(R.string.stream_dropped, label, stream.dropped), style = small)
         }
     }
+    Text(
+        text = stringResource(
+            R.string.recording_release_inside,
+            stringResource(if (summary.releaseInsideEveryStream) R.string.yes else R.string.no),
+        ),
+        style = small,
+    )
 }
 
 /** Shows [deviceModel], each sensor's name and vendor or "missing", and [eventsWhileStopped]. */

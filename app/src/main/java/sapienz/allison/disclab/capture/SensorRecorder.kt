@@ -4,7 +4,6 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
@@ -29,18 +28,16 @@ class SensorRecorder(private val sensorManager: SensorManager) : MotionRecorder 
         /** Number of delivery lags summed in [lagSumNs]. */
         var lagCount = 0
 
-        /** Returns the statistics of [gesture]. */
-        fun stats() = StreamStats(
+        /** Returns a copy of [gesture] with its delivery statistics. */
+        fun samples() = StreamSamples(
             stream = stream,
-            samples = gesture.size,
-            rateHz = gesture.rateHz(),
+            timestampsNs = gesture.copyTimes(),
+            values = gesture.copyValues(),
+            dropped = gesture.dropped,
             meanLagMs = if (lagCount > 0) lagSumNs / lagCount / 1e6 else null,
             maxLagMs = if (lagCount > 0) lagMaxNs / 1e6 else null,
-            dropped = gesture.dropped,
         )
     }
-
-    override val deviceModel = "${Build.MANUFACTURER} ${Build.MODEL}"
 
     /** Each stream with its default sensor, or null when the device lacks it. */
     private val found = MotionStream.entries.map { it to sensorManager.getDefaultSensor(it.sensorType) }
@@ -119,9 +116,12 @@ class SensorRecorder(private val sensorManager: SensorManager) : MotionRecorder 
         }
     }
 
-    /** Starts the gesture log with the pre-roll samples from the last [PRE_ROLL_MS]. */
+    override fun keyClockOffsetNs(): Long =
+        KeyClock.offsetNs(SystemClock.elapsedRealtimeNanos(), SystemClock.uptimeMillis())
+
+    /** Starts the gesture log with the pre-roll samples from the last [PRE_ROLL_SPAN_MS]. */
     override fun beginGesture() = synchronized(lock) {
-        val sinceNs = SystemClock.elapsedRealtimeNanos() - PRE_ROLL_MS * 1_000_000
+        val sinceNs = SystemClock.elapsedRealtimeNanos() - PRE_ROLL_SPAN_MS * 1_000_000
         channels.forEach {
             it.gesture.clear()
             it.preRoll.moveTo(it.gesture, sinceNs)
@@ -132,9 +132,9 @@ class SensorRecorder(private val sensorManager: SensorManager) : MotionRecorder 
         recordingGesture = true
     }
 
-    override fun finishGesture(): List<StreamStats> = synchronized(lock) {
+    override fun finishGesture(): List<StreamSamples> = synchronized(lock) {
         recordingGesture = false
-        channels.map { it.stats() }
+        channels.map { it.samples() }
     }
 
     override fun discardGesture() = synchronized(lock) {
@@ -167,15 +167,24 @@ class SensorRecorder(private val sensorManager: SensorManager) : MotionRecorder 
         /** Sampling rate in Hz used to size the buffers. */
         const val MAX_EXPECTED_RATE_HZ = 500
 
+        /** Longest accepted time in ms from a key event to the call that handles it. */
+        const val KEY_DELIVERY_MS = 500L
+
         /** Time span in ms of pre-roll samples moved into the gesture log. */
-        const val PRE_ROLL_MS = 500L
+        const val PRE_ROLL_SPAN_MS = RecordingBuilder.PRE_ROLL_MS + KEY_DELIVERY_MS
 
         /** Pre-roll capacity in samples. */
-        const val PRE_ROLL_CAPACITY = (MAX_EXPECTED_RATE_HZ * PRE_ROLL_MS / 1000).toInt()
+        const val PRE_ROLL_CAPACITY = (MAX_EXPECTED_RATE_HZ * PRE_ROLL_SPAN_MS / 1000).toInt()
 
-        /** Gesture log capacity in samples: the pre-roll plus [CaptureMachine.MAX_HOLD_MS]. */
-        const val GESTURE_CAPACITY =
-            (MAX_EXPECTED_RATE_HZ * (PRE_ROLL_MS + CaptureMachine.MAX_HOLD_MS) / 1000).toInt()
+        /**
+         * Gesture log capacity in samples: the pre-roll span, [CaptureMachine.MAX_HOLD_MS], the
+         * tail and one more [KEY_DELIVERY_MS].
+         */
+        const val GESTURE_CAPACITY = (
+            MAX_EXPECTED_RATE_HZ *
+                (PRE_ROLL_SPAN_MS + CaptureMachine.MAX_HOLD_MS + RecordingBuilder.TAIL_MS + KEY_DELIVERY_MS) /
+                1000
+            ).toInt()
     }
 }
 

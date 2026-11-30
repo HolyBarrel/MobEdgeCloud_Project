@@ -31,15 +31,24 @@ class MainActivityTest {
         composeRule.onNodeWithText("Arm capture").performClick()
         composeRule.onNodeWithText("Disarm").assertIsEnabled()
 
+        // Waits for the window focus that routes key events to the Activity.
+        composeRule.waitUntil(timeoutMillis = 5_000) { composeRule.activity.hasWindowFocus() }
+
         val pressTime = SystemClock.uptimeMillis()
         sendVolumeDown(KeyEvent.ACTION_DOWN, pressTime)
         composeRule.onNodeWithText("Disarm").assertIsNotEnabled()
         SystemClock.sleep(250)
         sendVolumeDown(KeyEvent.ACTION_UP, pressTime)
 
-        composeRule.onNodeWithText("Last throw: captured").assertExists()
+        // The throw is captured when the tail ends.
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Last throw: captured").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Held for", substring = true).assertExists()
+        composeRule.onNodeWithText("format 1", substring = true).assertExists()
         composeRule.onAllNodesWithText("samples", substring = true).onFirst().assertExists()
+        composeRule.onAllNodesWithText("timestamps increasing: yes", substring = true).onFirst().assertExists()
+        composeRule.onNodeWithText("Release inside every stream: yes").assertExists()
 
         composeRule.onNodeWithText("Disarm").performClick()
         composeRule.onNodeWithText("Arm capture").assertExists()

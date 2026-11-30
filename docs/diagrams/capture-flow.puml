@@ -1,0 +1,87 @@
+@startuml capture-flow
+title DiscLab: capturing one throw
+
+skinparam shadowing false
+skinparam responseMessageBelowArrow true
+skinparam sequenceMessageAlign center
+
+actor Player
+participant "MainActivity\n(Android events)" as Activity
+participant "MainViewModel\n(state holder)" as ViewModel
+participant "CaptureMachine\n(pure rules)" as Machine
+participant "SensorRecorder\n(sensor thread)" as Recorder
+participant "RecordingBuilder\n(pure)" as Builder
+
+== The screen opens ==
+Activity -> ViewModel : onScreenStarted()
+ViewModel -> Recorder : start()
+note right of Recorder
+  Every sample goes into the
+  pre-roll ring, which keeps
+  only the most recent second.
+end note
+
+== Arm ==
+Player -> Activity : taps "Arm capture"
+Activity -> ViewModel : onArm()
+ViewModel -> Machine : transition(Idle, Arm)
+Machine --> ViewModel : Ready
+note over Activity : keeps the screen on\nand locks the rotation
+
+== Press ==
+Player -> Activity : presses volume-down
+Activity -> ViewModel : onThrowKey(Down, event time)
+ViewModel -> Machine : transition(Ready, Down)
+Machine --> ViewModel : Recording(press)
+ViewModel -> Recorder : keyClockOffsetNs()
+Recorder --> ViewModel : offset between the two clocks
+ViewModel -> Recorder : beginGesture()
+note right of Recorder
+  The pre-roll moves into the
+  gesture log. New samples are
+  appended to the log.
+end note
+ViewModel -> ViewModel : start the 5 s hold timer
+
+... the player makes the throwing motion ...
+
+== Release ==
+Player -> Activity : lets go of volume-down
+Activity -> ViewModel : onThrowKey(Up, event time)
+ViewModel -> Machine : transition(Recording, Up)
+Machine --> ViewModel : Finalizing(press, release)
+note over ViewModel
+  The key-up time is the release.
+  Nothing later can change it.
+end note
+ViewModel -> ViewModel : start the tail timer (250 ms)
+
+... samples keep arriving: the tail ...
+
+== The tail ends ==
+ViewModel -> Machine : transition(Finalizing, TailElapsed)
+Machine --> ViewModel : Ready, last throw = Captured
+ViewModel -> Recorder : finishGesture()
+Recorder --> ViewModel : samples of each stream
+ViewModel -> Builder : build(key times, offset, samples)
+note right of Builder
+  Converts the key times to the
+  sensor clock and keeps the
+  samples from 500 ms before the
+  press to 200 ms after the release.
+end note
+Builder --> ViewModel : ThrowRecording
+ViewModel --> Activity : uiState: summary of the recording
+Activity --> Player : shows the last throw
+
+== Instead of a release: a cancel ==
+note over Activity, Machine
+  The app pauses, the window loses focus, the system
+  cancels the key, or the hold passes 5 s.
+end note
+ViewModel -> Machine : transition(Recording, Interrupted or HoldTimedOut)
+Machine --> ViewModel : Ready, last throw = Cancelled(reason)
+ViewModel -> Recorder : discardGesture()
+note right of Recorder : No recording is made.
+
+@enduml

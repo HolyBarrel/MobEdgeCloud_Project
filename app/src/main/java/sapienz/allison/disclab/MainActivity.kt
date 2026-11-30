@@ -2,6 +2,7 @@ package sapienz.allison.disclab
 
 import android.content.pm.ActivityInfo
 import android.hardware.SensorManager
+import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.WindowManager
@@ -15,23 +16,42 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import sapienz.allison.disclab.capture.AppInfo
 import sapienz.allison.disclab.capture.CancelReason
 import sapienz.allison.disclab.capture.CapturePhase
+import sapienz.allison.disclab.capture.DeviceInfo
 import sapienz.allison.disclab.capture.SensorRecorder
 import sapienz.allison.disclab.capture.ThrowKey
 import sapienz.allison.disclab.ui.theme.DiscLabTheme
 
 /** Hosts [MainScreen] and forwards key, lifecycle and focus events to [MainViewModel]. */
 class MainActivity : ComponentActivity() {
-    /** ViewModel created with a [SensorRecorder] on the application context. */
+    /**
+     * ViewModel created with a [SensorRecorder] on the application context, the installed app
+     * version and the device's model and Android version.
+     */
     private val viewModel: MainViewModel by viewModels {
         viewModelFactory {
             initializer {
                 val sensorManager = applicationContext.getSystemService(SensorManager::class.java)
-                MainViewModel(SensorRecorder(sensorManager))
+                val packageInfo = packageManager.getPackageInfo(packageName, 0)
+                MainViewModel(
+                    recorder = SensorRecorder(sensorManager),
+                    app = AppInfo(
+                        versionName = packageInfo.versionName.orEmpty(),
+                        versionCode = PackageInfoCompat.getLongVersionCode(packageInfo),
+                    ),
+                    device = DeviceInfo(
+                        manufacturer = Build.MANUFACTURER,
+                        model = Build.MODEL,
+                        androidRelease = Build.VERSION.RELEASE,
+                        sdkInt = Build.VERSION.SDK_INT,
+                    ),
+                )
             }
         }
     }

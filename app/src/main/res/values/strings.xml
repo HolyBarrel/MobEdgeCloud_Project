@@ -6,6 +6,7 @@
     <string name="phase_idle">Capture is off. The volume buttons work as usual.</string>
     <string name="phase_ready">Ready. Hold volume-down through the throw (at most %1$d s) and let go at the moment of release.</string>
     <string name="phase_recording">Recording. Let go of volume-down to release.</string>
+    <string name="phase_finalizing">Released. Recording the tail.</string>
     <string name="arm_capture">Arm capture</string>
     <string name="disarm_capture">Disarm</string>
 
@@ -24,7 +25,7 @@
     <string name="cancel_focus_lost">app lost focus</string>
     <string name="cancel_held_too_long">held too long</string>
 
-    <!-- Sensors (#3) -->
+    <!-- Sensors -->
     <string name="stream_accelerometer">Accelerometer</string>
     <string name="stream_gyroscope">Gyroscope</string>
     <string name="stream_game_rotation_vector">Game rotation vector</string>
@@ -35,4 +36,12 @@
     <string name="stream_stats">%1$s: samples %2$d, %3$.1f Hz, lag %4$.1f ms (max %5$.1f)</string>
     <string name="stream_samples_only">%1$s: samples %2$d</string>
     <string name="stream_dropped">%1$s: samples dropped %2$d</string>
+
+    <!-- Recording -->
+    <string name="recording_id">Recording %1$s, format %2$d, JSON bytes: %3$d</string>
+    <string name="recording_clock_offset">Sensor clock = key clock + %1$d ms</string>
+    <string name="stream_window">before the press: %1$d, after the release: %2$d, timestamps increasing: %3$s</string>
+    <string name="recording_release_inside">Release inside every stream: %1$s</string>
+    <string name="yes">yes</string>
+    <string name="no">NO</string>
 </resources>

@@ -2,6 +2,7 @@ package sapienz.allison.disclab.capture
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import sapienz.allison.disclab.capture.CaptureMachine.MAX_HOLD_MS
@@ -17,6 +18,8 @@ class CaptureMachineTest {
     private fun down(timeMs: Long, repeatCount: Int = 0) = ThrowKey.Down(timeMs, repeatCount)
 
     private fun up(timeMs: Long, canceled: Boolean = false) = ThrowKey.Up(timeMs, canceled)
+
+    private fun tail(pressTimeMs: Long) = CaptureEvent.TailElapsed(pressTimeMs)
 
     private fun cancelled(pressTimeMs: Long, reason: CancelReason) =
         ThrowOutcome.Cancelled(pressTimeMs, reason)
@@ -48,11 +51,47 @@ class CaptureMachineTest {
     }
 
     @Test
-    fun theUpEndsRecordingAndItsTimeIsTheRelease() {
+    fun theUpStartsTheTailAndItsTimeIsTheRelease() {
         val state = ready.after(down(1_000), up(1_640))
+
+        assertEquals(CapturePhase.Finalizing(pressTimeMs = 1_000, releaseTimeMs = 1_640), state.phase)
+        assertNull(state.lastThrow)
+    }
+
+    @Test
+    fun theEndOfTheTailCapturesTheThrowWithTheKeyUpAsItsRelease() {
+        val state = ready.after(down(1_000), up(1_640), tail(1_000))
 
         assertEquals(CapturePhase.Ready, state.phase)
         assertEquals(ThrowOutcome.Captured(pressTimeMs = 1_000, releaseTimeMs = 1_640), state.lastThrow)
+    }
+
+    @Test
+    fun nothingButTheEndOfItsTailEndsFinalizing() {
+        val finalizing = ready.after(down(1_000), up(1_640))
+
+        val later = finalizing.after(
+            down(1_700),
+            up(1_750),
+            up(1_760, canceled = true),
+            CaptureEvent.Arm,
+            CaptureEvent.Disarm,
+            CaptureEvent.Interrupted(CancelReason.APP_PAUSED),
+            CaptureEvent.Interrupted(CancelReason.FOCUS_LOST),
+            CaptureEvent.HoldTimedOut(pressTimeMs = 1_000),
+            tail(pressTimeMs = 400),
+        )
+
+        assertEquals(finalizing, later)
+    }
+
+    @Test
+    fun theEndOfATailOutsideFinalizingIsIgnored() {
+        val recording = ready.after(down(1_000))
+
+        assertEquals(idle, idle.after(tail(1_000)))
+        assertEquals(ready, ready.after(tail(1_000)))
+        assertEquals(recording, recording.after(tail(1_000)))
     }
 
     @Test
@@ -89,7 +128,7 @@ class CaptureMachineTest {
 
     @Test
     fun aTimeoutFromAnEarlierThrowIsIgnored() {
-        val secondThrow = ready.after(down(1_000), up(1_400), down(2_000))
+        val secondThrow = ready.after(down(1_000), up(1_400), tail(1_000), down(2_000))
 
         assertEquals(secondThrow, secondThrow.after(CaptureEvent.HoldTimedOut(pressTimeMs = 1_000)))
     }
@@ -103,7 +142,7 @@ class CaptureMachineTest {
 
     @Test
     fun aReleaseAtExactlyTheMaximumHoldIsCaptured() {
-        val state = ready.after(down(1_000), up(1_000 + MAX_HOLD_MS))
+        val state = ready.after(down(1_000), up(1_000 + MAX_HOLD_MS), tail(1_000))
 
         assertEquals(ThrowOutcome.Captured(1_000, 1_000 + MAX_HOLD_MS), state.lastThrow)
     }
@@ -141,12 +180,15 @@ class CaptureMachineTest {
 
     @Test
     fun theLastOutcomeStaysVisibleUntilTheNextThrowEnds() {
-        val first = ready.after(down(1_000), up(1_500))
+        val first = ready.after(down(1_000), up(1_500), tail(1_000))
 
         val during = first.after(down(3_000))
         assertEquals(first.lastThrow, during.lastThrow)
 
-        val second = during.after(up(3_700))
+        val finalizing = during.after(up(3_700))
+        assertEquals(first.lastThrow, finalizing.lastThrow)
+
+        val second = finalizing.after(tail(3_000))
         assertEquals(ThrowOutcome.Captured(3_000, 3_700), second.lastThrow)
     }
 
@@ -155,5 +197,6 @@ class CaptureMachineTest {
         assertFalse(CaptureMachine.consumesThrowKey(CapturePhase.Idle))
         assertTrue(CaptureMachine.consumesThrowKey(CapturePhase.Ready))
         assertTrue(CaptureMachine.consumesThrowKey(CapturePhase.Recording(pressTimeMs = 1_000)))
+        assertTrue(CaptureMachine.consumesThrowKey(CapturePhase.Finalizing(1_000, 1_640)))
     }
 }

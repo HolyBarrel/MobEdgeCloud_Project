@@ -2,20 +2,31 @@ package sapienz.allison.disclab
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import sapienz.allison.disclab.capture.AppInfo
 import sapienz.allison.disclab.capture.CancelReason
 import sapienz.allison.disclab.capture.CaptureMachine.MAX_HOLD_MS
 import sapienz.allison.disclab.capture.CapturePhase
 import sapienz.allison.disclab.capture.CaptureState
-import sapienz.allison.disclab.capture.StreamStats
+import sapienz.allison.disclab.capture.DeviceInfo
+import sapienz.allison.disclab.capture.MOCK_OFFSET_NS
+import sapienz.allison.disclab.capture.MOCK_PRESS_MS
+import sapienz.allison.disclab.capture.MOCK_PRESS_NS
+import sapienz.allison.disclab.capture.MOCK_RELEASE_MS
+import sapienz.allison.disclab.capture.MOCK_RELEASE_NS
+import sapienz.allison.disclab.capture.MotionStream
+import sapienz.allison.disclab.capture.RecordingJson
 import sapienz.allison.disclab.capture.ThrowKey
 import sapienz.allison.disclab.capture.ThrowOutcome
+import sapienz.allison.disclab.capture.mockSamples
 
 /** Tests [MainViewModel] with a [FakeRecorder]; key times are arbitrary ms values. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -23,23 +34,52 @@ class MainViewModelTest {
     @get:Rule
     val mainDispatcher = MainDispatcherRule()
 
+    private val app = AppInfo(versionName = "1.0", versionCode = 1)
+    private val device = DeviceInfo(manufacturer = "Test", model = "Phone", androidRelease = "16", sdkInt = 36)
+
+    /** Time in ms from a release to the end of the tail timer. */
+    private val tailTimerMs = 250L
+
     private val MainViewModel.capture get() = uiState.value.capture
+
+    private fun viewModel(recorder: FakeRecorder = FakeRecorder()) = MainViewModel(
+        recorder = recorder,
+        app = app,
+        device = device,
+        newRecordingId = { "mock-id" },
+        wallClockMs = { 0L },
+    )
+
+    /** Recorder with mock accelerometer samples every 10 ms around the mock throw. */
+    private fun recorderWithSamples() = FakeRecorder().apply {
+        offsetNs = MOCK_OFFSET_NS
+        samples = listOf(
+            mockSamples(
+                MotionStream.ACCELEROMETER,
+                fromNs = MOCK_PRESS_NS - 1_000_000_000,
+                toNs = MOCK_RELEASE_NS + 250_000_000,
+                periodNs = 10_000_000,
+            ),
+        )
+    }
 
     @Test
     fun startsIdleWithNoThrowsAndListsTheSensors() {
         val recorder = FakeRecorder()
-        val state = MainViewModel(recorder).uiState.value
+        val viewModel = viewModel(recorder)
+        val state = viewModel.uiState.value
 
         assertEquals(CaptureState(), state.capture)
         assertEquals("Test Phone", state.deviceModel)
         assertEquals(recorder.sensors, state.sensors)
-        assertEquals(emptyList<StreamStats>(), state.lastGesture)
+        assertNull(state.lastRecording)
+        assertNull(viewModel.lastRecording)
     }
 
     @Test
     fun theRecorderRunsWhileTheScreenIsVisible() {
         val recorder = FakeRecorder()
-        val viewModel = MainViewModel(recorder)
+        val viewModel = viewModel(recorder)
 
         recorder.eventsWhileStopped = 3
         viewModel.onScreenStarted()
@@ -50,37 +90,129 @@ class MainViewModelTest {
     }
 
     @Test
-    fun aCapturedThrowKeepsItsGestureAndShowsItsStats() {
+    fun aReleaseStartsTheTailAndTheThrowIsCapturedWhenItEnds() = runTest {
         val recorder = FakeRecorder()
-        val viewModel = MainViewModel(recorder)
+        val viewModel = viewModel(recorder)
         viewModel.onArm()
 
         viewModel.onThrowKey(ThrowKey.Down(1_000, repeatCount = 0))
         viewModel.onThrowKey(ThrowKey.Down(1_500, repeatCount = 1))
         viewModel.onThrowKey(ThrowKey.Up(1_600, canceled = false))
 
-        assertEquals(listOf("begin", "finish"), recorder.calls)
-        assertEquals(recorder.stats, viewModel.uiState.value.lastGesture)
+        assertEquals(CapturePhase.Finalizing(1_000, 1_600), viewModel.capture.phase)
+        assertNull(viewModel.capture.lastThrow)
+        assertEquals(listOf("offset", "begin"), recorder.calls)
+
+        advanceTimeBy(tailTimerMs - 1)
+        runCurrent()
+        assertEquals(CapturePhase.Finalizing(1_000, 1_600), viewModel.capture.phase)
+
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(CapturePhase.Ready, viewModel.capture.phase)
+        assertEquals(ThrowOutcome.Captured(1_000, 1_600), viewModel.capture.lastThrow)
+        assertEquals(listOf("offset", "begin", "finish"), recorder.calls)
     }
 
     @Test
-    fun aCancelledThrowDropsItsGestureAndClearsTheStats() {
-        val recorder = FakeRecorder()
-        val viewModel = MainViewModel(recorder)
+    fun aCapturedThrowHasARecordingOnTheSampleClock() = runTest {
+        val viewModel = viewModel(recorderWithSamples())
         viewModel.onArm()
-        viewModel.onThrowKey(ThrowKey.Down(1_000, repeatCount = 0))
-        viewModel.onThrowKey(ThrowKey.Up(1_600, canceled = false))
+
+        viewModel.onThrowKey(ThrowKey.Down(MOCK_PRESS_MS, repeatCount = 0))
+        viewModel.onThrowKey(ThrowKey.Up(MOCK_RELEASE_MS, canceled = false))
+        advanceUntilIdle()
+
+        val recording = viewModel.lastRecording!!
+        assertEquals("mock-id", recording.recordingId)
+        assertEquals("1970-01-01T00:00:00Z", recording.createdAtUtc)
+        assertEquals(app, recording.app)
+        assertEquals(device, recording.device)
+        assertEquals(MOCK_PRESS_NS, recording.pressTimeNs)
+        assertEquals(MOCK_RELEASE_NS, recording.releaseTimeNs)
+        assertEquals(MOCK_OFFSET_NS, recording.timeBase.keyClockOffsetNs)
+        // 500 ms of pre-roll, 600 ms of hold and 200 ms of tail at 100 Hz, both ends included.
+        assertEquals(131, recording.streams.single().timestampsNs.size)
+        assertEquals(listOf("gyroscope", "game_rotation_vector"), recording.missingStreams)
+    }
+
+    @Test
+    fun aCapturedThrowShowsTheSummaryOfItsRecording() = runTest {
+        val viewModel = viewModel(recorderWithSamples())
+        viewModel.onArm()
+
+        viewModel.onThrowKey(ThrowKey.Down(MOCK_PRESS_MS, repeatCount = 0))
+        viewModel.onThrowKey(ThrowKey.Up(MOCK_RELEASE_MS, canceled = false))
+        advanceUntilIdle()
+
+        val summary = viewModel.uiState.value.lastRecording!!
+        val stream = summary.streams.single()
+        assertEquals("mock-id", summary.recordingId)
+        assertEquals(RecordingJson.encode(viewModel.lastRecording!!).length, summary.jsonBytes)
+        assertEquals(7_000L, summary.keyClockOffsetMs)
+        assertTrue(summary.releaseInsideEveryStream)
+        assertEquals(131, stream.samples)
+        assertEquals(50, stream.beforePress)
+        assertEquals(20, stream.afterRelease)
+        assertTrue(stream.increasing)
+    }
+
+    @Test
+    fun aCancelledThrowHasNoRecording() = runTest {
+        val recorder = recorderWithSamples()
+        val viewModel = viewModel(recorder)
+        viewModel.onArm()
+        viewModel.onThrowKey(ThrowKey.Down(MOCK_PRESS_MS, repeatCount = 0))
+        viewModel.onThrowKey(ThrowKey.Up(MOCK_RELEASE_MS, canceled = false))
+        advanceUntilIdle()
 
         viewModel.onThrowKey(ThrowKey.Down(2_000, repeatCount = 0))
         viewModel.onInterrupted(CancelReason.APP_PAUSED)
 
-        assertEquals(listOf("begin", "finish", "begin", "discard"), recorder.calls)
-        assertEquals(emptyList<StreamStats>(), viewModel.uiState.value.lastGesture)
+        assertEquals(listOf("offset", "begin", "finish", "offset", "begin", "discard"), recorder.calls)
+        assertEquals(ThrowOutcome.Cancelled(2_000, CancelReason.APP_PAUSED), viewModel.capture.lastThrow)
+        assertNull(viewModel.lastRecording)
+        assertNull(viewModel.uiState.value.lastRecording)
     }
 
     @Test
-    fun volumeDownBelongsToDiscLabOnlyWhileArmed() {
-        val viewModel = MainViewModel(FakeRecorder())
+    fun theLastRecordingStaysWhileTheNextThrowIsHeld() = runTest {
+        val viewModel = viewModel(recorderWithSamples())
+        viewModel.onArm()
+        viewModel.onThrowKey(ThrowKey.Down(MOCK_PRESS_MS, repeatCount = 0))
+        viewModel.onThrowKey(ThrowKey.Up(MOCK_RELEASE_MS, canceled = false))
+        advanceUntilIdle()
+        val first = viewModel.lastRecording
+
+        viewModel.onThrowKey(ThrowKey.Down(2_000, repeatCount = 0))
+        viewModel.onThrowKey(ThrowKey.Up(2_400, canceled = false))
+
+        assertEquals(first, viewModel.lastRecording)
+        assertEquals("mock-id", viewModel.uiState.value.lastRecording?.recordingId)
+    }
+
+    @Test
+    fun aPressDuringTheTailIsConsumedAndStartsNoThrow() = runTest {
+        val recorder = FakeRecorder()
+        val viewModel = viewModel(recorder)
+        viewModel.onArm()
+        viewModel.onThrowKey(ThrowKey.Down(1_000, repeatCount = 0))
+        viewModel.onThrowKey(ThrowKey.Up(1_600, canceled = false))
+
+        assertTrue(viewModel.onThrowKey(ThrowKey.Down(1_700, repeatCount = 0)))
+        assertTrue(viewModel.onThrowKey(ThrowKey.Up(1_750, canceled = false)))
+        viewModel.onInterrupted(CancelReason.FOCUS_LOST)
+        viewModel.onDisarm()
+        advanceUntilIdle()
+
+        assertEquals(CapturePhase.Ready, viewModel.capture.phase)
+        assertEquals(ThrowOutcome.Captured(1_000, 1_600), viewModel.capture.lastThrow)
+        assertEquals(listOf("offset", "begin", "finish"), recorder.calls)
+    }
+
+    @Test
+    fun volumeDownBelongsToDiscLabOnlyWhileArmed() = runTest {
+        val viewModel = viewModel()
 
         assertFalse(viewModel.onThrowKey(ThrowKey.Down(1_000, repeatCount = 0)))
         assertFalse(viewModel.onThrowKey(ThrowKey.Up(1_100, canceled = false)))
@@ -89,13 +221,14 @@ class MainViewModelTest {
         assertTrue(viewModel.onThrowKey(ThrowKey.Down(2_000, repeatCount = 0)))
         assertTrue(viewModel.onThrowKey(ThrowKey.Down(2_500, repeatCount = 1)))
         assertTrue(viewModel.onThrowKey(ThrowKey.Up(2_600, canceled = false)))
+        advanceUntilIdle()
 
         assertEquals(ThrowOutcome.Captured(2_000, 2_600), viewModel.capture.lastThrow)
     }
 
     @Test
     fun holdingPastTheMaximumCancelsWithoutAKeyUp() = runTest {
-        val viewModel = MainViewModel(FakeRecorder())
+        val viewModel = viewModel()
         viewModel.onArm()
         viewModel.onThrowKey(ThrowKey.Down(1_000, repeatCount = 0))
 
@@ -113,8 +246,8 @@ class MainViewModelTest {
     }
 
     @Test
-    fun anEarlierThrowsTimerDoesNotCancelTheNextThrow() = runTest {
-        val viewModel = MainViewModel(FakeRecorder())
+    fun anEarlierThrowsTimersDoNotEndTheNextThrow() = runTest {
+        val viewModel = viewModel()
         viewModel.onArm()
 
         viewModel.onThrowKey(ThrowKey.Down(1_000, repeatCount = 0))
@@ -126,7 +259,7 @@ class MainViewModelTest {
         viewModel.onThrowKey(ThrowKey.Down(5_000, repeatCount = 0))
         runCurrent()
 
-        // Past the first throw's deadline, but well inside the second one's.
+        // Past the first throw's hold deadline, but well inside the second one's.
         advanceTimeBy(1_500)
         runCurrent()
         assertEquals(CapturePhase.Recording(pressTimeMs = 5_000), viewModel.capture.phase)

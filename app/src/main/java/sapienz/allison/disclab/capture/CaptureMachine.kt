@@ -10,6 +10,12 @@ sealed interface CapturePhase {
 
     /** Volume-down is held; [pressTimeMs] is the key-down time in ms (uptimeMillis base). */
     data class Recording(val pressTimeMs: Long) : CapturePhase
+
+    /**
+     * Volume-down was released at [releaseTimeMs] and the tail is being recorded; both times are
+     * in ms (uptimeMillis base).
+     */
+    data class Finalizing(val pressTimeMs: Long, val releaseTimeMs: Long) : CapturePhase
 }
 
 /** Result of an ended throw; times are in ms (uptimeMillis base). */
@@ -17,7 +23,7 @@ sealed interface ThrowOutcome {
     /** Key-down time in ms. */
     val pressTimeMs: Long
 
-    /** Throw ended by a key-up at [releaseTimeMs]. */
+    /** Throw released by a key-up at [releaseTimeMs] and recorded to the end of its tail. */
     data class Captured(override val pressTimeMs: Long, val releaseTimeMs: Long) : ThrowOutcome {
         /** Time from press to release in ms. */
         val heldMs: Long get() = releaseTimeMs - pressTimeMs
@@ -61,6 +67,9 @@ sealed interface CaptureEvent {
 
     /** The hold timer for the press at [pressTimeMs] expired. */
     data class HoldTimedOut(val pressTimeMs: Long) : CaptureEvent
+
+    /** The tail timer for the press at [pressTimeMs] expired. */
+    data class TailElapsed(val pressTimeMs: Long) : CaptureEvent
 }
 
 /** A volume-down key event. */
@@ -90,7 +99,7 @@ object CaptureMachine {
             CaptureEvent.Arm ->
                 if (phase == CapturePhase.Idle) state.copy(phase = CapturePhase.Ready) else state
 
-            // Disarm is ignored while recording.
+            // Disarm is ignored while recording or finalizing.
             CaptureEvent.Disarm ->
                 if (phase == CapturePhase.Ready) state.copy(phase = CapturePhase.Idle) else state
 
@@ -107,11 +116,12 @@ object CaptureMachine {
                 event.canceled -> state.endWith(cancelled(phase, CancelReason.KEY_CANCELED))
                 event.eventTimeMs - phase.pressTimeMs > MAX_HOLD_MS ->
                     state.endWith(cancelled(phase, CancelReason.HELD_TOO_LONG))
-                else -> state.endWith(
-                    ThrowOutcome.Captured(phase.pressTimeMs, releaseTimeMs = event.eventTimeMs),
+                else -> state.copy(
+                    phase = CapturePhase.Finalizing(phase.pressTimeMs, releaseTimeMs = event.eventTimeMs),
                 )
             }
 
+            // An interruption after the release is ignored.
             is CaptureEvent.Interrupted ->
                 if (phase is CapturePhase.Recording) {
                     state.endWith(cancelled(phase, event.reason))
@@ -123,6 +133,14 @@ object CaptureMachine {
             is CaptureEvent.HoldTimedOut ->
                 if (phase is CapturePhase.Recording && phase.pressTimeMs == event.pressTimeMs) {
                     state.endWith(cancelled(phase, CancelReason.HELD_TOO_LONG))
+                } else {
+                    state
+                }
+
+            // A tail timeout for a different press time is ignored.
+            is CaptureEvent.TailElapsed ->
+                if (phase is CapturePhase.Finalizing && phase.pressTimeMs == event.pressTimeMs) {
+                    state.endWith(ThrowOutcome.Captured(phase.pressTimeMs, phase.releaseTimeMs))
                 } else {
                     state
                 }

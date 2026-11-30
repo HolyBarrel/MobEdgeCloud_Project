@@ -34,8 +34,20 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
     - Verified on the emulator: build, unit tests, instrumented tests, lint, the sensor list (all three present), per-stream stats for an injected throw (100 Hz, about 5 ms mean delivery lag), and 0 events while in the background.
     - **On the user's phone** (29 Nov 2026, six screenshots): the sensor list, three captured throws with their rates and delivery lags, a "held too long" cancel followed by a normal throw, the last throw's stats kept after disarming, and 0 sensor events while in the background. The numbers are under "Sensor recording" below.
     - The background check was the user's reported sequence (a throw, Home, a wait, reopen) plus a screenshot with the last throw still on screen and a count of 0. A restart resets the counter, so a screenshot showing "No throws yet" doesn't count.
-  - Next: #4.
-- Tests: `CaptureMachineTest` (JVM, the throw button's rules), `SampleBufferTest` (JVM, ring wrap-around, capacity bound, pre-roll cutoff, rate), `MainViewModelTest` (JVM, key consumption, the hold timer and recorder calls, using `MainDispatcherRule` and the mock `FakeRecorder`) and `MainActivityTest` (instrumented: arms capture, injects a volume-down press through the system's input pipeline, and checks the sensor list and gesture stats), plus the template examples.
+  - **#4, the throw recording, is committed but still open** (30 Nov 2026): it waits for the phone check. Its rules are under "Throw recording" below.
+    - Verified on the emulator (30 Nov 2026): build, unit tests, instrumented tests, lint, and a scripted throw (`--duration 800`, held 1330 ms): 203 samples per stream at 100 Hz, 50 before the press and 20 after the release, timestamps increasing, the release inside every stream, and 26 kB of JSON.
+    - Not checked on the phone yet: timestamps increasing per stream, and the release between the press and the end of the tail.
+  - Next: the phone check for #4, then #5.
+- Tests (JVM unless noted):
+  - `CaptureMachineTest`: the throw button's rules and the tail phase.
+  - `SampleBufferTest`: ring wrap-around, capacity bound, pre-roll cutoff, copies.
+  - `KeyClockTest`: key-time conversion.
+  - `RecordingBuilderTest`: release anchoring, the sample window, missing sensors.
+  - `RecordingJsonTest`: round trip, required fields, format version.
+  - `RecordingSummaryTest`: the figures shown on screen.
+  - `MainViewModelTest`: key consumption, the hold and tail timers, recorder calls and recordings, using `MainDispatcherRule` and the mocks `FakeRecorder` and `MockSamples`.
+  - `MainActivityTest` (instrumented): arms capture, injects a volume-down press through the system's input pipeline, and checks the sensor list and the recording summary.
+  - The template examples.
 - There is no backend code in the repo yet. When it's added, record its location and commands here.
 
 ## Sources of truth
@@ -70,7 +82,8 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - Wait for the app's first frame (`am start -W`) before injecting keys. The first cold start after an install once took 14 s, and a key sent before the window has focus ends in an ANR.
   - Injected holds come out 0.2–0.7 s longer than `--duration`, because the shell injects them synchronously. The app shows the event times exactly as stamped.
   - On the API 37 emulator, the first volume press outside an armed capture only opens the volume panel, and the second changes the volume.
-- Lint: 0 errors and 13 warnings: unused template colors, a redundant activity label, and newer versions available (including `kotlinx-coroutines-test`, which is pinned on purpose; see below). They're left alone under the no-migration rule below.
+  - Right after a cold boot the emulator can show a system "isn't responding" dialog (seen for Gboard on 29 Nov 2026). It takes the window focus, so injected volume keys go to the system and `MainActivityTest` fails. The test waits for window focus before it injects keys; rerun it once the dialog is gone.
+- Lint: 0 errors and 15 warnings: unused template colors, a redundant activity label, and newer versions available (including `kotlinx-coroutines-test` and `kotlinx-serialization-json`, which are pinned on purpose; see below). They're left alone under the no-migration rule below.
 - `emulator` lives in the SDK's `emulator` folder; the SDK is at `%LOCALAPPDATA%\Android\Sdk`.
 - `JAVA_HOME` points at Android Studio's bundled JBR (JDK 25). That matches the daemon toolchain in `gradle/gradle-daemon-jvm.properties`.
 - `adb` isn't on `PATH`; it's in the Android SDK's `platform-tools`.
@@ -83,7 +96,8 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - `lifecycle-runtime-compose` (added in Stage 0) shares the template's `lifecycleRuntimeKtx` version ref, because AndroidX Lifecycle releases them together. Bump both at once.
   - `kotlinx-coroutines-test` (tests only, added for #2) is pinned to the kotlinx-coroutines version that AndroidX resolves, which is 1.9.0 with Lifecycle 2.11.0. When bumping Lifecycle, check that version with `./gradlew :app:dependencies --configuration debugUnitTestRuntimeClasspath`, and ignore lint's newer-version warning for it.
   - Stage 0's `lifecycle-viewmodel-compose` was removed in #2. `MainActivity` now gets its ViewModel with `by viewModels()`, which `androidx.activity` 1.13 already provides.
-- Kotlin uses AGP 9's built-in support. Only `com.android.application` and `org.jetbrains.kotlin.plugin.compose` are applied; don't add `org.jetbrains.kotlin.android`.
+  - `kotlinx-serialization-json` 1.9.0 (added for #4) is the release built with Kotlin 2.2, so bump it together with Kotlin. Its compiler plugin, `org.jetbrains.kotlin.plugin.serialization`, shares the `kotlin` version ref and works with AGP 9's built-in Kotlin.
+- Kotlin uses AGP 9's built-in support. Only `com.android.application`, `org.jetbrains.kotlin.plugin.compose` and `org.jetbrains.kotlin.plugin.serialization` are applied; don't add `org.jetbrains.kotlin.android`.
 - R8 keep rules go in `app/src/main/keepRules/`; there is no `proguard-rules.pro`. Optimization is enabled for release builds, and the Gradle configuration cache is on.
 - Don't migrate or upgrade the generated setup unless a feature needs it. When a stage needs a library, pick a compatible version from the official docs. Don't add dependencies for deferred features.
 
@@ -140,14 +154,14 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - Consume the key only during the throw; elsewhere volume works normally.
   - Test ergonomics on the real phone, and add an alternative button only if needed.
 - **The throw button as implemented (#2)** lives in `capture/CaptureMachine.kt`: one pure transition function over sealed, immutable states, with no class per state.
-  - Phases: **Idle** (capture off) ↔ **Ready** (armed by the on-screen control) → **Recording** (volume-down held). A throw ends as **Captured**(press, release) or **Cancelled**(reason). The phase then returns to Ready, and the outcome stays visible.
+  - Phases: **Idle** (capture off) ↔ **Ready** (armed by the on-screen control) → **Recording** (volume-down held) → **Finalizing** (released, while the tail is recorded; added in #4). A throw ends as **Captured**(press, release) or **Cancelled**(reason). The phase then returns to Ready, and the outcome stays visible.
   - In Ready, the first `ACTION_DOWN` (`repeatCount == 0`) starts recording. Repeats and any press while recording are ignored, so only one throw is ever active.
   - `ACTION_UP` ends recording, and its event time is the release, with two exceptions that cancel instead: `FLAG_CANCELED`, or a key-up more than 5 s after the press ("held too long"). A ViewModel timer also cancels at 5 s if no key-up arrives.
   - Other cancels: the Activity pauses (switching apps, screen off), or the window loses focus (notification shade, system dialogs). The reason shown is whichever signal arrives first. Home and screen-off usually show "key press cancelled by the system", because Android sends a canceled key-up before `onPause`.
   - Volume-down is consumed only in Ready and Recording, in `MainActivity.onKeyDown`/`onKeyUp`. Don't override `dispatchKeyEvent`: androidx's `ComponentActivity` marks it library-internal, and lint fails with `RestrictedApi`.
-  - Disarming is ignored while recording, so a palm on the screen can't end a throw.
+  - Disarming is ignored while recording or finalizing, so a palm on the screen can't end a throw.
   - While capture is armed, the screen stays on and the orientation is locked (`SCREEN_ORIENTATION_LOCKED`). A screen timeout or a rotation (which recreates the Activity) would otherwise cancel the throw.
-  - Key times are `KeyEvent.getEventTime()` values: whole milliseconds in the `SystemClock.uptimeMillis()` base, stored as-is until #4 converts them.
+  - Key times are `KeyEvent.getEventTime()` values: whole milliseconds in the `SystemClock.uptimeMillis()` base. The state machine keeps them as they are, and `RecordingBuilder` converts them.
 - **Grip:** any comfortable, secure grip. The screen doesn't need to match the disc plane. A captured **neutral grip offset** maps phone orientation to disc orientation.
 - **Aim:** a camera preview with a crosshair maps the direction of a stationary physical landmark, such as a door or tree, onto the chosen virtual aim direction.
   - No AR tracking and no stored image.
@@ -161,8 +175,8 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
 - Streams: `TYPE_ACCELEROMETER` (m/s², gravity included), `TYPE_GYROSCOPE` (rad/s) and `TYPE_GAME_ROTATION_VECTOR` (quaternion x, y, z, w). Device axes, natural orientation. Missing sensors are listed as missing and the others still record.
 - Requested period: 5000 µs (200 Hz), the cap for apps targeting Android 12+ without `HIGH_SAMPLING_RATE_SENSORS`. The emulator delivers 100 Hz.
 - Listeners are registered in `onStart` and unregistered in `onStop`. Events arrive on a `HandlerThread` and are copied into `SampleBuffer`s (preallocated primitive arrays) under one lock.
-- Between throws each stream fills a pre-roll ring. On the press, the samples from the last 500 ms move into the gesture log, which takes everything up to the release. Buffers are sized for 500 Hz; the log holds the pre-roll plus the 5 s maximum hold and counts drops.
-- A captured throw keeps its samples in the recorder until the next press; a cancelled one is cleared. The ViewModel only gets `StreamStats`: count, rate, mean and max delivery lag (`elapsedRealtimeNanos()` at delivery minus `SensorEvent.timestamp`, over the samples after the press) and drops.
+- Between throws each stream fills a pre-roll ring. On the press, the samples from the last 1000 ms move into the gesture log, which takes everything up to the end of the tail. Buffers are sized for 500 Hz; the log holds that second, the 5 s maximum hold, the tail and a 500 ms margin, and counts drops.
+- A captured throw keeps its samples in the recorder until the next press; a cancelled one is cleared. `finishGesture()` returns `StreamSamples`: copies of the timestamps and values, the drop count, and the mean and max delivery lag (`elapsedRealtimeNanos()` at delivery minus `SensorEvent.timestamp`, over the samples delivered after the press was handled).
 - `eventsWhileStopped` counts events sampled after `stop()` returned; the screen shows it, and it must stay 0.
 - **The user's phone** is a Huawei P20 Pro, reported by the app as `HUAWEI CLT-L29`. Its sensors:
   - accelerometer: `accelerometer-icm20690` (invensense),
@@ -172,10 +186,29 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - Accelerometer and gyroscope: 250.0 Hz with equal sample counts (438, 405 and 347). That's faster than the 200 Hz requested, so the request is only a hint on this phone.
   - Game rotation vector: 100.0 Hz (175, 162 and 138 samples). Orientation arrives at 0.4 times the rate of the other two streams.
   - Delivery lag: mean 7.0–9.2 ms, max 18.8 ms, so the sensor timestamps are on the `elapsedRealtimeNanos()` base. No drops.
-- **The pre-roll before the press is about 350 ms on the phone, not 500 ms.** Each gesture log spanned about 150 ms less than the hold plus 500 ms, on all three throws and all three streams.
-  - `beginGesture()` cuts the pre-roll 500 ms before the time of the call, not before the press's event time.
+- **In #3 the pre-roll before the press was about 350 ms on the phone, not 500 ms.** Each gesture log spanned about 150 ms less than the hold plus 500 ms, on all three throws and all three streams.
+  - In #3, `beginGesture()` cut the pre-roll 500 ms before the time of the call, not before the press's event time.
   - The likely cause is that Android holds a volume-down key-down for 150 ms before dispatching it, to detect the screenshot chord with the power key. Key-ups aren't held. This is inferred from the sample counts, not measured directly.
-  - No samples are lost and the release time is unaffected. #4 should cut the pre-roll from the converted press time instead.
+  - No samples were lost and the release time was unaffected. #4 cuts the pre-roll from the converted press time instead; the phone hasn't confirmed the result yet.
+
+### Throw recording (#4, as implemented)
+
+- A captured throw becomes one `ThrowRecording` (`capture/ThrowRecording.kt`) in **format version 1**. `docs/recording-format.md` documents it: the fields, units, clock, axes and quaternion order. A cancelled throw makes no recording.
+- **Time base:** every time is in ns on the `elapsedRealtimeNanos()` clock, which is the clock of the sensor timestamps.
+  - `KeyClock` (pure) converts key times with one offset, `elapsedRealtimeNanos() − uptimeMillis() × 1 000 000`, read through `MotionRecorder.keyClockOffsetNs()` when the press is handled. The same offset converts the release.
+  - Key times keep their 1 ms resolution. `KeyEvent` has no public nanosecond event time: in the API 37 SDK, `getEventTimeNanos()` exists only on `MotionEvent` (API 34+) and `VerifiedInputEvent`.
+- **Release:** the key-up time and nothing else. `RecordingBuilder` (pure) keeps the samples from 500 ms before the press (`PRE_ROLL_MS`) to 200 ms after the release (`TAIL_MS`). Both are upper limits, and neither moves the press or the release.
+- **Tail phase:** the key-up moves the state machine to Finalizing, and the ViewModel's phase timer sends `TailElapsed` after the tail plus 50 ms for late deliveries. Then the throw is Captured and the recording is built.
+  - While finalizing, a new press, Disarm and interruptions are ignored, so only one throw is active.
+  - If the app is paused during the tail, the recording is still built, with a shorter tail.
+- **JSON:** `RecordingJson` uses kotlinx.serialization and writes plain numbers and strings only. Decoding rejects a missing field, an unknown field and any other format version. A non-finite sensor value is written as `null`.
+- Recordings stay in memory. `MainViewModel.lastRecording` holds the last captured one and is null after a cancel. Writing files is #6.
+- The screen shows a `RecordingSummary`:
+  - the ID, format version, JSON size and clock offset,
+  - per stream: the sample count, rate, delivery lag, the counts before the press and after the release, and whether the timestamps increase,
+  - whether the release lies inside every stream.
+- The JSON is encoded once per throw on the main thread, only to show its size.
+- `MainActivity` passes the app version (`AppInfo`) and the device's manufacturer, model and Android version (`DeviceInfo`) into the ViewModel. No device identifiers are recorded.
 
 ### Motion processing (backend, pure functions)
 
@@ -320,3 +353,8 @@ These come from the design conversation. Don't re-propose a rejected option with
 9. Work on one branch per stage, created from `main` and named `feature/stage<N>-<milestone>`: Stage 1 is `feature/stage1-capture`, and Stage 0 used `setup/stage0-wiring`. Implement the stage's issues on that branch one at a time.
    - Always work towards the remote repo. After each commit, push the stage branch to `origin` and check that it arrived.
    - Then update the issue. Tick only the "Done when" items that were actually verified, and comment with the commit, the changes, any deviations from the plan, what was verified (and where), and what's still open.
+10. Diagrams are PlantUML sources in `docs/diagrams/*.puml`, each with an exported SVG of the same name committed beside it, which GitHub shows (the user's choice, 30 Nov 2026).
+    - Diagram only the core app flows.
+    - Export the SVG again whenever its source changes.
+    - Export command (PowerShell, from the repo root; run on 30 Nov 2026 with PlantUML 1.2026.10): `& "$env:JAVA_HOME\bin\java.exe" -jar "$env:USERPROFILE\plantuml.jar" -tsvg -nometadata docs\diagrams`
+    - The PlantUML jar is in the user's home folder, downloaded by the user from PlantUML's GitHub releases; it isn't in the repo. Graphviz isn't installed, and sequence and activity diagrams don't need it.

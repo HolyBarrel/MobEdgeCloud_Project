@@ -1,7 +1,7 @@
 package sapienz.allison.disclab.capture
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import sapienz.allison.disclab.capture.SampleBuffer.WhenFull
@@ -85,15 +85,23 @@ class SampleBufferTest {
     }
 
     @Test
-    fun rateIsTheMeanOverTheBufferedSpan() {
-        val log = SampleBuffer(capacity = 10, width = 3, WhenFull.DROP_NEWEST)
-        assertNull(log.rateHz())
+    fun copiesOfAWrappedRingAreInTimeOrder() {
+        val ring = SampleBuffer(capacity = 3, width = 3, WhenFull.OVERWRITE_OLDEST)
+        ring.addAll(1, 2, 3, 4)
 
-        log.addAll(0)
-        assertNull(log.rateHz())
+        assertArrayEquals(longArrayOf(2, 3, 4), ring.copyTimes())
+        assertArrayEquals(
+            floatArrayOf(2f, -2f, 0f, 3f, -3f, 0f, 4f, -4f, 0f),
+            ring.copyValues(),
+            0f,
+        )
+    }
 
-        // Five samples 5 ms apart give 200 Hz.
-        log.addAll(5_000_000, 10_000_000, 15_000_000, 20_000_000)
-        assertEquals(200.0, log.rateHz()!!, 1e-9)
+    @Test
+    fun copiesOfAnEmptyBufferAreEmpty() {
+        val log = SampleBuffer(capacity = 3, width = 3, WhenFull.DROP_NEWEST)
+
+        assertEquals(0, log.copyTimes().size)
+        assertEquals(0, log.copyValues().size)
     }
 }

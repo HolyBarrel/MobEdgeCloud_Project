@@ -24,10 +24,7 @@ sealed interface ThrowOutcome {
     val pressTimeMs: Long
 
     /** Throw released by a key-up at [releaseTimeMs] and recorded to the end of its tail. */
-    data class Captured(override val pressTimeMs: Long, val releaseTimeMs: Long) : ThrowOutcome {
-        /** Time from press to release in ms. */
-        val heldMs: Long get() = releaseTimeMs - pressTimeMs
-    }
+    data class Captured(override val pressTimeMs: Long, val releaseTimeMs: Long) : ThrowOutcome
 
     /** Throw ended without a release, for [reason]. */
     data class Cancelled(override val pressTimeMs: Long, val reason: CancelReason) : ThrowOutcome

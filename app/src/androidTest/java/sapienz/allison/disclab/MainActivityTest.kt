@@ -47,6 +47,9 @@ class MainActivityTest {
         composeRule.onNodeWithText("Held for", substring = true).assertExists()
         composeRule.onNodeWithText("format 1", substring = true).assertExists()
         composeRule.onAllNodesWithText("samples", substring = true).onFirst().assertExists()
+        composeRule.onAllNodesWithText("requested", substring = true).onFirst().assertExists()
+        composeRule.onAllNodesWithText("pre-roll", substring = true).onFirst().assertExists()
+        composeRule.onAllNodesWithText("largest gap", substring = true).onFirst().assertExists()
         composeRule.onAllNodesWithText("timestamps increasing: yes", substring = true).onFirst().assertExists()
         composeRule.onNodeWithText("Release inside every stream: yes").assertExists()
 

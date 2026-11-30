@@ -37,14 +37,17 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
   - **#4, the throw recording, is done** (closed 30 Nov 2026). Its rules are under "Throw recording" below.
     - Verified on the emulator (30 Nov 2026): build, unit tests, instrumented tests, lint, and a scripted throw (`--duration 800`, held 1330 ms): 203 samples per stream at 100 Hz, 50 before the press and 20 after the release, timestamps increasing, the release inside every stream, and 26 kB of JSON.
     - **On the user's phone** (30 Nov 2026, one screenshot, kept as `docs/screenshots/2026-11-30-throw-recording-phone.webp`): a real throw gave a recording with increasing timestamps on all three streams and the release inside every stream. The numbers are under "Throw recording" below.
-  - Next: #5.
+  - **#5, the capture diagnostics screen, is committed but still open** (30 Nov 2026): it waits for the phone check. Its rules are under "Capture diagnostics" below.
+    - Verified on the emulator (30 Nov 2026): build, unit tests, instrumented tests, lint, a scripted throw (held 1123 ms: 182 samples per stream at 100 Hz against 200 Hz requested, pre-roll 491–495 of 500 ms, tail 192–196 of 200 ms, largest gap 10.0 ms, the release inside every stream) and a scripted 6 s hold (cancelled as "held too long", with no recording shown).
+    - Not checked on the phone yet: the rates, the gaps, the release inside the recorded span, and a cancelled throw showing its reason.
+  - Next: the phone check for #5, then #6.
 - Tests (JVM unless noted):
   - `CaptureMachineTest`: the throw button's rules and the tail phase.
   - `SampleBufferTest`: ring wrap-around, capacity bound, pre-roll cutoff, copies.
   - `KeyClockTest`: key-time conversion.
   - `RecordingBuilderTest`: release anchoring, the sample window, missing sensors.
   - `RecordingJsonTest`: round trip, required fields, format version.
-  - `RecordingSummaryTest`: the figures shown on screen.
+  - `RecordingSummaryTest`: the figures shown on screen (hold, pre-roll and tail lengths, rate, gaps), on mock samples.
   - `MainViewModelTest`: key consumption, the hold and tail timers, recorder calls and recordings, using `MainDispatcherRule` and the mocks `FakeRecorder` and `MockSamples`.
   - `MainActivityTest` (instrumented): arms capture, injects a volume-down press through the system's input pipeline, and checks the sensor list and the recording summary.
   - The template examples.
@@ -203,10 +206,7 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - If the app is paused during the tail, the recording is still built, with a shorter tail.
 - **JSON:** `RecordingJson` uses kotlinx.serialization and writes plain numbers and strings only. Decoding rejects a missing field, an unknown field and any other format version. A non-finite sensor value is written as `null`.
 - Recordings stay in memory. `MainViewModel.lastRecording` holds the last captured one and is null after a cancel. Writing files is #6.
-- The screen shows a `RecordingSummary`:
-  - the ID, format version, JSON size and clock offset,
-  - per stream: the sample count, rate, delivery lag, the counts before the press and after the release, and whether the timestamps increase,
-  - whether the release lies inside every stream.
+- The screen shows a `RecordingSummary`; see "Capture diagnostics" below.
 - The JSON is encoded once per throw on the main thread, only to show its size.
 - `MainActivity` passes the app version (`AppInfo`) and the device's manufacturer, model and Android version (`DeviceInfo`) into the ViewModel. No device identifiers are recorded.
 - **Measured on the user's phone** for one real throw (30 Nov 2026, held 1072 ms, read from a screenshot):
@@ -217,6 +217,21 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - Delivery lag: mean 6.9–8.8 ms, max 10.8 ms. No drops were shown.
   - The JSON is 55 462 bytes.
   - The clock offset was 249 504 341 ms: the phone had spent about 69 hours in deep sleep since boot, so unconverted key times would be that far from the sample times.
+
+### Capture diagnostics (#5, as implemented)
+
+- The capture screen is the diagnostics view. From top to bottom it shows:
+  - the phase and the arm control,
+  - the last throw: its key times, or its cancel reason,
+  - the recording summary,
+  - the sensor panel: each stream's sensor name and vendor, or "missing".
+- The diagnostics are left-aligned, and the screen scrolls.
+- `RecordingSummary.of` (pure) computes every figure from the recording. Only the summary reaches UI state, never samples.
+  - Per recording: the ID, format version, JSON size, hold time and clock offset, and whether the release lies inside every stream.
+  - Per stream: the sample count, the measured and the requested rate, the pre-roll and tail it actually covers (in ms and in samples) against their limits, the largest and the mean gap between samples, the delivery lag, and whether the timestamps increase.
+- The delivery lags come from the recorder's `StreamSamples`, because a recording doesn't hold them.
+- "Held for" is computed from the recording, so a cancelled throw shows only its press time and reason.
+- The issue's optional `Canvas` plot of |acceleration| and |angular velocity| was left out.
 
 ### Motion processing (backend, pure functions)
 
@@ -369,6 +384,7 @@ Recorded on 30 Nov 2026 as the user described it. The diagram is `docs/diagrams/
 3. Record new choices, units, conventions, limitations and run commands next to the code. Update this file when they change.
 4. Report what changed, what was actually verified (build, tests, device) and the smallest next step. Never claim a device test, deployment or measurement that wasn't performed.
 5. The repo is **public**. Keep secrets, credentials and private sensor captures out of git. Camera calibration is transient, and raw recording or export only happens when a developer explicitly triggers it.
+   - Don't commit screenshots or other images of test evidence (the user's rule, 30 Nov 2026). Write their figures into the issue comment as text; the user attaches the image on GitHub if they want it there. `docs/screenshots/2026-11-30-throw-recording-phone.webp` was committed before this rule.
 6. Get approval before provisioning billable cloud infrastructure.
 7. Mark versions with git tags once an iteration delivers useful, working functionality, such as a finished stage or a completion level. Stage 0 is deliberately untagged.
    - The naming scheme isn't agreed yet. Before the first tag, propose one (for example an annotated `v0.1.0`) and agree on it with the user, including whether `versionName`/`versionCode` in `app/build.gradle.kts` follow the tags.

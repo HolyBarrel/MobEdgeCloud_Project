@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -27,6 +28,7 @@ import sapienz.allison.disclab.capture.CaptureState
 import sapienz.allison.disclab.capture.MotionStream
 import sapienz.allison.disclab.capture.RecordingSummary
 import sapienz.allison.disclab.capture.SensorInfo
+import sapienz.allison.disclab.capture.StreamSummary
 import sapienz.allison.disclab.capture.ThrowOutcome
 import sapienz.allison.disclab.ui.theme.DiscLabTheme
 
@@ -80,16 +82,21 @@ fun MainScreen(
             }
         }
         Spacer(Modifier.height(32.dp))
-        LastThrow(capture.lastThrow)
-        state.lastRecording?.let { Recording(it) }
-        Spacer(Modifier.height(32.dp))
-        Sensors(state.deviceModel, state.sensors, state.eventsWhileStopped)
+        Column(modifier = Modifier.fillMaxWidth()) {
+            LastThrow(capture.lastThrow)
+            state.lastRecording?.let {
+                Spacer(Modifier.height(16.dp))
+                Recording(it)
+            }
+            Spacer(Modifier.height(16.dp))
+            Sensors(state.deviceModel, state.sensors, state.eventsWhileStopped)
+        }
     }
 }
 
 /**
- * Shows the ID, format version, JSON size and clock offset of [summary], the figures of each of
- * its streams, and whether the release lies inside every stream.
+ * Shows the ID, format version, JSON size, hold time and clock offset of [summary], the figures of
+ * each of its streams, and whether the release lies inside every stream.
  */
 @Composable
 private fun Recording(summary: RecordingSummary) {
@@ -103,33 +110,36 @@ private fun Recording(summary: RecordingSummary) {
         ),
         style = small,
     )
+    Text(text = stringResource(R.string.held_for, summary.heldMs), style = small)
     Text(text = stringResource(R.string.recording_clock_offset, summary.keyClockOffsetMs), style = small)
     for (stream in summary.streams) {
-        val label = stringResource(stream.stream.label())
-        val rateHz = stream.rateHz
-        val meanLagMs = stream.meanLagMs
-        val maxLagMs = stream.maxLagMs
-        Text(
-            text = if (rateHz != null && meanLagMs != null && maxLagMs != null) {
-                stringResource(R.string.stream_stats, label, stream.samples, rateHz, meanLagMs, maxLagMs)
-            } else {
-                stringResource(R.string.stream_samples_only, label, stream.samples)
-            },
-            style = small,
-        )
+        Spacer(Modifier.height(8.dp))
+        Text(text = samplingLine(stream), style = small)
         Text(
             text = stringResource(
-                R.string.stream_window,
+                R.string.stream_spans,
+                stream.preRollMs,
+                summary.preRollLimitMs,
                 stream.beforePress,
+                stream.tailMs,
+                summary.tailLimitMs,
                 stream.afterRelease,
-                stringResource(if (stream.increasing) R.string.yes else R.string.no),
             ),
             style = small,
         )
+        Text(text = timingLine(stream), style = small)
         if (stream.dropped > 0) {
-            Text(text = stringResource(R.string.stream_dropped, label, stream.dropped), style = small)
+            Text(
+                text = stringResource(
+                    R.string.stream_dropped,
+                    stringResource(stream.stream.label()),
+                    stream.dropped,
+                ),
+                style = small,
+            )
         }
     }
+    Spacer(Modifier.height(8.dp))
     Text(
         text = stringResource(
             R.string.recording_release_inside,
@@ -137,6 +147,39 @@ private fun Recording(summary: RecordingSummary) {
         ),
         style = small,
     )
+}
+
+/** Returns the name, sample count, measured rate and requested rate of [stream] as one line. */
+@Composable
+private fun samplingLine(stream: StreamSummary): String = listOfNotNull(
+    stringResource(R.string.stream_samples, stringResource(stream.stream.label()), stream.samples),
+    stream.rateHz?.let { stringResource(R.string.stream_rate, it) },
+    stream.requestedRateHz?.let { stringResource(R.string.stream_requested_rate, it) },
+).joinToString(", ")
+
+/** Returns the sample gaps, delivery lag and timestamp order of [stream] as one line. */
+@Composable
+private fun timingLine(stream: StreamSummary): String {
+    val maxGapMs = stream.maxGapMs
+    val meanGapMs = stream.meanGapMs
+    val meanLagMs = stream.meanLagMs
+    val maxLagMs = stream.maxLagMs
+    return listOfNotNull(
+        if (maxGapMs != null && meanGapMs != null) {
+            stringResource(R.string.stream_gaps, maxGapMs, meanGapMs)
+        } else {
+            null
+        },
+        if (meanLagMs != null && maxLagMs != null) {
+            stringResource(R.string.stream_lag, meanLagMs, maxLagMs)
+        } else {
+            null
+        },
+        stringResource(
+            R.string.stream_increasing,
+            stringResource(if (stream.increasing) R.string.yes else R.string.no),
+        ),
+    ).joinToString(", ")
 }
 
 /** Shows [deviceModel], each sensor's name and vendor or "missing", and [eventsWhileStopped]. */
@@ -156,7 +199,6 @@ private fun Sensors(deviceModel: String, sensors: List<SensorInfo>, eventsWhileS
                 stringResource(R.string.sensor_missing, label)
             },
             style = MaterialTheme.typography.bodySmall,
-            textAlign = TextAlign.Center,
         )
     }
     Text(
@@ -187,7 +229,6 @@ private fun LastThrow(outcome: ThrowOutcome?) {
                     outcome.releaseTimeMs,
                 ),
             )
-            Text(text = stringResource(R.string.held_for, outcome.heldMs))
         }
 
         is ThrowOutcome.Cancelled -> {

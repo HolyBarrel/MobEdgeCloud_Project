@@ -15,7 +15,6 @@
     <string name="last_throw_captured">Last throw: captured</string>
     <string name="last_throw_cancelled">Last throw: cancelled (%1$s)</string>
     <string name="press_and_release">Press %1$d ms, release %2$d ms</string>
-    <string name="held_for">Held for %1$d ms</string>
     <string name="press_only">Press %1$d ms</string>
     <string name="time_base">Times are SystemClock.uptimeMillis() values.</string>
 
@@ -33,15 +32,22 @@
     <string name="sensor_available">%1$s: %2$s (%3$s)</string>
     <string name="sensor_missing">%1$s: missing</string>
     <string name="events_while_stopped">Sensor events while in the background: %1$d</string>
-    <string name="stream_stats">%1$s: samples %2$d, %3$.1f Hz, lag %4$.1f ms (max %5$.1f)</string>
-    <string name="stream_samples_only">%1$s: samples %2$d</string>
-    <string name="stream_dropped">%1$s: samples dropped %2$d</string>
 
     <!-- Recording -->
     <string name="recording_id">Recording %1$s, format %2$d, JSON bytes: %3$d</string>
+    <string name="held_for">Held for %1$d ms</string>
     <string name="recording_clock_offset">Sensor clock = key clock + %1$d ms</string>
-    <string name="stream_window">before the press: %1$d, after the release: %2$d, timestamps increasing: %3$s</string>
     <string name="recording_release_inside">Release inside every stream: %1$s</string>
+
+    <!-- One stream of a recording; the parts of a line are joined with ", " -->
+    <string name="stream_samples">%1$s: samples %2$d</string>
+    <string name="stream_rate">%1$.1f Hz</string>
+    <string name="stream_requested_rate">requested %1$.1f Hz</string>
+    <string name="stream_spans">pre-roll %1$.0f of %2$d ms (samples %3$d), tail %4$.0f of %5$d ms (samples %6$d)</string>
+    <string name="stream_gaps">largest gap %1$.1f ms (mean %2$.1f)</string>
+    <string name="stream_lag">lag %1$.1f ms (max %2$.1f)</string>
+    <string name="stream_increasing">timestamps increasing: %1$s</string>
+    <string name="stream_dropped">%1$s: samples dropped %2$d</string>
     <string name="yes">yes</string>
     <string name="no">NO</string>
 </resources>

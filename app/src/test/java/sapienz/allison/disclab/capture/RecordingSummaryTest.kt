@@ -47,6 +47,61 @@ class RecordingSummaryTest {
     }
 
     @Test
+    fun theHoldIsTheTimeFromThePressToTheRelease() {
+        val summary = summaryOf(mockSensors(ACCELEROMETER), emptyList())
+
+        assertEquals(600L, summary.heldMs)
+        assertEquals(500L, summary.preRollLimitMs)
+        assertEquals(200L, summary.tailLimitMs)
+    }
+
+    @Test
+    fun thePreRollAndTheTailAreTheSpansOutsideTheHold() {
+        // Every 100 ms from 500 ms before the press to 200 ms after the release.
+        val samples =
+            mockSamples(ACCELEROMETER, MOCK_PRESS_NS - 500 * ms, MOCK_RELEASE_NS + 200 * ms, 100 * ms)
+        val whole = summaryOf(mockSensors(ACCELEROMETER), listOf(samples)).streams.single()
+        val holdOnly = accelerometerSummary(MOCK_PRESS_NS + 10 * ms, MOCK_RELEASE_NS - 10 * ms)
+        val empty = accelerometerSummary()
+
+        assertEquals(500.0, whole.preRollMs, 1e-9)
+        assertEquals(200.0, whole.tailMs, 1e-9)
+        assertEquals(0.0, holdOnly.preRollMs, 0.0)
+        assertEquals(0.0, holdOnly.tailMs, 0.0)
+        assertEquals(0.0, empty.preRollMs, 0.0)
+        assertEquals(0.0, empty.tailMs, 0.0)
+    }
+
+    @Test
+    fun theLargestGapIsTheLongestTimeBetweenTwoSamples() {
+        // Gaps of 5, 5, 20 and 5 ms.
+        val stream = accelerometerSummary(
+            MOCK_PRESS_NS,
+            MOCK_PRESS_NS + 5 * ms,
+            MOCK_PRESS_NS + 10 * ms,
+            MOCK_PRESS_NS + 30 * ms,
+            MOCK_PRESS_NS + 35 * ms,
+        )
+
+        assertEquals(20.0, stream.maxGapMs!!, 1e-9)
+        assertEquals(8.75, stream.meanGapMs!!, 1e-9)
+    }
+
+    @Test
+    fun theGapsNeedTwoSamples() {
+        assertNull(accelerometerSummary().maxGapMs)
+        assertNull(accelerometerSummary().meanGapMs)
+        assertNull(accelerometerSummary(MOCK_PRESS_NS).maxGapMs)
+        assertNull(accelerometerSummary(MOCK_PRESS_NS).meanGapMs)
+    }
+
+    @Test
+    fun theRequestedRateComesFromTheRequestedPeriod() {
+        // The mock sensor's requested period is 5000 µs.
+        assertEquals(200.0, accelerometerSummary(MOCK_PRESS_NS).requestedRateHz!!, 1e-9)
+    }
+
+    @Test
     fun repeatedOrEarlierTimestampsAreNotIncreasing() {
         assertTrue(accelerometerSummary(MOCK_PRESS_NS, MOCK_PRESS_NS + 1).increasing)
         assertFalse(accelerometerSummary(MOCK_PRESS_NS, MOCK_PRESS_NS).increasing)

@@ -2,6 +2,8 @@
 
 **A Motion-Based Disc Golf Training Simulator**
 
+[![CI](https://github.com/HolyBarrel/MobEdgeCloud_Project/actions/workflows/ci.yml/badge.svg)](https://github.com/HolyBarrel/MobEdgeCloud_Project/actions/workflows/ci.yml)
+
 Your phone is the disc. Aim at a real landmark, hold volume-down, throw without letting go of the phone, and let go of the button at the moment the disc would leave your hand. DiscLab analyzes the motion, simulates the flight and plays it back on a virtual hole.
 
 ## Envisioned architecture

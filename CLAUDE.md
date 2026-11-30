@@ -50,7 +50,8 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
   - **#7, the recording inspection script, is done** (closed 30 Nov 2026). It's under "Recording inspection" below.
     - Verified on the PC (30 Nov 2026, Python 3.14.7): the Python tests pass, the script accepts the mock fixture and rejects broken copies with a named problem, and it inspected the phone's real recording from #6.
     - That recording's plot: the phone is still for the first 1.2 s of the hold, the swing takes the last 350 ms, the angular velocity peaks at 10 rad/s 60 ms before the release and collapses at it, and the orientation stops changing there. The acceleration peaks at 35 m/s² 20 ms after the release and is back at gravity by the end of the tail.
-  - Next: #9, continuous integration on GitHub Actions, when asked. The user added it to the milestone on 30 Nov 2026.
+  - **#9, continuous integration, is done** (closed 30 Nov 2026). It's under "Continuous integration" below.
+  - **All Stage 1 issues are closed.** The stage branch is open as pull request #8 into `main`; merging it is the user's call.
   - **After Stage 1 is built: compress this file** to its most important content (the user's request, 30 Nov 2026). Keep additions short until then.
 - Tests (JVM unless noted):
   - `CaptureMachineTest`: the throw button's rules and the tail phase.
@@ -110,6 +111,18 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
 - `emulator` lives in the SDK's `emulator` folder; the SDK is at `%LOCALAPPDATA%\Android\Sdk`.
 - `JAVA_HOME` points at Android Studio's bundled JBR (JDK 25). That matches the daemon toolchain in `gradle/gradle-daemon-jvm.properties`.
 - `adb` isn't on `PATH`; it's in the Android SDK's `platform-tools`.
+
+## Continuous integration (#9, as implemented)
+
+- `.github/workflows/ci.yml` runs on GitHub Actions for every push to `main`, `feature/**` and `setup/**`, and for pull requests into `main`. A push to a branch with an open pull request starts two runs.
+- **Android job:** JDK 25 (Temurin), then `./gradlew test lint assembleDebug`. It uploads the debug APK (`disclab-debug-apk`) and the test and lint reports (`android-reports`) as artifacts. About 3.5 minutes.
+- **Python job:** Python 3.14 with `tools/requirements.txt`, then the Python tests and the inspection script on the mock fixture. About 20 seconds.
+- Left out: instrumented tests, signed releases, deployment and branch protection. The workflow uses no secrets, and its token can only read the repo.
+- A CI-built APK is signed with the runner's debug key. Android won't install it over a locally built one, and uninstalling first deletes the exported recordings.
+- `gradlew` is executable in git (`100755`), which the Linux runner needs.
+- The README badge shows the last run on `main`, so it has no status until the workflow is merged there.
+- Commands: `gh run list` shows the runs, `gh run view <id> --log-failed` shows why one failed, and `gh run download <id> -n disclab-debug-apk` fetches the APK.
+- Verified on 30 Nov 2026: the push run and the pull-request run for `3129ddd` passed, the APK from the run downloaded intact, and a throwaway branch with a deliberately failing test made the Android job fail (the branch is deleted).
 
 ## Project configuration (preserve it)
 

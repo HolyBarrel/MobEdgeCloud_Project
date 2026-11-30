@@ -25,7 +25,7 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
 - **Stage 0 is done** (26 Nov 2026). `MainActivity` hosts `MainScreen` (stateless composable), which renders `MainUiState` from `MainViewModel` (a `StateFlow`, collected with `collectAsStateWithLifecycle`).
   - Verified on the `Medium_Phone_API_37.0` emulator (API 37): build, unit tests, instrumented tests, cold launch, and state surviving rotation.
   - Stage 0 itself never ran on a phone. The app's first phone run came with #2 (below).
-- **Stage 1 (Capture) is in progress** on branch `feature/stage1-capture`, as GitHub issues #2–#7 in the "Stage 1: Capture" milestone. Implement one issue at a time, and only when asked. Don't start later stages unless asked.
+- **Stage 1 (Capture) is in progress** on branch `feature/stage1-capture`, as GitHub issues #2–#7 and #9 in the "Stage 1: Capture" milestone. Implement one issue at a time, and only when asked. Don't start later stages unless asked.
   - **#2, the volume-down throw button, is done** (closed 27 Nov 2026) and replaced the Stage 0 tap counter. Its rules are under "Controller and calibration" below.
     - Verified on the emulator: build, unit tests, instrumented tests, lint, and scripted `adb` key injection (hold and release, repeats, the 5 s timeout, the notification shade, Home, screen off, rotation while armed, volume pass-through in Idle).
     - **On the user's physical phone** (27 Nov 2026, debug APK sideloaded), the user reported that it works: the button works, the app responds quickly, and the shortest press-to-release seen was about 50 ms. The interruption cancels and the comfort of a full throwing motion weren't reported separately.
@@ -48,6 +48,7 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
       - A Python read of the file showed format 1 and all three streams, with increasing timestamps and the release inside each.
     - **On the user's phone** (30 Nov 2026): the user exported a real throw, opened the folder in the phone's file manager and copied the file into `recordings/` on the PC ("the process went really easy"). A Python read of that file showed format 1 with every field. The numbers are under "Developer export" below.
   - Next: #7, the inspection script, when asked. One real recording from the phone is in `recordings/` (ignored by git).
+  - Then #9, continuous integration on GitHub Actions, which the user added to the milestone on 30 Nov 2026 to follow the intended features.
 - Tests (JVM unless noted):
   - `CaptureMachineTest`: the throw button's rules and the tail phase.
   - `SampleBufferTest`: ring wrap-around, capacity bound, pre-roll cutoff, copies.

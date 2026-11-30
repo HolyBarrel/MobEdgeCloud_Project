@@ -42,6 +42,10 @@ One recorded throw, plotted on the PC by [tools/inspect_recording.py](tools/insp
 
 The format of a recording is documented in [docs/recording-format.md](docs/recording-format.md).
 
+## CI/CD
+
+[GitHub Actions](.github/workflows/ci.yml) runs the unit tests, lint and the debug build on every push and pull request, plus the Python tests of the recording tools. Each run offers the debug APK as a download.
+
 ## Status
 
 🚧 Early development. Progress is tracked in the [milestones](https://github.com/HolyBarrel/MobEdgeCloud_Project/milestones), and the full plan is in [brainstorm-v2.md](brainstorm-v2.md).

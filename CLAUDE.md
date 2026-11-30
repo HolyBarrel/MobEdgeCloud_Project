@@ -47,8 +47,11 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
       - `adb pull` copied it into `recordings/`, and git ignored it.
       - A Python read of the file showed format 1 and all three streams, with increasing timestamps and the release inside each.
     - **On the user's phone** (30 Nov 2026): the user exported a real throw, opened the folder in the phone's file manager and copied the file into `recordings/` on the PC ("the process went really easy"). A Python read of that file showed format 1 with every field. The numbers are under "Developer export" below.
-  - Next: #7, the inspection script, when asked. One real recording from the phone is in `recordings/` (ignored by git).
-  - Then #9, continuous integration on GitHub Actions, which the user added to the milestone on 30 Nov 2026 to follow the intended features.
+  - **#7, the recording inspection script, is done** (closed 30 Nov 2026). It's under "Recording inspection" below.
+    - Verified on the PC (30 Nov 2026, Python 3.14.7): the Python tests pass, the script accepts the mock fixture and rejects broken copies with a named problem, and it inspected the phone's real recording from #6.
+    - That recording's plot: the phone is still for the first 1.2 s of the hold, the swing takes the last 350 ms, the angular velocity peaks at 10 rad/s 60 ms before the release and collapses at it, and the orientation stops changing there. The acceleration peaks at 35 m/s² 20 ms after the release and is back at gravity by the end of the tail.
+  - Next: #9, continuous integration on GitHub Actions, when asked. The user added it to the milestone on 30 Nov 2026.
+  - **After Stage 1 is built: compress this file** to its most important content (the user's request, 30 Nov 2026). Keep additions short until then.
 - Tests (JVM unless noted):
   - `CaptureMachineTest`: the throw button's rules and the tail phase.
   - `SampleBufferTest`: ring wrap-around, capacity bound, pre-roll cutoff, copies.
@@ -59,7 +62,9 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
   - `RecordingStoreTest`: the export file in a temporary folder, no storage access before the first save, and the file name.
   - `MainViewModelTest`: key consumption, the hold and tail timers, recorder calls, recordings and the export (nothing is written while it's off), using `MainDispatcherRule` and the mocks `FakeRecorder`, `FakeStore` and `MockSamples`.
   - `MainActivityTest` (instrumented): arms capture, injects a volume-down press through the system's input pipeline, checks the sensor list and the recording summary, then switches the export on and exports the recording.
+  - `MockFixtureTest`: the Python mock fixture decodes with the app's own `RecordingJson`.
   - The template examples.
+  - `tools/test_inspect_recording.py` (Python `unittest`): the inspection script on the mock fixture and on broken copies of it.
 - There is no backend code in the repo yet. When it's added, record its location and commands here.
 
 ## Sources of truth
@@ -90,6 +95,9 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
 | Export a recording | On the capture screen: switch on "Developer export", capture a throw, tap "Export last recording". The screen shows the file's path |
 | Copy recordings to the PC (phone, no USB) | In the phone's file manager, open `Android/data/sapienz.allison.disclab/files/recordings/` and send the files to the PC, into `recordings/` in the repo root, which git ignores |
 | Copy recordings to the PC (`adb`) | `adb pull /sdcard/Android/data/sapienz.allison.disclab/files/recordings .` from the repo root. It fills `recordings/`. In Git Bash, put `MSYS_NO_PATHCONV=1` in front |
+| Set up Python for the tools (once) | `python -m venv tools/.venv`, then `tools/.venv/Scripts/python -m pip install -r tools/requirements.txt` |
+| Inspect recordings on the PC | `tools/.venv/Scripts/python tools/inspect_recording.py recordings/*.json` validates each file, prints a summary and saves a PNG plot next to it. `--no-plot` needs no matplotlib |
+| Python tests | `tools/.venv/Scripts/python tools/test_inspect_recording.py` |
 
 - All of these were run successfully on 26 Nov 2026, and again on 27 Nov 2026 for #2. A cold build takes about a minute.
 - `connectedAndroidTest` **uninstalls the app** when it finishes, so run `installDebug` again before launching by hand. Uninstalling also deletes the exported recordings, so pull them first.
@@ -275,6 +283,18 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - Timestamps increase on every stream, the release lies inside each, and the largest gaps are 4.1, 4.2 and 10.0 ms.
   - Every sample has its 3 or 4 values, none is null, and the quaternions have length 1.
   - Peak values: 34.7 m/s² and 10.2 rad/s, well inside the sensors' ranges (see "Sensor recording").
+
+### Recording inspection (#7, as implemented)
+
+- `tools/inspect_recording.py` is plain Python functions: `load`, `validate`, `summarize`, `plot` and `main`. It was run with Python 3.14.7; matplotlib 3.11.2 is pinned in `tools/requirements.txt` and lives in `tools/.venv/`, which git ignores.
+- `validate` mirrors the app's strict decoder and adds the checks a reader needs:
+  - format version 1, every field present and typed, and no unknown field;
+  - each stream's unit and components, one value list per timestamp, and no null value;
+  - increasing timestamps, samples inside the pre-roll and tail limits, and the release inside each stream;
+  - every stream either recorded or listed as missing.
+- An invalid file prints each problem with its location, and the exit code is 1.
+- The plot has three panels on one time axis in ms relative to the release: accelerometer and gyroscope (axes and magnitude) and the quaternion, with the hold shaded and markers at the press, the release and the tail limit. The PNG is saved next to the input, so plots of real recordings stay in the ignored `recordings/`.
+- `tools/fixtures/mock_recording.json` is a synthetic mock, written by `tools/make_mock_recording.py`; a test keeps the two in step.
 
 ### Motion processing (backend, pure functions)
 

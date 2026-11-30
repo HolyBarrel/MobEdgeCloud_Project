@@ -28,6 +28,18 @@ Solid arrows are the three-tier path. Dotted arrows are the two-tier path, which
 
 The PlantUML sources are beside them in [docs/diagrams](docs/diagrams).
 
+## Example recording
+
+One recorded throw, plotted on the PC by [tools/inspect_recording.py](tools/inspect_recording.py):
+
+![Accelerometer, gyroscope and orientation of one throw around the release](docs/images/example-recording-plot.png)
+
+- The player holds volume-down through the throw (the shaded span) and lets go at the release.
+- The swing takes the last 350 ms before the release. The rotation peaks just before it and stops at it.
+- The time axis is in ms relative to the release. The recording also keeps 500 ms before the press and 200 ms after the release.
+
+The format of a recording is documented in [docs/recording-format.md](docs/recording-format.md).
+
 ## Status
 
 🚧 Early development. Progress is tracked in the [milestones](https://github.com/HolyBarrel/MobEdgeCloud_Project/milestones), and the full plan is in [brainstorm-v2.md](brainstorm-v2.md).

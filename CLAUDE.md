@@ -448,6 +448,7 @@ Recorded on 30 Nov 2026 as the user described it. The diagram is `docs/diagrams/
 4. Report what changed, what was actually verified (build, tests, device) and the smallest next step. Never claim a device test, deployment or measurement that wasn't performed.
 5. The repo is **public**. Keep secrets, credentials and private sensor captures out of git. Camera calibration is transient, and raw recording or export only happens when a developer explicitly triggers it.
    - Don't commit screenshots or other images of test evidence (the user's rule, 30 Nov 2026). Write their figures into the issue comment as text; the user attaches the image on GitHub if they want it there. `docs/screenshots/2026-11-30-throw-recording-phone.webp` was committed before this rule.
+   - One exception, at the user's request (30 Nov 2026): `docs/images/example-recording-plot.png`, the plot of their throw from #7, is shown in the README as an example.
 6. Get approval before provisioning billable cloud infrastructure.
 7. Mark versions with git tags once an iteration delivers useful, working functionality, such as a finished stage or a completion level. Stage 0 is deliberately untagged.
    - The naming scheme isn't agreed yet. Before the first tag, propose one (for example an annotated `v0.1.0`) and agree on it with the user, including whether `versionName`/`versionCode` in `app/build.gradle.kts` follow the tags.

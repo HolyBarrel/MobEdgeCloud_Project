@@ -34,10 +34,10 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
     - Verified on the emulator: build, unit tests, instrumented tests, lint, the sensor list (all three present), per-stream stats for an injected throw (100 Hz, about 5 ms mean delivery lag), and 0 events while in the background.
     - **On the user's phone** (29 Nov 2026, six screenshots): the sensor list, three captured throws with their rates and delivery lags, a "held too long" cancel followed by a normal throw, the last throw's stats kept after disarming, and 0 sensor events while in the background. The numbers are under "Sensor recording" below.
     - The background check was the user's reported sequence (a throw, Home, a wait, reopen) plus a screenshot with the last throw still on screen and a count of 0. A restart resets the counter, so a screenshot showing "No throws yet" doesn't count.
-  - **#4, the throw recording, is committed but still open** (30 Nov 2026): it waits for the phone check. Its rules are under "Throw recording" below.
+  - **#4, the throw recording, is done** (closed 30 Nov 2026). Its rules are under "Throw recording" below.
     - Verified on the emulator (30 Nov 2026): build, unit tests, instrumented tests, lint, and a scripted throw (`--duration 800`, held 1330 ms): 203 samples per stream at 100 Hz, 50 before the press and 20 after the release, timestamps increasing, the release inside every stream, and 26 kB of JSON.
-    - Not checked on the phone yet: timestamps increasing per stream, and the release between the press and the end of the tail.
-  - Next: the phone check for #4, then #5.
+    - **On the user's phone** (30 Nov 2026, one screenshot, kept as `docs/screenshots/2026-11-30-throw-recording-phone.webp`): a real throw gave a recording with increasing timestamps on all three streams and the release inside every stream. The numbers are under "Throw recording" below.
+  - Next: #5.
 - Tests (JVM unless noted):
   - `CaptureMachineTest`: the throw button's rules and the tail phase.
   - `SampleBufferTest`: ring wrap-around, capacity bound, pre-roll cutoff, copies.
@@ -189,7 +189,7 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
 - **In #3 the pre-roll before the press was about 350 ms on the phone, not 500 ms.** Each gesture log spanned about 150 ms less than the hold plus 500 ms, on all three throws and all three streams.
   - In #3, `beginGesture()` cut the pre-roll 500 ms before the time of the call, not before the press's event time.
   - The likely cause is that Android holds a volume-down key-down for 150 ms before dispatching it, to detect the screenshot chord with the power key. Key-ups aren't held. This is inferred from the sample counts, not measured directly.
-  - No samples were lost and the release time was unaffected. #4 cuts the pre-roll from the converted press time instead; the phone hasn't confirmed the result yet.
+  - No samples were lost and the release time was unaffected. #4 cuts the pre-roll from the converted press time instead, and the phone then showed the full 500 ms (30 Nov 2026).
 
 ### Throw recording (#4, as implemented)
 
@@ -209,6 +209,14 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - whether the release lies inside every stream.
 - The JSON is encoded once per throw on the main thread, only to show its size.
 - `MainActivity` passes the app version (`AppInfo`) and the device's manufacturer, model and Android version (`DeviceInfo`) into the ViewModel. No device identifiers are recorded.
+- **Measured on the user's phone** for one real throw (30 Nov 2026, held 1072 ms, read from a screenshot):
+  - Accelerometer and gyroscope: 443 samples at 250.0 Hz, with 125 before the press and 50 after the release.
+  - Game rotation vector: 178 samples at 100.0 Hz, with 50 before the press and 20 after the release.
+  - So every stream has the full 500 ms pre-roll and the full 200 ms tail, and the counts match the 1772 ms window exactly.
+  - Timestamps increase on all three streams, and the release lies inside every stream.
+  - Delivery lag: mean 6.9–8.8 ms, max 10.8 ms. No drops were shown.
+  - The JSON is 55 462 bytes.
+  - The clock offset was 249 504 341 ms: the phone had spent about 69 hours in deep sleep since boot, so unconverted key times would be that far from the sample times.
 
 ### Motion processing (backend, pure functions)
 

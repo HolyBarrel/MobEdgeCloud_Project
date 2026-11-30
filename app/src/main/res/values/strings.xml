@@ -50,4 +50,11 @@
     <string name="stream_dropped">%1$s: samples dropped %2$d</string>
     <string name="yes">yes</string>
     <string name="no">NO</string>
+
+    <!-- Developer export -->
+    <string name="developer_export">Developer export</string>
+    <string name="export_last_recording">Export last recording</string>
+    <string name="export_running">Exporting…</string>
+    <string name="export_saved">Exported to %1$s</string>
+    <string name="export_failed">Export failed: %1$s</string>
 </resources>

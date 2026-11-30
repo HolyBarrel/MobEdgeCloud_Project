@@ -2,6 +2,8 @@ package sapienz.allison.disclab
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -9,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import sapienz.allison.disclab.capture.AppInfo
 import sapienz.allison.disclab.capture.CancelReason
 import sapienz.allison.disclab.capture.CaptureEvent
@@ -19,11 +22,14 @@ import sapienz.allison.disclab.capture.DeviceInfo
 import sapienz.allison.disclab.capture.MotionRecorder
 import sapienz.allison.disclab.capture.RecordingBuilder
 import sapienz.allison.disclab.capture.RecordingJson
+import sapienz.allison.disclab.capture.RecordingStore
 import sapienz.allison.disclab.capture.RecordingSummary
 import sapienz.allison.disclab.capture.SensorInfo
 import sapienz.allison.disclab.capture.ThrowKey
 import sapienz.allison.disclab.capture.ThrowOutcome
 import sapienz.allison.disclab.capture.ThrowRecording
+import sapienz.allison.disclab.capture.recordingFileName
+import java.io.IOException
 import java.time.Instant
 import java.util.UUID
 
@@ -39,21 +45,39 @@ data class MainUiState(
     val lastRecording: RecordingSummary? = null,
     /** Number of sensor events sampled while the recorder was stopped. */
     val eventsWhileStopped: Int = 0,
+    /** Whether the developer export is switched on. */
+    val exportEnabled: Boolean = false,
+    /** Progress or result of the last export; null before the first one. */
+    val exportStatus: ExportStatus? = null,
 )
+
+/** Progress or result of an export. */
+sealed interface ExportStatus {
+    /** The file is being written. */
+    data object Running : ExportStatus
+
+    /** The recording was written to the file at [path]. */
+    data class Saved(val path: String) : ExportStatus
+
+    /** The export failed with [message]. */
+    data class Failed(val message: String) : ExportStatus
+}
 
 /**
  * Runs [CaptureMachine] on incoming events, drives [recorder], builds a [ThrowRecording] for each
- * captured throw and publishes [uiState].
+ * captured throw, exports it to [store] on request and publishes [uiState].
  *
  * [app] and [device] are copied into each recording, [newRecordingId] returns its ID and
- * [wallClockMs] returns its creation time in ms since the Unix epoch.
+ * [wallClockMs] returns its creation time in ms since the Unix epoch. Exports run on [ioDispatcher].
  */
 class MainViewModel(
     private val recorder: MotionRecorder,
+    private val store: RecordingStore,
     private val app: AppInfo,
     private val device: DeviceInfo,
     private val newRecordingId: () -> String = { UUID.randomUUID().toString() },
     private val wallClockMs: () -> Long = System::currentTimeMillis,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(
         MainUiState(
@@ -90,6 +114,31 @@ class MainViewModel(
 
     /** Cancels an active throw for [reason]. */
     fun onInterrupted(reason: CancelReason) = handle(CaptureEvent.Interrupted(reason))
+
+    /** Switches the developer export on or off. */
+    fun onExportEnabledChange(enabled: Boolean) = _uiState.update { it.copy(exportEnabled = enabled) }
+
+    /**
+     * Writes the last recording as JSON to [store] and publishes the result; does nothing while
+     * the export is off, while an export is running or without a recording.
+     */
+    fun onExportLastRecording() {
+        val recording = lastRecording ?: return
+        val state = _uiState.value
+        if (!state.exportEnabled || state.exportStatus == ExportStatus.Running) return
+        _uiState.update { it.copy(exportStatus = ExportStatus.Running) }
+        viewModelScope.launch {
+            val status = withContext(ioDispatcher) {
+                try {
+                    val json = RecordingJson.encode(recording)
+                    ExportStatus.Saved(store.save(recordingFileName(recording), json))
+                } catch (e: IOException) {
+                    ExportStatus.Failed(e.message ?: e.toString())
+                }
+            }
+            _uiState.update { it.copy(exportStatus = status) }
+        }
+    }
 
     /** Starts the recorder and refreshes [MainUiState.eventsWhileStopped]. */
     fun onScreenStarted() {

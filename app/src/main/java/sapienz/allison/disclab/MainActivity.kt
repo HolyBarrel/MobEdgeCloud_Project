@@ -24,6 +24,7 @@ import sapienz.allison.disclab.capture.AppInfo
 import sapienz.allison.disclab.capture.CancelReason
 import sapienz.allison.disclab.capture.CapturePhase
 import sapienz.allison.disclab.capture.DeviceInfo
+import sapienz.allison.disclab.capture.FileRecordingStore
 import sapienz.allison.disclab.capture.SensorRecorder
 import sapienz.allison.disclab.capture.ThrowKey
 import sapienz.allison.disclab.ui.theme.DiscLabTheme
@@ -31,16 +32,19 @@ import sapienz.allison.disclab.ui.theme.DiscLabTheme
 /** Hosts [MainScreen] and forwards key, lifecycle and focus events to [MainViewModel]. */
 class MainActivity : ComponentActivity() {
     /**
-     * ViewModel created with a [SensorRecorder] on the application context, the installed app
-     * version and the device's model and Android version.
+     * ViewModel created with a [SensorRecorder] and a [FileRecordingStore] on the application
+     * context, the installed app version and the device's model and Android version.
      */
     private val viewModel: MainViewModel by viewModels {
         viewModelFactory {
             initializer {
-                val sensorManager = applicationContext.getSystemService(SensorManager::class.java)
+                val appContext = applicationContext
+                val sensorManager = appContext.getSystemService(SensorManager::class.java)
                 val packageInfo = packageManager.getPackageInfo(packageName, 0)
                 MainViewModel(
                     recorder = SensorRecorder(sensorManager),
+                    // Resolves the app-specific external files directory at each export.
+                    store = FileRecordingStore { appContext.getExternalFilesDir(null) },
                     app = AppInfo(
                         versionName = packageInfo.versionName.orEmpty(),
                         versionCode = PackageInfoCompat.getLongVersionCode(packageInfo),
@@ -70,6 +74,8 @@ class MainActivity : ComponentActivity() {
                         state = state,
                         onArm = viewModel::onArm,
                         onDisarm = viewModel::onDisarm,
+                        onExportEnabledChange = viewModel::onExportEnabledChange,
+                        onExport = viewModel::onExportLastRecording,
                         modifier = Modifier.padding(innerPadding),
                     )
                 }

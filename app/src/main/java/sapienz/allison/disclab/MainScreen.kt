@@ -3,21 +3,26 @@ package sapienz.allison.disclab
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -32,12 +37,17 @@ import sapienz.allison.disclab.capture.StreamSummary
 import sapienz.allison.disclab.capture.ThrowOutcome
 import sapienz.allison.disclab.ui.theme.DiscLabTheme
 
-/** Renders [state] and forwards button taps to [onArm] and [onDisarm]. */
+/**
+ * Renders [state] and forwards button taps to [onArm], [onDisarm] and [onExport], and the export
+ * switch to [onExportEnabledChange].
+ */
 @Composable
 fun MainScreen(
     state: MainUiState,
     onArm: () -> Unit,
     onDisarm: () -> Unit,
+    onExportEnabledChange: (Boolean) -> Unit,
+    onExport: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val capture = state.capture
@@ -90,8 +100,55 @@ fun MainScreen(
             }
             Spacer(Modifier.height(16.dp))
             Sensors(state.deviceModel, state.sensors, state.eventsWhileStopped)
+            Spacer(Modifier.height(16.dp))
+            Export(
+                enabled = state.exportEnabled,
+                hasRecording = state.lastRecording != null,
+                status = state.exportStatus,
+                onEnabledChange = onExportEnabledChange,
+                onExport = onExport,
+            )
         }
     }
+}
+
+/**
+ * Shows the developer export switch and, while [enabled], the export button and [status]; the
+ * button is enabled when [hasRecording] is true and no export is running.
+ */
+@Composable
+private fun Export(
+    enabled: Boolean,
+    hasRecording: Boolean,
+    status: ExportStatus?,
+    onEnabledChange: (Boolean) -> Unit,
+    onExport: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .toggleable(value = enabled, role = Role.Switch, onValueChange = onEnabledChange),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = stringResource(R.string.developer_export),
+            style = MaterialTheme.typography.titleSmall,
+        )
+        Switch(checked = enabled, onCheckedChange = null)
+    }
+    if (!enabled) return
+    OutlinedButton(onClick = onExport, enabled = hasRecording && status != ExportStatus.Running) {
+        Text(text = stringResource(R.string.export_last_recording))
+    }
+    val statusText = when (status) {
+        null -> return
+        ExportStatus.Running -> stringResource(R.string.export_running)
+        is ExportStatus.Saved -> stringResource(R.string.export_saved, status.path)
+        is ExportStatus.Failed -> stringResource(R.string.export_failed, status.message)
+    }
+    Text(text = statusText, style = MaterialTheme.typography.bodySmall)
 }
 
 /**
@@ -270,6 +327,8 @@ private fun MainScreenPreview() {
             ),
             onArm = {},
             onDisarm = {},
+            onExportEnabledChange = {},
+            onExport = {},
         )
     }
 }

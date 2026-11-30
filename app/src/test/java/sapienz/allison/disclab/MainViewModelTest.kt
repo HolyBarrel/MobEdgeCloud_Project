@@ -1,6 +1,7 @@
 package sapienz.allison.disclab
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -27,6 +28,7 @@ import sapienz.allison.disclab.capture.RecordingJson
 import sapienz.allison.disclab.capture.ThrowKey
 import sapienz.allison.disclab.capture.ThrowOutcome
 import sapienz.allison.disclab.capture.mockSamples
+import java.io.IOException
 
 /** Tests [MainViewModel] with a [FakeRecorder]; key times are arbitrary ms values. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -42,13 +44,23 @@ class MainViewModelTest {
 
     private val MainViewModel.capture get() = uiState.value.capture
 
-    private fun viewModel(recorder: FakeRecorder = FakeRecorder()) = MainViewModel(
-        recorder = recorder,
-        app = app,
-        device = device,
-        newRecordingId = { "mock-id" },
-        wallClockMs = { 0L },
-    )
+    private fun viewModel(recorder: FakeRecorder = FakeRecorder(), store: FakeStore = FakeStore()) =
+        MainViewModel(
+            recorder = recorder,
+            store = store,
+            app = app,
+            device = device,
+            newRecordingId = { "mock-id" },
+            wallClockMs = { 0L },
+            ioDispatcher = UnconfinedTestDispatcher(),
+        )
+
+    /** Arms capture and sends the press and the release of the mock throw. */
+    private fun MainViewModel.throwOnce() {
+        onArm()
+        onThrowKey(ThrowKey.Down(MOCK_PRESS_MS, repeatCount = 0))
+        onThrowKey(ThrowKey.Up(MOCK_RELEASE_MS, canceled = false))
+    }
 
     /** Recorder with mock accelerometer samples every 10 ms around the mock throw. */
     private fun recorderWithSamples() = FakeRecorder().apply {
@@ -189,6 +201,64 @@ class MainViewModelTest {
 
         assertEquals(first, viewModel.lastRecording)
         assertEquals("mock-id", viewModel.uiState.value.lastRecording?.recordingId)
+    }
+
+    @Test
+    fun nothingIsExportedWhileTheExportIsOff() = runTest {
+        val store = FakeStore()
+        val viewModel = viewModel(recorderWithSamples(), store)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+
+        viewModel.onExportLastRecording()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.exportEnabled)
+        assertTrue(store.files.isEmpty())
+        assertNull(viewModel.uiState.value.exportStatus)
+    }
+
+    @Test
+    fun theLastRecordingIsExportedAsItsJson() = runTest {
+        val store = FakeStore()
+        val viewModel = viewModel(recorderWithSamples(), store)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+
+        viewModel.onExportEnabledChange(true)
+        viewModel.onExportLastRecording()
+        advanceUntilIdle()
+
+        val fileName = "throw-19700101T000000Z-mockid.json"
+        assertEquals(mapOf(fileName to RecordingJson.encode(viewModel.lastRecording!!)), store.files)
+        assertEquals(ExportStatus.Saved("/mock/$fileName"), viewModel.uiState.value.exportStatus)
+    }
+
+    @Test
+    fun aFailedExportShowsItsError() = runTest {
+        val store = FakeStore().apply { failure = IOException("mock failure") }
+        val viewModel = viewModel(recorderWithSamples(), store)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+
+        viewModel.onExportEnabledChange(true)
+        viewModel.onExportLastRecording()
+        advanceUntilIdle()
+
+        assertEquals(ExportStatus.Failed("mock failure"), viewModel.uiState.value.exportStatus)
+    }
+
+    @Test
+    fun nothingIsExportedWithoutARecording() = runTest {
+        val store = FakeStore()
+        val viewModel = viewModel(store = store)
+
+        viewModel.onExportEnabledChange(true)
+        viewModel.onExportLastRecording()
+        advanceUntilIdle()
+
+        assertTrue(store.files.isEmpty())
+        assertNull(viewModel.uiState.value.exportStatus)
     }
 
     @Test

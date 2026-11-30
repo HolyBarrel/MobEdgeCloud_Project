@@ -40,7 +40,15 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
   - **#5, the capture diagnostics screen, is done** (closed 30 Nov 2026). Its rules are under "Capture diagnostics" below.
     - Verified on the emulator (30 Nov 2026): build, unit tests, instrumented tests, lint, a scripted throw (held 1123 ms: 182 samples per stream at 100 Hz against 200 Hz requested, pre-roll 491–495 of 500 ms, tail 192–196 of 200 ms, largest gap 10.0 ms, the release inside every stream) and a scripted 6 s hold (cancelled as "held too long", with no recording shown).
     - **On the user's phone** (30 Nov 2026, two screenshots, not committed): a real throw showed steady rates, no unexpected gaps and the release inside every stream, and a hold of more than 5 s showed "cancelled (held too long)" with no recording. The numbers are under "Capture diagnostics" below.
-  - Next: #6, the developer export, when asked.
+  - **#6, the developer export, is committed but still open** (30 Nov 2026): it waits for the phone check. Its rules are under "Developer export" below.
+    - Verified on the emulator (30 Nov 2026): build, unit tests, instrumented tests, lint, and a scripted run:
+      - After a throw with the switch off, the app's external files folder didn't exist.
+      - After switching it on and exporting, the folder held one 24 kB file.
+      - `adb pull` copied it into `recordings/`, and git ignored it.
+      - A Python read of the file showed format 1 and all three streams, with increasing timestamps and the release inside each.
+    - Not checked on the phone yet: exporting a real gesture, copying it to the PC, and the file matching the format. The phone has no USB connection, so the copy route still has to be found; see "Developer export".
+    - **To read from the phone's first exported file:** the game rotation vector's `minDelayUs`. It tells whether 100 Hz is that sensor's own maximum (the user asked to remember this, 30 Nov 2026).
+  - Next: the phone check for #6, then #7.
 - Tests (JVM unless noted):
   - `CaptureMachineTest`: the throw button's rules and the tail phase.
   - `SampleBufferTest`: ring wrap-around, capacity bound, pre-roll cutoff, copies.
@@ -48,8 +56,9 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
   - `RecordingBuilderTest`: release anchoring, the sample window, missing sensors.
   - `RecordingJsonTest`: round trip, required fields, format version.
   - `RecordingSummaryTest`: the figures shown on screen (hold, pre-roll and tail lengths, rate, gaps), on mock samples.
-  - `MainViewModelTest`: key consumption, the hold and tail timers, recorder calls and recordings, using `MainDispatcherRule` and the mocks `FakeRecorder` and `MockSamples`.
-  - `MainActivityTest` (instrumented): arms capture, injects a volume-down press through the system's input pipeline, and checks the sensor list and the recording summary.
+  - `RecordingStoreTest`: the export file in a temporary folder, no storage access before the first save, and the file name.
+  - `MainViewModelTest`: key consumption, the hold and tail timers, recorder calls, recordings and the export (nothing is written while it's off), using `MainDispatcherRule` and the mocks `FakeRecorder`, `FakeStore` and `MockSamples`.
+  - `MainActivityTest` (instrumented): arms capture, injects a volume-down press through the system's input pipeline, checks the sensor list and the recording summary, then switches the export on and exports the recording.
   - The template examples.
 - There is no backend code in the repo yet. When it's added, record its location and commands here.
 
@@ -78,9 +87,11 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
 | Lint | `./gradlew lint` (report: `app/build/reports/lint-results-debug.html`) |
 | Emulator | `emulator -avd Medium_Phone_API_37.0` (add `-no-window` for headless) |
 | Simulate a throw (emulator) | `adb shell input keyevent --duration 800 KEYCODE_VOLUME_DOWN` holds volume-down for 0.8 s; `--longpress` instead sends one auto-repeat |
+| Export a recording | On the capture screen: switch on "Developer export", capture a throw, tap "Export last recording". The screen shows the file's path |
+| Pull recordings to the PC | `adb pull /sdcard/Android/data/sapienz.allison.disclab/files/recordings .` from the repo root. It fills `recordings/`, which git ignores. In Git Bash, put `MSYS_NO_PATHCONV=1` in front |
 
 - All of these were run successfully on 26 Nov 2026, and again on 27 Nov 2026 for #2. A cold build takes about a minute.
-- `connectedAndroidTest` **uninstalls the app** when it finishes, so run `installDebug` again before launching by hand.
+- `connectedAndroidTest` **uninstalls the app** when it finishes, so run `installDebug` again before launching by hand. Uninstalling also deletes the exported recordings, so pull them first.
 - Emulator key injection:
   - Wait for the app's first frame (`am start -W`) before injecting keys. The first cold start after an install once took 14 s, and a key sent before the window has focus ends in an ANR.
   - Injected holds come out 0.2–0.7 s longer than `--duration`, because the shell injects them synchronously. The app shows the event times exactly as stamped.
@@ -205,7 +216,7 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - While finalizing, a new press, Disarm and interruptions are ignored, so only one throw is active.
   - If the app is paused during the tail, the recording is still built, with a shorter tail.
 - **JSON:** `RecordingJson` uses kotlinx.serialization and writes plain numbers and strings only. Decoding rejects a missing field, an unknown field and any other format version. A non-finite sensor value is written as `null`.
-- Recordings stay in memory. `MainViewModel.lastRecording` holds the last captured one and is null after a cancel. Writing files is #6.
+- Recordings stay in memory. `MainViewModel.lastRecording` holds the last captured one and is null after a cancel. A file is written only by the developer export; see "Developer export" below.
 - The screen shows a `RecordingSummary`; see "Capture diagnostics" below.
 - The JSON is encoded once per throw on the main thread, only to show its size.
 - `MainActivity` passes the app version (`AppInfo`) and the device's manufacturer, model and Android version (`DeviceInfo`) into the ViewModel. No device identifiers are recorded.
@@ -242,6 +253,17 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - Delivery lag: mean 7.1–8.8 ms, max 12.9 ms. No drops were shown.
   - The JSON is 67 619 bytes, and the clock offset was 261 919 191 ms.
 - **A cancelled throw on the phone** (30 Nov 2026, held for more than 5 s): the screen showed "Last throw: cancelled (held too long)" with the press time and no recording, and 0 sensor events while in the background.
+
+### Developer export (#6, as implemented)
+
+- The capture screen ends with a "Developer export" switch. It's off at every app start: the flag lives in `MainUiState` and isn't saved.
+- While the switch is on, an "Export last recording" button is shown. It's enabled when a recording exists and no export is running, and the screen shows the written file's path or the error.
+- `MainViewModel.onExportLastRecording` encodes the JSON and writes the file on `Dispatchers.IO`. It does nothing while the switch is off.
+- `FileRecordingStore` (`capture/RecordingStore.kt`, behind the `RecordingStore` interface) writes into `getExternalFilesDir(null)/recordings/`, which needs no permission. It asks Android for that directory only when it saves, so nothing touches storage before the first export.
+- File name: `throw-<creation time>-<first 8 characters of the ID>.json`. Exporting the same recording again replaces its file.
+- On the emulator the path is `/storage/emulated/0/Android/data/sapienz.allison.disclab/files/recordings/`, which `adb` reaches as `/sdcard/Android/data/…`.
+- Pulled recordings go to `recordings/` in the repo root, which `.gitignore` excludes: the repo is public and captures stay private.
+- **Copying from the user's phone isn't settled yet.** `adb pull` needs USB or wireless debugging (Android 11+), and the phone is used without USB. The fallback is the phone's file manager, if it can open `Android/data`. A share sheet is the next step if neither works.
 
 ### Motion processing (backend, pure functions)
 

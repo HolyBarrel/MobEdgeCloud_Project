@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Rule
@@ -55,6 +56,15 @@ class MainActivityTest {
 
         composeRule.onNodeWithText("Disarm").performClick()
         composeRule.onNodeWithText("Arm capture").assertExists()
+
+        // The export button appears with the switch and writes the recording to a file.
+        composeRule.onNodeWithText("Export last recording").assertDoesNotExist()
+        composeRule.onNodeWithText("Developer export").performScrollTo().performClick()
+        composeRule.onNodeWithText("Export last recording").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Exported to", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("/recordings/throw-", substring = true).assertExists()
     }
 
     /** Injects a volume-down [action] with [downTime] and the current event time, and waits for it. */

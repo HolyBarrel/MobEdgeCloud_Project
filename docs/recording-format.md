@@ -6,6 +6,13 @@ samples around them. The app builds it in `capture/RecordingBuilder.kt`, the Kot
 
 A cancelled throw has no recording.
 
+## Files
+
+The developer export writes one recording per file, as UTF-8 JSON on a single line. The file is
+named `throw-<creation time>-<first 8 characters of the ID>.json`, for example
+`throw-20261130T182555222Z-86240645.json`. The creation time is `createdAtUtc` without its
+punctuation.
+
 ## Example
 
 Shortened to two samples per stream:

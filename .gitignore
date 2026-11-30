@@ -10,6 +10,7 @@
 .DS_Store
 /build
 /captures
+/recordings/
 .externalNativeBuild
 .cxx
 local.properties

@@ -38,6 +38,10 @@ repeat
     new issues only if needed, worked in the loop above; <<$claude>>
     :**Tag the version** (Claude)
     below 1.0, once every check has passed in the app; <<$claude>>
+    :**Compress CLAUDE.md** (Claude)
+    on its own branch, as a pull request; <<$claude>>
+    :**Review** (developer)
+    the pull request, then merge it; <<$developer>>
   }
 backward :**Next stage**;
 repeat while ()

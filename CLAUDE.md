@@ -59,7 +59,7 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
       - Verified on the emulator: JVM, Python and instrumented tests, lint (15 warnings, none new), and each fix's test failing once with its fix reverted. Export check: exporting throw C named C's file, capturing D removed that line, and exporting D named D's file, with both files in `recordings/`.
     - #11: the phone check of the interruptions that the stage's acceptance asks for. **Done**.
     - **The shared phone session** (2 Dec 2026, the build installed from the `dev-build` pre-release through the GitHub app): the user reported that all phone checks of #10, #12 and #11 passed, except that pulling down the notification shade during a hold didn't cancel the capture (see "Controller and calibration"). They found that pressing volume-down starts recording very responsively. No screenshots or figures were reported.
-    - Next: the version tag (its scheme still to agree), then pull request #8 and this file's compression.
+    - Next: `versionName` is 0.1.0. Once the user merges pull request #8, the merge commit on `main` gets the annotated tag `v0.1.0` and a GitHub release with the APK. Then this file's compression.
   - #13, the cross-check on an API 26 device and on a device without a gyroscope, is closed as not planned (2 Dec 2026), and #11 no longer includes tests for `MainActivity`'s wiring. Both gaps are under "Known test gaps" below.
   - The stage branch is open as pull request #8 into `main`; merging it is the user's call.
   - **After the after-stage steps: compress this file** to its most important content (the user's request, 30 Nov 2026). Keep additions short until then.
@@ -492,7 +492,9 @@ Recorded on 30 Nov 2026 as the user described it. The diagram is `docs/diagrams/
    - One exception, at the user's request (30 Nov 2026): `docs/images/example-recording-plot.png`, the plot of their throw from #7, is shown in the README as an example.
 6. Get approval before provisioning billable cloud infrastructure.
 7. Mark versions with git tags once an iteration delivers useful, working functionality, such as a finished stage or a completion level. Stage 0 is deliberately untagged.
-   - The user wants version numbers below 1.0 (30 Nov 2026); the exact scheme isn't agreed yet. Before the first tag, propose one (for example an annotated `v0.1.0`) and agree on it with the user, including whether `versionName`/`versionCode` in `app/build.gradle.kts` follow the tags.
+   - The scheme, agreed with the user on 2 Dec 2026: annotated tags `v0.<stage>.<fix>`, so Stage 1 is `v0.1.0` and a fix release would be `v0.1.1`. Version numbers stay below 1.0.
+   - `versionName` in `app/build.gradle.kts` is the tag without the `v`, and `versionCode` goes up by one with each version tag (1 for `v0.1.0`).
+   - The tag goes on the merge commit on `main` after the user merges the stage's pull request. Each version tag gets a GitHub release with the debug APK built from the tagged commit.
    - A stage is tagged at the end of its after-stage steps; see "Development workflow".
    - Confirm the tag name and target commit before pushing a tag.
    - The `dev-build` tag of the test build isn't a version tag. The publish script moves it to each new build without asking.

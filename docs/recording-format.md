@@ -22,7 +22,7 @@ Shortened to two samples per stream:
   "formatVersion": 1,
   "recordingId": "3f2a9c1e-5b7d-4e0a-9c1f-2d6b8a4e7f10",
   "createdAtUtc": "2026-11-30T10:15:30.123Z",
-  "app": { "versionName": "1.0", "versionCode": 1 },
+  "app": { "versionName": "0.1.0", "versionCode": 1 },
   "device": { "manufacturer": "HUAWEI", "model": "CLT-L29", "androidRelease": "10", "sdkInt": 29 },
   "timeBase": {
     "clock": "android.os.SystemClock.elapsedRealtimeNanos",

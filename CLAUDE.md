@@ -51,11 +51,11 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
     - Verified on the PC (30 Nov 2026, Python 3.14.7): the Python tests pass, the script accepts the mock fixture and rejects broken copies with a named problem, and it inspected the phone's real recording from #6.
     - That recording's plot: the phone is still for the first 1.2 s of the hold, the swing takes the last 350 ms, the angular velocity peaks at 10 rad/s 60 ms before the release and collapses at it, and the orientation stops changing there. The acceleration peaks at 35 m/s² 20 ms after the release and is back at gravity by the end of the tail.
   - **#9, continuous integration, is done** (closed 30 Nov 2026). It's under "Continuous integration" below.
-  - **The planned issues (#2–#7, #9) are closed, and the after-stage review ran** (30 Nov 2026): two review agents, one on the production code and one on the tests. Neither found a serious defect. Four issues came out of it, in the suggested working order:
+  - **The planned issues (#2–#7, #9) are closed, and the after-stage review ran** (30 Nov 2026): two review agents, one on the production code and one on the tests. Neither found a serious defect. Four issues came out of it. The three open ones, in working order:
     - #10: the recorder's buffering. A quick re-press can lose the start of its hold unnoticed, and the buffering has no JVM test.
     - #12: six quick fixes, one of them an optimization (stale export status, double JSON encoding, unguarded sensor metadata, backup of recordings, two script crashes, unpinned format constants).
-    - #11: tests for `MainActivity`'s wiring, and the phone check of the interruptions that the stage's acceptance asks for.
-    - #13: the cross-check on an API 26 device and on a device without a gyroscope. The version tag follows it.
+    - #11: the phone check of the interruptions that the stage's acceptance asks for. One phone session covers it and the phone checks of #10 and #12, and the version tag follows it.
+  - #13, the cross-check on an API 26 device and on a device without a gyroscope, is closed as not planned (2 Dec 2026), and #11 no longer includes tests for `MainActivity`'s wiring. Both gaps are under "Known test gaps" below.
   - The stage branch is open as pull request #8 into `main`; merging it is the user's call.
   - **After the after-stage steps: compress this file** to its most important content (the user's request, 30 Nov 2026). Keep additions short until then.
 - Tests (JVM unless noted):
@@ -71,6 +71,9 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
   - `MockFixtureTest`: the Python mock fixture decodes with the app's own `RecordingJson`.
   - The template examples.
   - `tools/test_inspect_recording.py` (Python `unittest`): the inspection script on the mock fixture and on broken copies of it.
+- Known test gaps:
+  - `MainActivity`'s key, lifecycle and focus wiring has no automated test that fails when it breaks; it's checked by hand. `MainActivityTest` checks the labels on screen, not their values.
+  - The app has run only on API 37 (the emulator) and Android 10 (the phone), both with all three sensors. Android 8.0–9 (API 26–28), which `minSdk` allows, and a device without a gyroscope are untested; `RecordingBuilderTest` covers a missing sensor on the JVM.
 - There is no backend code in the repo yet. When it's added, record its location and commands here.
 
 ## Sources of truth
@@ -456,12 +459,11 @@ Recorded on 30 Nov 2026 as the user described it. The diagram is `docs/diagrams/
   5. **Fix or confirm.**
   6. **Commit and push the fixes:** Claude.
 - An issue stays open until the phone has confirmed it, even though its code is already committed.
-- **After each stage** (the user's rule, 30 Nov 2026; it applies to every stage, not only Stage 1):
+- **After each stage** (the user's rule, 30 Nov 2026, updated 2 Dec 2026; it applies to every stage, not only Stage 1):
   1. **Impartial review:** at most two separate review agents with fresh context. They are read-only and bounded: one pass each and a capped list of findings, so they can't run forever. Between them they look for quick optimizations, check that the tests really verify the behaviour (negative tests included) and cross-check the intended features against the issues.
   2. **Evaluate the feedback:** Claude checks each finding against the code and creates GitHub issues only for those that are needed. The agents never write to GitHub.
   3. **Work the new issues** through the loop above.
-  4. **Cross-check the features** on another emulator device.
-  5. **Tag the version** once every check has passed in the app. Version numbers stay below 1.0.
+  4. **Tag the version** once every check has passed in the app. Version numbers stay below 1.0.
 
 ## Working rules for agents
 

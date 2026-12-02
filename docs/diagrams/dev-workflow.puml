@@ -36,8 +36,6 @@ repeat
     quick optimizations, tests, intended features; <<$reviewers>>
     :**Evaluate the feedback** (Claude)
     new issues only if needed, worked in the loop above; <<$claude>>
-    :**Cross-check the features** (Claude)
-    on another emulator device; <<$claude>>
     :**Tag the version** (Claude)
     below 1.0, once every check has passed in the app; <<$claude>>
   }

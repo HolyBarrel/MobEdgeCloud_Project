@@ -81,13 +81,20 @@ interface MotionRecorder {
     /** Returns the current offset in ns from the key clock (uptimeMillis) to the sample clock. */
     fun keyClockOffsetNs(): Long
 
-    /** Moves the pre-roll into the gesture log and appends new samples to the log. */
-    fun beginGesture()
+    /**
+     * Moves the pre-roll samples taken from [RecordingBuilder.PRE_ROLL_MS] before [pressTimeNs]
+     * onward into the gesture log and appends new samples to the log; [pressTimeNs] is in ns
+     * (elapsedRealtimeNanos base).
+     */
+    fun beginGesture(pressTimeNs: Long)
 
-    /** Stops appending to the gesture log and returns its samples, one entry per available stream. */
+    /**
+     * Stops appending to the gesture log, refills the pre-roll with the log's newest samples and
+     * returns the log's samples, one entry per available stream.
+     */
     fun finishGesture(): List<StreamSamples>
 
-    /** Stops appending to the gesture log and clears it. */
+    /** Stops appending to the gesture log, refills the pre-roll with its newest samples and clears it. */
     fun discardGesture()
 
     /** Stops streaming and releases the recorder's resources. */

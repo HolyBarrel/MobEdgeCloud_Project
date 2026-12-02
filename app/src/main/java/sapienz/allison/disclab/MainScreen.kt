@@ -153,7 +153,7 @@ private fun Export(
 
 /**
  * Shows the ID, format version, JSON size, hold time and clock offset of [summary], the figures of
- * each of its streams, and whether the release lies inside every stream.
+ * each of its streams, and whether the press and the release lie inside every stream.
  */
 @Composable
 private fun Recording(summary: RecordingSummary) {
@@ -199,8 +199,8 @@ private fun Recording(summary: RecordingSummary) {
     Spacer(Modifier.height(8.dp))
     Text(
         text = stringResource(
-            R.string.recording_release_inside,
-            stringResource(if (summary.releaseInsideEveryStream) R.string.yes else R.string.no),
+            R.string.recording_press_release_inside,
+            stringResource(if (summary.pressAndReleaseInsideEveryStream) R.string.yes else R.string.no),
         ),
         style = small,
     )

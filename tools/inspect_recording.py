@@ -160,6 +160,11 @@ def _check_samples(stream: dict, recording: dict, where: str, problems: list[str
     first, last = times[0], times[-1]
     if first < press - recording["preRollNs"] or last > release + recording["tailNs"]:
         problems.append(f"{where}: a sample lies outside the pre-roll and tail limits")
+    if first > press:
+        problems.append(
+            f"{where}: starts {(first - press) / 1e6:.1f} ms after the press, so the start of the "
+            "hold is missing"
+        )
     if not first <= release <= last:
         problems.append(
             f"{where}: the release lies outside the recorded span (samples from "

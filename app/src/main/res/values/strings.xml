@@ -37,7 +37,7 @@
     <string name="recording_id">Recording %1$s, format %2$d, JSON bytes: %3$d</string>
     <string name="held_for">Held for %1$d ms</string>
     <string name="recording_clock_offset">Sensor clock = key clock + %1$d ms</string>
-    <string name="recording_release_inside">Release inside every stream: %1$s</string>
+    <string name="recording_press_release_inside">Press and release inside every stream: %1$s</string>
 
     <!-- One stream of a recording; the parts of a line are joined with ", " -->
     <string name="stream_samples">%1$s: samples %2$d</string>

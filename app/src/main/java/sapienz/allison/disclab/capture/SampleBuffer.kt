@@ -76,6 +76,14 @@ class SampleBuffer(val capacity: Int, val width: Int, private val whenFull: When
         clear()
     }
 
+    /** Appends copies of the newest samples, at most [target]'s capacity, to [target] in time order. */
+    fun copyNewestTo(target: SampleBuffer) {
+        for (index in maxOf(0, size - target.capacity) until size) {
+            val slot = slotOf(index)
+            target.add(times[slot], values, slot * width, width)
+        }
+    }
+
     /** Removes all samples and resets [dropped]. */
     fun clear() {
         head = 0

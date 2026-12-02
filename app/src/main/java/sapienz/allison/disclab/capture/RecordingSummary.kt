@@ -46,10 +46,10 @@ data class RecordingSummary(
     /** Longest span in ms kept after the release. */
     val tailLimitMs: Long,
     /**
-     * True when the release is not before the press and lies between the first and last
-     * timestamps of every stream, with at least one stream present.
+     * True when the release is not before the press and every stream, with at least one present,
+     * has its first timestamp at or before the press and its last at or after the release.
      */
-    val releaseInsideEveryStream: Boolean,
+    val pressAndReleaseInsideEveryStream: Boolean,
     val streams: List<StreamSummary>,
 ) {
     companion object {
@@ -73,11 +73,13 @@ data class RecordingSummary(
                 heldMs = (releaseNs - recording.pressTimeNs) / NS_PER_MS,
                 preRollLimitMs = recording.preRollNs / NS_PER_MS,
                 tailLimitMs = recording.tailNs / NS_PER_MS,
-                releaseInsideEveryStream = recording.pressTimeNs <= releaseNs &&
+                pressAndReleaseInsideEveryStream = recording.pressTimeNs <= releaseNs &&
                     recording.streams.isNotEmpty() &&
                     recording.streams.all { stream ->
                         val times = stream.timestampsNs
-                        times.isNotEmpty() && releaseNs in times.first()..times.last()
+                        times.isNotEmpty() &&
+                            times.first() <= recording.pressTimeNs &&
+                            times.last() >= releaseNs
                     },
                 streams = recording.streams.mapNotNull { stream ->
                     MotionStream.entries.firstOrNull { it.id == stream.stream }?.let { motionStream ->

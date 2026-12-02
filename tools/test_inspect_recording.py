@@ -111,6 +111,16 @@ class InspectRecordingTest(unittest.TestCase):
             change, "stream 'game_rotation_vector': the release lies outside the recorded span",
         )
 
+    def test_a_stream_that_starts_after_the_press_is_rejected(self) -> None:
+        def change(recording):
+            stream = recording["streams"][0]
+            start = recording["pressTimeNs"] + 100_000_000
+            kept = [i for i, t in enumerate(stream["timestampsNs"]) if t >= start]
+            stream["timestampsNs"] = [stream["timestampsNs"][i] for i in kept]
+            stream["values"] = [stream["values"][i] for i in kept]
+
+        self.assert_one_problem(change, "stream 'accelerometer': starts 100.0 ms after the press")
+
     def test_a_sample_with_too_few_values_is_located(self) -> None:
         def change(recording):
             recording["streams"][0]["values"][3] = [0.0, 9.81]

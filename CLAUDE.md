@@ -52,7 +52,9 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
     - That recording's plot: the phone is still for the first 1.2 s of the hold, the swing takes the last 350 ms, the angular velocity peaks at 10 rad/s 60 ms before the release and collapses at it, and the orientation stops changing there. The acceleration peaks at 35 m/s² 20 ms after the release and is back at gravity by the end of the tail.
   - **#9, continuous integration, is done** (closed 30 Nov 2026). It's under "Continuous integration" below.
   - **The planned issues (#2–#7, #9) are closed, and the after-stage review ran** (30 Nov 2026): two review agents, one on the production code and one on the tests. Neither found a serious defect. Four issues came out of it. The three open ones, in working order:
-    - #10: the recorder's buffering. A quick re-press can lose the start of its hold unnoticed, and the buffering has no JVM test.
+    - #10: the recorder's buffering. A quick re-press can lose the start of its hold unnoticed, and the buffering has no JVM test. **Implemented** (2 Dec 2026); its rules are under "Sensor recording" below, and its phone check waits for the shared phone session.
+      - Verified on the emulator: JVM, Python and instrumented tests, lint, the three deliberate breaks of the router (each fails its tests), and two double throws. In both, the second throw kept a 491–494 ms pre-roll. In the first it was handled about 1 s late after the app's first throw; in the second it was pressed about 100 ms after the first throw's tail.
+      - Seen on the emulator: after each throw the main thread is busy for about 1 s (building the recording and its JSON, inferred from the injected holds), and a press during that time is handled late.
     - #12: six quick fixes, one of them an optimization (stale export status, double JSON encoding, unguarded sensor metadata, backup of recordings, two script crashes, unpinned format constants).
     - #11: the phone check of the interruptions that the stage's acceptance asks for. One phone session covers it and the phone checks of #10 and #12, and the version tag follows it.
   - #13, the cross-check on an API 26 device and on a device without a gyroscope, is closed as not planned (2 Dec 2026), and #11 no longer includes tests for `MainActivity`'s wiring. Both gaps are under "Known test gaps" below.
@@ -60,11 +62,12 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
   - **After the after-stage steps: compress this file** to its most important content (the user's request, 30 Nov 2026). Keep additions short until then.
 - Tests (JVM unless noted):
   - `CaptureMachineTest`: the throw button's rules and the tail phase.
-  - `SampleBufferTest`: ring wrap-around, capacity bound, pre-roll cutoff, copies.
+  - `SampleBufferTest`: ring wrap-around, capacity bound, pre-roll cutoff, copies, copying the newest samples.
+  - `SampleRouterTest`: the cut 500 ms before the press, a press handled late, the pre-roll kept across gestures, the clear at the press and on a discard, stray events after a stop, and the delivery lags.
   - `KeyClockTest`: key-time conversion.
   - `RecordingBuilderTest`: release anchoring, the sample window, missing sensors.
   - `RecordingJsonTest`: round trip, required fields, format version.
-  - `RecordingSummaryTest`: the figures shown on screen (hold, pre-roll and tail lengths, rate, gaps), on mock samples.
+  - `RecordingSummaryTest`: the figures shown on screen (hold, pre-roll and tail lengths, rate, gaps, press and release inside every stream), on mock samples.
   - `RecordingStoreTest`: the export file in a temporary folder, no storage access before the first save, and the file name.
   - `MainViewModelTest`: key consumption, the hold and tail timers, recorder calls, recordings and the export (nothing is written while it's off), using `MainDispatcherRule` and the mocks `FakeRecorder`, `FakeStore` and `MockSamples`.
   - `MainActivityTest` (instrumented): arms capture, injects a volume-down press through the system's input pipeline, checks the sensor list and the recording summary, then switches the export on and exports the recording.
@@ -216,10 +219,13 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
 ### Sensor recording (#3, as implemented)
 
 - `capture/SensorRecorder.kt` implements the pure `MotionRecorder` interface (`capture/MotionRecorder.kt`); `MainViewModel` owns it, created in `MainActivity` through a `viewModelFactory` on the application context, so the samples survive rotation.
+- `capture/SampleRouter.kt` (pure, added in #10) holds the buffering: the pre-roll rings, the gesture logs, the stray-event count and the delivery lags. `SensorRecorder` keeps the sensor registration, the thread and the lock, and calls the router under that lock.
 - Streams: `TYPE_ACCELEROMETER` (m/s², gravity included), `TYPE_GYROSCOPE` (rad/s) and `TYPE_GAME_ROTATION_VECTOR` (quaternion x, y, z, w). Device axes, natural orientation. Missing sensors are listed as missing and the others still record.
 - Requested period: 5000 µs (200 Hz), the cap for apps targeting Android 12+ without `HIGH_SAMPLING_RATE_SENSORS`. The emulator delivers 100 Hz.
 - Listeners are registered in `onStart` and unregistered in `onStop`. Events arrive on a `HandlerThread` and are copied into `SampleBuffer`s (preallocated primitive arrays) under one lock.
-- Between throws each stream fills a pre-roll ring. On the press, the samples from the last 1000 ms move into the gesture log, which takes everything up to the end of the tail. Buffers are sized for 500 Hz; the log holds that second, the 5 s maximum hold, the tail and a 500 ms margin, and counts drops.
+- Between throws each stream fills a pre-roll ring. On the press, the ring's samples from 500 ms before the press's event time (converted to the sensor clock) onward move into the gesture log, which takes everything up to the end of the tail.
+- When a gesture finishes or is discarded, the log's newest samples go back into the ring, so a press right after a throw still has its full pre-roll.
+- Buffers are sized for 500 Hz. The ring holds 1 s: the pre-roll plus 500 ms for a press that is handled late. The log holds that second, the 5 s maximum hold, the tail and a 500 ms margin, and counts drops.
 - A captured throw keeps its samples in the recorder until the next press; a cancelled one is cleared. `finishGesture()` returns `StreamSamples`: copies of the timestamps and values, the drop count, and the mean and max delivery lag (`elapsedRealtimeNanos()` at delivery minus `SensorEvent.timestamp`, over the samples delivered after the press was handled).
 - `eventsWhileStopped` counts events sampled after `stop()` returned; the screen shows it, and it must stay 0.
 - **The user's phone** is a Huawei P20 Pro, reported by the app as `HUAWEI CLT-L29`. Its sensors:
@@ -238,6 +244,7 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - In #3, `beginGesture()` cut the pre-roll 500 ms before the time of the call, not before the press's event time.
   - The likely cause is that Android holds a volume-down key-down for 150 ms before dispatching it, to detect the screenshot chord with the power key. Key-ups aren't held. This is inferred from the sample counts, not measured directly.
   - No samples were lost and the release time was unaffected. #4 cuts the pre-roll from the converted press time instead, and the phone then showed the full 500 ms (30 Nov 2026).
+  - Until #10 the recorder itself still kept only the samples from 1000 ms before the call. On the emulator a press handled about 1 s late (inferred from the injected hold) then kept 18 ms of pre-roll. Since #10 the recorder also cuts from the press's event time.
 
 ### Throw recording (#4, as implemented)
 
@@ -272,7 +279,7 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - the sensor panel: each stream's sensor name and vendor, or "missing".
 - The diagnostics are left-aligned, and the screen scrolls.
 - `RecordingSummary.of` (pure) computes every figure from the recording. Only the summary reaches UI state, never samples.
-  - Per recording: the ID, format version, JSON size, hold time and clock offset, and whether the release lies inside every stream.
+  - Per recording: the ID, format version, JSON size, hold time and clock offset, and whether the press and the release lie inside every stream (each stream starts at or before the press and ends at or after the release).
   - Per stream: the sample count, the measured and the requested rate, the pre-roll and tail it actually covers (in ms and in samples) against their limits, the largest and the mean gap between samples, the delivery lag, and whether the timestamps increase.
 - The delivery lags come from the recorder's `StreamSamples`, because a recording doesn't hold them.
 - "Held for" is computed from the recording, so a cancelled throw shows only its press time and reason.
@@ -311,7 +318,7 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
 - `validate` mirrors the app's strict decoder and adds the checks a reader needs:
   - format version 1, every field present and typed, and no unknown field;
   - each stream's unit and components, one value list per timestamp, and no null value;
-  - increasing timestamps, samples inside the pre-roll and tail limits, and the release inside each stream;
+  - increasing timestamps, samples inside the pre-roll and tail limits, and the press and the release inside each stream;
   - every stream either recorded or listed as missing.
 - An invalid file prints each problem with its location, and the exit code is 1.
 - The plot has three panels on one time axis in ms relative to the release: accelerometer and gyroscope (axes and magnitude) and the quaternion, with the hold shaded and markers at the press, the release and the tail limit. The PNG is saved next to the input, so plots of real recordings stay in the ignored `recordings/`.

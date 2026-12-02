@@ -63,6 +63,20 @@ class SampleBufferTest {
     }
 
     @Test
+    fun copyingKeepsTheNewestSamplesThatFitAndLeavesTheSource() {
+        val log = SampleBuffer(capacity = 10, width = 3, WhenFull.DROP_NEWEST)
+        val target = SampleBuffer(capacity = 3, width = 3, WhenFull.DROP_NEWEST)
+        log.addAll(1, 2, 3, 4, 5)
+
+        log.copyNewestTo(target)
+
+        assertEquals(listOf(3L, 4L, 5L), target.times())
+        assertEquals(-4f, target.valueAt(1, axis = 1))
+        assertEquals(0, target.dropped)
+        assertEquals(listOf(1L, 2L, 3L, 4L, 5L), log.times())
+    }
+
+    @Test
     fun extraValuesAreIgnoredAndMissingOnesAreNaN() {
         val buffer = SampleBuffer(capacity = 2, width = 4, WhenFull.DROP_NEWEST)
         buffer.add(1, floatArrayOf(1f, 2f, 3f))

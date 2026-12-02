@@ -109,13 +109,23 @@ class RecordingSummaryTest {
     }
 
     @Test
-    fun theReleaseIsInsideWhenEveryStreamSpansIt() {
+    fun thePressAndTheReleaseAreInsideWhenEveryStreamSpansThem() {
         val sensors = mockSensors(ACCELEROMETER, GYROSCOPE)
         val accelerometer =
             mockSamples(ACCELEROMETER, MOCK_PRESS_NS - 500 * ms, MOCK_RELEASE_NS + 200 * ms, 100 * ms)
         val gyroscope = mockSamples(GYROSCOPE, MOCK_PRESS_NS, MOCK_RELEASE_NS, 100 * ms)
 
-        assertTrue(summaryOf(sensors, listOf(accelerometer, gyroscope)).releaseInsideEveryStream)
+        assertTrue(summaryOf(sensors, listOf(accelerometer, gyroscope)).pressAndReleaseInsideEveryStream)
+    }
+
+    @Test
+    fun thePressIsNotInsideAStreamThatStartsAfterIt() {
+        val sensors = mockSensors(ACCELEROMETER, GYROSCOPE)
+        val accelerometer =
+            mockSamples(ACCELEROMETER, MOCK_PRESS_NS - 500 * ms, MOCK_RELEASE_NS + 200 * ms, 100 * ms)
+        val startingLate = mockSamples(GYROSCOPE, MOCK_PRESS_NS + 100 * ms, MOCK_RELEASE_NS + 200 * ms, 100 * ms)
+
+        assertFalse(summaryOf(sensors, listOf(accelerometer, startingLate)).pressAndReleaseInsideEveryStream)
     }
 
     @Test
@@ -125,9 +135,9 @@ class RecordingSummaryTest {
             mockSamples(ACCELEROMETER, MOCK_PRESS_NS - 500 * ms, MOCK_RELEASE_NS + 200 * ms, 100 * ms)
         val endingEarly = mockSamples(GYROSCOPE, MOCK_PRESS_NS, MOCK_RELEASE_NS - 1, 100 * ms)
 
-        assertFalse(summaryOf(sensors, listOf(accelerometer, endingEarly)).releaseInsideEveryStream)
-        assertFalse(summaryOf(sensors, listOf(accelerometer)).releaseInsideEveryStream)
-        assertFalse(summaryOf(mockSensors(), emptyList()).releaseInsideEveryStream)
+        assertFalse(summaryOf(sensors, listOf(accelerometer, endingEarly)).pressAndReleaseInsideEveryStream)
+        assertFalse(summaryOf(sensors, listOf(accelerometer)).pressAndReleaseInsideEveryStream)
+        assertFalse(summaryOf(mockSensors(), emptyList()).pressAndReleaseInsideEveryStream)
     }
 
     @Test

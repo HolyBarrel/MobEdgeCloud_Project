@@ -19,6 +19,7 @@ import sapienz.allison.disclab.capture.CaptureMachine
 import sapienz.allison.disclab.capture.CapturePhase
 import sapienz.allison.disclab.capture.CaptureState
 import sapienz.allison.disclab.capture.DeviceInfo
+import sapienz.allison.disclab.capture.KeyClock
 import sapienz.allison.disclab.capture.MotionRecorder
 import sapienz.allison.disclab.capture.RecordingBuilder
 import sapienz.allison.disclab.capture.RecordingJson
@@ -171,7 +172,7 @@ class MainViewModel(
         return when {
             after.phase is CapturePhase.Recording -> {
                 keyClockOffsetNs = recorder.keyClockOffsetNs()
-                recorder.beginGesture()
+                recorder.beginGesture(KeyClock.toSampleClockNs(after.phase.pressTimeMs, keyClockOffsetNs))
                 _uiState.value.lastRecording
             }
 

@@ -128,7 +128,8 @@ class MainViewModelTest {
 
     @Test
     fun aCapturedThrowHasARecordingOnTheSampleClock() = runTest {
-        val viewModel = viewModel(recorderWithSamples())
+        val recorder = recorderWithSamples()
+        val viewModel = viewModel(recorder)
         viewModel.onArm()
 
         viewModel.onThrowKey(ThrowKey.Down(MOCK_PRESS_MS, repeatCount = 0))
@@ -136,6 +137,7 @@ class MainViewModelTest {
         advanceUntilIdle()
 
         val recording = viewModel.lastRecording!!
+        assertEquals(MOCK_PRESS_NS, recorder.beginPressTimeNs)
         assertEquals("mock-id", recording.recordingId)
         assertEquals("1970-01-01T00:00:00Z", recording.createdAtUtc)
         assertEquals(app, recording.app)
@@ -162,7 +164,7 @@ class MainViewModelTest {
         assertEquals("mock-id", summary.recordingId)
         assertEquals(RecordingJson.encode(viewModel.lastRecording!!).length, summary.jsonBytes)
         assertEquals(7_000L, summary.keyClockOffsetMs)
-        assertTrue(summary.releaseInsideEveryStream)
+        assertTrue(summary.pressAndReleaseInsideEveryStream)
         assertEquals(131, stream.samples)
         assertEquals(50, stream.beforePress)
         assertEquals(20, stream.afterRelease)

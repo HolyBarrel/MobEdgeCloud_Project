@@ -52,7 +52,7 @@ class MainActivityTest {
         composeRule.onAllNodesWithText("pre-roll", substring = true).onFirst().assertExists()
         composeRule.onAllNodesWithText("largest gap", substring = true).onFirst().assertExists()
         composeRule.onAllNodesWithText("timestamps increasing: yes", substring = true).onFirst().assertExists()
-        composeRule.onNodeWithText("Release inside every stream: yes").assertExists()
+        composeRule.onNodeWithText("Press and release inside every stream: yes").assertExists()
 
         composeRule.onNodeWithText("Disarm").performClick()
         composeRule.onNodeWithText("Arm capture").assertExists()

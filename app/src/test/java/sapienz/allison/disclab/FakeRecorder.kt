@@ -32,7 +32,14 @@ class FakeRecorder : MotionRecorder {
         return offsetNs
     }
 
-    override fun beginGesture() { calls += "begin" }
+    /** Press time in ns passed to the last [beginGesture]; null before the first. */
+    var beginPressTimeNs: Long? = null
+        private set
+
+    override fun beginGesture(pressTimeNs: Long) {
+        calls += "begin"
+        beginPressTimeNs = pressTimeNs
+    }
 
     override fun finishGesture(): List<StreamSamples> {
         calls += "finish"

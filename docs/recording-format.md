@@ -127,6 +127,11 @@ another `formatVersion`.
   | Tail | `t > releaseTimeNs` | Follow-through after the release. May help filtering, and is never pre-release motion. |
 
 - The app keeps samples with `pressTimeNs − preRollNs ≤ t ≤ releaseTimeNs + tailNs`.
+- In a complete recording, every stream starts at or before the press and ends at or after the
+  release, so it covers the whole hold. A stream that starts after the press has lost the start
+  of the hold: the app shows
+  "Press and release inside every stream: NO", and `tools/inspect_recording.py` reports the
+  stream as a problem.
 - `preRollNs` and `tailNs` are upper limits. A stream can cover less, for example when the app
   was paused right after the release, or when a throw starts within half a second of the screen
   opening. Use the timestamps to see what a stream covers.

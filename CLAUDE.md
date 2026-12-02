@@ -361,6 +361,7 @@ As the user described it (30 Nov 2026, updated 2 Dec 2026). The diagram is `docs
   2. **Evaluate the feedback:** Claude checks each finding against the code and creates GitHub issues only for those that are needed. The agents never write to GitHub.
   3. **Work the new issues** through the loop above.
   4. **Tag the version** once every check has passed in the app (rule 7).
+  5. **Compress this file:** Claude, on its own branch. Cut what the closed issues keep, such as per-issue verification logs, and keep what an agent needs. The user reviews and merges the pull request.
 
 ## Working rules for agents
 

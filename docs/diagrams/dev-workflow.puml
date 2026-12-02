@@ -38,6 +38,8 @@ repeat
     new issues only if needed, worked in the loop above; <<$claude>>
     :**Tag the version** (Claude)
     below 1.0, once every check has passed in the app; <<$claude>>
+    :**Compress CLAUDE.md** (Claude)
+    on its own branch, reviewed and merged by the developer; <<$claude>>
   }
 backward :**Next stage**;
 repeat while ()

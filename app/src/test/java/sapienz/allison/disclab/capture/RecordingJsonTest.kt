@@ -99,6 +99,32 @@ class RecordingJsonTest {
     }
 
     @Test
+    fun aSensorFigureThatIsNotFiniteIsWrittenAsNull() {
+        val details = SensorDetails.of(
+            type = "android.sensor.accelerometer",
+            name = "Mock accelerometer",
+            vendor = "Mock",
+            version = 1,
+            resolution = Float.NaN,
+            maximumRange = Float.POSITIVE_INFINITY,
+            minDelayUs = 2_500,
+            requestedPeriodUs = 5_000,
+        )
+        val odd = mockRecording(
+            sensors = MotionStream.entries.map { SensorInfo(it, if (it == ACCELEROMETER) details else null) },
+            samples = listOf(mockSamples(ACCELEROMETER, listOf(MOCK_PRESS_NS, MOCK_RELEASE_NS))),
+        )
+
+        val text = RecordingJson.encode(odd)
+
+        val sensor = Json.parseToJsonElement(text).jsonObject.getValue("streams").jsonArray[0]
+            .jsonObject.getValue("sensor").jsonObject
+        assertEquals(JsonNull, sensor.getValue("resolution"))
+        assertEquals(JsonNull, sensor.getValue("maximumRange"))
+        assertEquals(odd, RecordingJson.decode(text))
+    }
+
+    @Test
     fun decodingFailsWhenAFieldIsMissing() {
         for (field in json.keys) {
             val incomplete = JsonObject(json - field).toString()

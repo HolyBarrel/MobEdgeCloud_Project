@@ -145,7 +145,7 @@ Each entry of `streams`:
 | `stream` | string | `accelerometer`, `gyroscope` or `game_rotation_vector`. |
 | `unit` | string | Unit of the values, see below. |
 | `components` | array of strings | Names of the values of one sample, in order. |
-| `sensor` | object | The Android sensor: `type`, `name`, `vendor` (strings), `version` (integer), `resolution` and `maximumRange` (numbers, in the stream's unit), `minDelayUs` (integer, the shortest sampling period the sensor supports) and `requestedPeriodUs` (integer, the period the app asked for). |
+| `sensor` | object | The Android sensor: `type`, `name`, `vendor` (strings), `version` (integer), `resolution` and `maximumRange` (numbers in the stream's unit, or `null` when the sensor reports a value that isn't finite), `minDelayUs` (integer, the shortest sampling period the sensor supports) and `requestedPeriodUs` (integer, the period the app asked for). |
 | `droppedSamples` | integer | Samples lost because the app's buffer was full. Expected to be 0. |
 | `timestampsNs` | array of integers | One timestamp per sample, oldest first. |
 | `values` | array of arrays | One array per sample, in the order of `components`. Same length as `timestampsNs`. |

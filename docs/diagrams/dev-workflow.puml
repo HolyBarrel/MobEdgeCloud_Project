@@ -24,10 +24,10 @@ repeat
     repeat
       :**Implement** (Claude); <<$claude>>
       :**Test on the emulator** (Claude); <<$claude>>
-      :**Commit and push** (Claude); <<$claude>>
+      :**Commit, push and publish the test build** (Claude); <<$claude>>
       :**Test on the physical phone** (developer); <<$developer>>
       :**Fix or confirm**;
-      :**Commit and push the fixes** (Claude); <<$claude>>
+      :**Commit, push and publish the fixes** (Claude); <<$claude>>
     backward :**Next issue**;
     repeat while (More issues in the stage?) is (yes) not (no)
   }

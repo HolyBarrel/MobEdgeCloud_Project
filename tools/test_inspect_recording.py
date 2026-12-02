@@ -146,6 +146,35 @@ class InspectRecordingTest(unittest.TestCase):
 
         self.assertEqual([], self.broken(change))
 
+    def test_a_missing_streams_entry_that_is_not_a_string_is_named(self) -> None:
+        def change(recording):
+            recording["missingStreams"] = [["gyroscope"]]
+
+        self.assert_one_problem(change, "missingStreams: entry ['gyroscope'] is not a string")
+
+    def test_a_null_sensor_resolution_and_range_are_accepted(self) -> None:
+        def change(recording):
+            recording["streams"][0]["sensor"]["resolution"] = None
+            recording["streams"][0]["sensor"]["maximumRange"] = None
+
+        self.assertEqual([], self.broken(change))
+
+    def test_a_recording_without_streams_is_valid_but_gets_no_plot(self) -> None:
+        recording = copy.deepcopy(self.recording)
+        recording["streams"] = []
+        recording["missingStreams"] = list(inspect_recording.STREAM_COMPONENTS)
+        self.assertEqual([], inspect_recording.validate(recording))
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "no_streams.json"
+            path.write_text(json.dumps(recording), encoding="utf-8")
+            output, errors = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+                code = inspect_recording.main([str(path)])
+
+        self.assertEqual(1, code)
+        self.assertIn("valid, format 1", output.getvalue())
+        self.assertIn("no plot: the recording has no streams", errors.getvalue())
+
     def test_the_command_accepts_the_fixture_and_fails_on_a_broken_copy(self) -> None:
         broken = copy.deepcopy(self.recording)
         del broken["streams"][0]["sensor"]["minDelayUs"]

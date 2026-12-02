@@ -30,15 +30,38 @@ data class SensorDetails(
     val name: String,
     val vendor: String,
     val version: Int,
-    /** Resolution in the stream's units. */
-    val resolution: Float,
-    /** Maximum range in the stream's units. */
-    val maximumRange: Float,
+    /** Resolution in the stream's units; null when the sensor reports a value that isn't finite. */
+    val resolution: Float?,
+    /** Maximum range in the stream's units; null when the sensor reports a value that isn't finite. */
+    val maximumRange: Float?,
     /** Shortest supported sampling period in µs; 0 for on-change sensors. */
     val minDelayUs: Int,
     /** Requested sampling period in µs. */
     val requestedPeriodUs: Int,
-)
+) {
+    companion object {
+        /** Returns the metadata of a sensor, with null for a [resolution] or [maximumRange] that isn't finite. */
+        fun of(
+            type: String,
+            name: String,
+            vendor: String,
+            version: Int,
+            resolution: Float,
+            maximumRange: Float,
+            minDelayUs: Int,
+            requestedPeriodUs: Int,
+        ) = SensorDetails(
+            type = type,
+            name = name,
+            vendor = vendor,
+            version = version,
+            resolution = resolution.takeIf { it.isFinite() },
+            maximumRange = maximumRange.takeIf { it.isFinite() },
+            minDelayUs = minDelayUs,
+            requestedPeriodUs = requestedPeriodUs,
+        )
+    }
+}
 
 /** A [stream] and its sensor's [details], or null [details] when the device lacks the sensor. */
 data class SensorInfo(val stream: MotionStream, val details: SensorDetails?)

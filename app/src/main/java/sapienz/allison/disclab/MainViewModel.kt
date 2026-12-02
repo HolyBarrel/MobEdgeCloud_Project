@@ -48,7 +48,7 @@ data class MainUiState(
     val eventsWhileStopped: Int = 0,
     /** Whether the developer export is switched on. */
     val exportEnabled: Boolean = false,
-    /** Progress or result of the last export; null before the first one. */
+    /** Progress or result of the export of the recording on screen; null without one. */
     val exportStatus: ExportStatus? = null,
 )
 
@@ -94,6 +94,10 @@ class MainViewModel(
     var lastRecording: ThrowRecording? = null
         private set
 
+    /** JSON text of [lastRecording]; null when there is none. */
+    var lastRecordingJson: String? = null
+        private set
+
     /** Offset in ns from the key clock to the sample clock, sampled at the last press. */
     private var keyClockOffsetNs = 0L
 
@@ -120,24 +124,25 @@ class MainViewModel(
     fun onExportEnabledChange(enabled: Boolean) = _uiState.update { it.copy(exportEnabled = enabled) }
 
     /**
-     * Writes the last recording as JSON to [store] and publishes the result; does nothing while
-     * the export is off, while an export is running or without a recording.
+     * Writes the JSON text of the last recording to [store] and publishes the result while that
+     * recording is still the last one; does nothing while the export is off, while an export is
+     * running or without a recording.
      */
     fun onExportLastRecording() {
         val recording = lastRecording ?: return
+        val json = lastRecordingJson ?: return
         val state = _uiState.value
         if (!state.exportEnabled || state.exportStatus == ExportStatus.Running) return
         _uiState.update { it.copy(exportStatus = ExportStatus.Running) }
         viewModelScope.launch {
             val status = withContext(ioDispatcher) {
                 try {
-                    val json = RecordingJson.encode(recording)
                     ExportStatus.Saved(store.save(recordingFileName(recording), json))
                 } catch (e: IOException) {
                     ExportStatus.Failed(e.message ?: e.toString())
                 }
             }
-            _uiState.update { it.copy(exportStatus = status) }
+            if (lastRecording === recording) _uiState.update { it.copy(exportStatus = status) }
         }
     }
 
@@ -158,8 +163,16 @@ class MainViewModel(
         val before = _uiState.value.capture
         val after = CaptureMachine.transition(before, event)
         if (after == before) return
+        val previous = lastRecording
         val summary = updateRecording(before.phase, after)
-        _uiState.update { it.copy(capture = after, lastRecording = summary) }
+        _uiState.update {
+            it.copy(
+                capture = after,
+                lastRecording = summary,
+                // Clears the export status when the recording is replaced or cancelled.
+                exportStatus = if (lastRecording === previous) it.exportStatus else null,
+            )
+        }
         updatePhaseTimer(after.phase)
     }
 
@@ -181,6 +194,7 @@ class MainViewModel(
             before is CapturePhase.Recording && after.phase !is CapturePhase.Finalizing -> {
                 recorder.discardGesture()
                 lastRecording = null
+                lastRecordingJson = null
                 null
             }
 
@@ -188,7 +202,10 @@ class MainViewModel(
         }
     }
 
-    /** Finishes the recorder's gesture, stores its recording for [captured] and returns its summary. */
+    /**
+     * Finishes the recorder's gesture, stores its recording and the recording's JSON text for
+     * [captured] and returns its summary.
+     */
     private fun record(captured: ThrowOutcome.Captured): RecordingSummary {
         val samples = recorder.finishGesture()
         val recording = RecordingBuilder.build(
@@ -202,9 +219,10 @@ class MainViewModel(
             sensors = recorder.sensors,
             samples = samples,
         )
+        val json = RecordingJson.encode(recording)
         lastRecording = recording
-        val jsonBytes = RecordingJson.encode(recording).encodeToByteArray().size
-        return RecordingSummary.of(recording, samples, jsonBytes)
+        lastRecordingJson = json
+        return RecordingSummary.of(recording, samples, json.encodeToByteArray().size)
     }
 
     /** Replaces [phaseTimer] with the timer of [phase], if it has one. */

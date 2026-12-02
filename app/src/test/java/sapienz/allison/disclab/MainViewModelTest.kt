@@ -9,6 +9,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -186,6 +187,7 @@ class MainViewModelTest {
         assertEquals(listOf("offset", "begin", "finish", "offset", "begin", "discard"), recorder.calls)
         assertEquals(ThrowOutcome.Cancelled(2_000, CancelReason.APP_PAUSED), viewModel.capture.lastThrow)
         assertNull(viewModel.lastRecording)
+        assertNull(viewModel.lastRecordingJson)
         assertNull(viewModel.uiState.value.lastRecording)
     }
 
@@ -234,6 +236,97 @@ class MainViewModelTest {
         val fileName = "throw-19700101T000000Z-mockid.json"
         assertEquals(mapOf(fileName to RecordingJson.encode(viewModel.lastRecording!!)), store.files)
         assertEquals(ExportStatus.Saved("/mock/$fileName"), viewModel.uiState.value.exportStatus)
+    }
+
+    @Test
+    fun theExportWritesTheTextMeasuredForTheSummary() = runTest {
+        val store = FakeStore()
+        val viewModel = viewModel(recorderWithSamples(), store)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+
+        viewModel.onExportEnabledChange(true)
+        viewModel.onExportLastRecording()
+        advanceUntilIdle()
+
+        val json = viewModel.lastRecordingJson!!
+        assertSame(json, store.files.values.single())
+        assertEquals(json.encodeToByteArray().size, viewModel.uiState.value.lastRecording!!.jsonBytes)
+    }
+
+    @Test
+    fun theExportStatusIsClearedWhenTheRecordingIsReplacedOrCancelled() = runTest {
+        val viewModel = viewModel(recorderWithSamples())
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        viewModel.onExportEnabledChange(true)
+        viewModel.onExportLastRecording()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.exportStatus is ExportStatus.Saved)
+
+        viewModel.onThrowKey(ThrowKey.Down(2_000, repeatCount = 0))
+        viewModel.onThrowKey(ThrowKey.Up(2_400, canceled = false))
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.exportStatus)
+
+        viewModel.onExportLastRecording()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.exportStatus is ExportStatus.Saved)
+        viewModel.onThrowKey(ThrowKey.Down(3_000, repeatCount = 0))
+        viewModel.onInterrupted(CancelReason.APP_PAUSED)
+        assertNull(viewModel.uiState.value.exportStatus)
+    }
+
+    @Test
+    fun anExportThatEndsAfterItsRecordingIsGoneShowsNoResult() = runTest {
+        val store = FakeStore()
+        val viewModel = viewModel(recorderWithSamples(), store)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        viewModel.onExportEnabledChange(true)
+        // Cancels the next throw while the file is being written.
+        store.onSave = {
+            viewModel.onThrowKey(ThrowKey.Down(2_000, repeatCount = 0))
+            viewModel.onInterrupted(CancelReason.APP_PAUSED)
+        }
+
+        viewModel.onExportLastRecording()
+        advanceUntilIdle()
+
+        assertEquals(1, store.saves)
+        assertNull(viewModel.uiState.value.exportStatus)
+    }
+
+    @Test
+    fun aSecondTapWhileAnExportRunsWritesNothing() = runTest {
+        val store = FakeStore()
+        val viewModel = viewModel(recorderWithSamples(), store)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        viewModel.onExportEnabledChange(true)
+
+        viewModel.onExportLastRecording()
+        assertEquals(ExportStatus.Running, viewModel.uiState.value.exportStatus)
+        viewModel.onExportLastRecording()
+        advanceUntilIdle()
+
+        assertEquals(1, store.saves)
+    }
+
+    @Test
+    fun switchingTheExportOnAndOffAgainWritesNothing() = runTest {
+        val store = FakeStore()
+        val viewModel = viewModel(recorderWithSamples(), store)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+
+        viewModel.onExportEnabledChange(true)
+        viewModel.onExportEnabledChange(false)
+        viewModel.onExportLastRecording()
+        advanceUntilIdle()
+
+        assertEquals(0, store.saves)
+        assertNull(viewModel.uiState.value.exportStatus)
     }
 
     @Test

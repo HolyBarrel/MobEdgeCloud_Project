@@ -6,8 +6,9 @@ PNG next to the input file.
 Usage:
     python tools/inspect_recording.py RECORDING.json [RECORDING.json ...] [--no-plot]
 
-The exit code is 0 when every recording is valid and 1 otherwise. Validation and the summary need
-only the standard library; the plot needs matplotlib (tools/requirements.txt).
+The exit code is 0 when every recording is valid and, without --no-plot, plotted, and 1 otherwise.
+Validation and the summary need only the standard library; the plot needs matplotlib
+(tools/requirements.txt).
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ STREAM_UNITS = {"accelerometer": "m/s^2", "gyroscope": "rad/s", "game_rotation_v
 _KINDS = {
     "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
     "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
+    "number or null": lambda v: v is None or (isinstance(v, (int, float)) and not isinstance(v, bool)),
     "string": lambda v: isinstance(v, str),
     "object": lambda v: isinstance(v, dict),
     "array": lambda v: isinstance(v, list),
@@ -79,8 +81,8 @@ _SENSOR_FIELDS = {
     "name": "string",
     "vendor": "string",
     "version": "integer",
-    "resolution": "number",
-    "maximumRange": "number",
+    "resolution": "number or null",
+    "maximumRange": "number or null",
     "minDelayUs": "integer",
     "requestedPeriodUs": "integer",
 }
@@ -214,7 +216,9 @@ def validate(recording: object) -> list[str]:
 
     missing = recording["missingStreams"]
     for name in missing:
-        if name not in STREAM_COMPONENTS:
+        if not isinstance(name, str):
+            problems.append(f"missingStreams: entry {name!r} is not a string")
+        elif name not in STREAM_COMPONENTS:
             problems.append(f"missingStreams: unknown stream name {name!r}")
         elif name in recorded:
             problems.append(f"stream '{name}' is both recorded and listed in missingStreams")
@@ -310,8 +314,11 @@ def plot(recording: dict, png_path: Path, title: str) -> None:
     """Saves a plot of a valid recording at png_path, with time in ms relative to the release.
 
     The panels show the accelerometer and the gyroscope (axes and magnitude) and the quaternion,
-    with markers at the press, the release and the tail limit.
+    with markers at the press, the release and the tail limit. Raises ValueError for a recording
+    without streams.
     """
+    if not recording["streams"]:
+        raise ValueError("the recording has no streams")
     import matplotlib
 
     matplotlib.use("Agg")
@@ -427,6 +434,10 @@ def main(argv: list[str] | None = None) -> int:
                 "or pass --no-plot",
                 file=sys.stderr,
             )
+            failed = True
+            continue
+        except Exception as error:
+            print(f"  no plot: {error}", file=sys.stderr)
             failed = True
             continue
         print(f"  plot: {png_path}")

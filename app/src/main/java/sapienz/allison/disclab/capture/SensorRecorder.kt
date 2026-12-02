@@ -79,7 +79,7 @@ class SensorRecorder(private val sensorManager: SensorManager) : MotionRecorder 
     }
 
     /** Returns this sensor's metadata. */
-    private fun Sensor.details() = SensorDetails(
+    private fun Sensor.details() = SensorDetails.of(
         type = stringType,
         name = name,
         vendor = vendor,

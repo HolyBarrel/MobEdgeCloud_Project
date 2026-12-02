@@ -55,7 +55,8 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
     - #10: the recorder's buffering. A quick re-press can lose the start of its hold unnoticed, and the buffering has no JVM test. **Implemented** (2 Dec 2026); its rules are under "Sensor recording" below, and its phone check waits for the shared phone session.
       - Verified on the emulator: JVM, Python and instrumented tests, lint, the three deliberate breaks of the router (each fails its tests), and two double throws. In both, the second throw kept a 491–494 ms pre-roll. In the first it was handled about 1 s late after the app's first throw; in the second it was pressed about 100 ms after the first throw's tail.
       - Seen on the emulator: after each throw the main thread is busy for about 1 s (building the recording and its JSON, inferred from the injected holds), and a press during that time is handled late.
-    - #12: six quick fixes, one of them an optimization (stale export status, double JSON encoding, unguarded sensor metadata, backup of recordings, two script crashes, unpinned format constants).
+    - #12: six quick fixes, one of them an optimization (stale export status, double JSON encoding, unguarded sensor metadata, backup of recordings, two script crashes, unpinned format constants), plus test builds on GitHub (the `dev-build` pre-release, added at the user's request). **Implemented** (2 Dec 2026); its phone checks wait for the shared phone session.
+      - Verified on the emulator: JVM, Python and instrumented tests, lint (15 warnings, none new), and each fix's test failing once with its fix reverted. Export check: exporting throw C named C's file, capturing D removed that line, and exporting D named D's file, with both files in `recordings/`.
     - #11: the phone check of the interruptions that the stage's acceptance asks for. One phone session covers it and the phone checks of #10 and #12, and the version tag follows it.
   - #13, the cross-check on an API 26 device and on a device without a gyroscope, is closed as not planned (2 Dec 2026), and #11 no longer includes tests for `MainActivity`'s wiring. Both gaps are under "Known test gaps" below.
   - The stage branch is open as pull request #8 into `main`; merging it is the user's call.
@@ -69,9 +70,10 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
   - `RecordingJsonTest`: round trip, required fields, format version.
   - `RecordingSummaryTest`: the figures shown on screen (hold, pre-roll and tail lengths, rate, gaps, press and release inside every stream), on mock samples.
   - `RecordingStoreTest`: the export file in a temporary folder, no storage access before the first save, and the file name.
-  - `MainViewModelTest`: key consumption, the hold and tail timers, recorder calls, recordings and the export (nothing is written while it's off), using `MainDispatcherRule` and the mocks `FakeRecorder`, `FakeStore` and `MockSamples`.
+  - `MainViewModelTest`: key consumption, the hold and tail timers, recorder calls, recordings and the export (nothing is written while it's off or already running, the kept JSON text is written, and the status follows the recording), using `MainDispatcherRule` and the mocks `FakeRecorder`, `FakeStore` and `MockSamples`.
+  - `BackupRulesTest`: both backup rule files exclude `recordings/`.
   - `MainActivityTest` (instrumented): arms capture, injects a volume-down press through the system's input pipeline, checks the sensor list and the recording summary, then switches the export on and exports the recording.
-  - `MockFixtureTest`: the Python mock fixture decodes with the app's own `RecordingJson`.
+  - `MockFixtureTest`: the Python mock fixture decodes with the app's own `RecordingJson` and has the app's units, components, clocks and limits.
   - The template examples.
   - `tools/test_inspect_recording.py` (Python `unittest`): the inspection script on the mock fixture and on broken copies of it.
 - Known test gaps:
@@ -99,7 +101,8 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
 | JVM unit tests | `./gradlew test`. One class: `./gradlew :app:testDebugUnitTest --tests "sapienz.allison.disclab.MainViewModelTest"` |
 | Instrumented tests (device or emulator) | `./gradlew connectedAndroidTest` |
 | Install on device | `./gradlew installDebug` |
-| Install without USB (current way) | `./gradlew assembleDebug`, then send `app/build/outputs/apk/debug/app-debug.apk` to the phone and open it. Wireless debugging (Android 11+) is the upgrade path |
+| Publish a test build for the phone | `bash tools/publish_test_apk.sh` in Git Bash, with a clean tree and HEAD pushed. It builds the debug APK of HEAD and replaces the `dev-build` pre-release on GitHub with it |
+| Install on the phone (current way) | Open `https://github.com/HolyBarrel/MobEdgeCloud_Project/releases/download/dev-build/disclab-debug.apk` on the phone and install it. Built on this PC, it has the same debug key as local builds, so it installs over them and keeps the exported recordings |
 | Launch | `adb shell am start -W -n sapienz.allison.disclab/.MainActivity` |
 | Lint | `./gradlew lint` (report: `app/build/reports/lint-results-debug.html`) |
 | Emulator | `emulator -avd Medium_Phone_API_37.0` (add `-no-window` for headless) |
@@ -256,10 +259,10 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
 - **Tail phase:** the key-up moves the state machine to Finalizing, and the ViewModel's phase timer sends `TailElapsed` after the tail plus 50 ms for late deliveries. Then the throw is Captured and the recording is built.
   - While finalizing, a new press, Disarm and interruptions are ignored, so only one throw is active.
   - If the app is paused during the tail, the recording is still built, with a shorter tail.
-- **JSON:** `RecordingJson` uses kotlinx.serialization and writes plain numbers and strings only. Decoding rejects a missing field, an unknown field and any other format version. A non-finite sensor value is written as `null`.
+- **JSON:** `RecordingJson` uses kotlinx.serialization and writes plain numbers and strings only. Decoding rejects a missing field, an unknown field and any other format version. A non-finite sample value, and a sensor `resolution` or `maximumRange` that isn't finite (`SensorDetails.of`), is written as `null`.
 - Recordings stay in memory. `MainViewModel.lastRecording` holds the last captured one and is null after a cancel. A file is written only by the developer export; see "Developer export" below.
 - The screen shows a `RecordingSummary`; see "Capture diagnostics" below.
-- The JSON is encoded once per throw on the main thread, only to show its size.
+- The JSON is encoded once per throw, on the main thread. `MainViewModel.lastRecordingJson` keeps the text: the screen shows its size, and the export writes it.
 - `MainActivity` passes the app version (`AppInfo`) and the device's manufacturer, model and Android version (`DeviceInfo`) into the ViewModel. No device identifiers are recorded.
 - **Measured on the user's phone** for one real throw (30 Nov 2026, held 1072 ms, read from a screenshot):
   - Accelerometer and gyroscope: 443 samples at 250.0 Hz, with 125 before the press and 50 after the release.
@@ -299,7 +302,9 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
 
 - The capture screen ends with a "Developer export" switch. It's off at every app start: the flag lives in `MainUiState` and isn't saved.
 - While the switch is on, an "Export last recording" button is shown. It's enabled when a recording exists and no export is running, and the screen shows the written file's path or the error.
-- `MainViewModel.onExportLastRecording` encodes the JSON and writes the file on `Dispatchers.IO`. It does nothing while the switch is off.
+- The status line belongs to the recording on screen. It's cleared when a new throw replaces the recording or a throw is cancelled, and an export that ends after its recording was replaced shows no result.
+- `MainViewModel.onExportLastRecording` writes the kept JSON text on `Dispatchers.IO`. It does nothing while the switch is off.
+- Recordings are left out of Android's backup: `res/xml/backup_rules.xml` (Auto Backup on Android 11 and lower, so the user's phone) and `res/xml/data_extraction_rules.xml` (cloud backup and device transfer on Android 12+) exclude `recordings/` in the `external` domain.
 - `FileRecordingStore` (`capture/RecordingStore.kt`, behind the `RecordingStore` interface) writes into `getExternalFilesDir(null)/recordings/`, which needs no permission. It asks Android for that directory only when it saves, so nothing touches storage before the first export.
 - File name: `throw-<creation time>-<first 8 characters of the ID>.json`. Exporting the same recording again replaces its file.
 - On the emulator the path is `/storage/emulated/0/Android/data/sapienz.allison.disclab/files/recordings/`, which `adb` reaches as `/sdcard/Android/data/…`.
@@ -321,6 +326,7 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - increasing timestamps, samples inside the pre-roll and tail limits, and the press and the release inside each stream;
   - every stream either recorded or listed as missing.
 - An invalid file prints each problem with its location, and the exit code is 1.
+- A sensor's `resolution` and `maximumRange` may be `null`. A recording without streams is valid but gets no plot, and that or any other plot error is printed as "no plot: …" with exit code 1.
 - The plot has three panels on one time axis in ms relative to the release: accelerometer and gyroscope (axes and magnitude) and the quaternion, with the hold shaded and markers at the press, the release and the tail limit. The PNG is saved next to the input, so plots of real recordings stay in the ignored `recordings/`.
 - `tools/fixtures/mock_recording.json` is a synthetic mock, written by `tools/make_mock_recording.py`; a test keeps the two in step.
 
@@ -461,10 +467,10 @@ Recorded on 30 Nov 2026 as the user described it. The diagram is `docs/diagrams/
 - **The loop, once per issue:**
   1. **Implement:** Claude.
   2. **Test on the emulator:** Claude.
-  3. **Commit and push:** Claude. This comes before the phone test, so the work is saved to the remote repo early.
+  3. **Commit, push and publish the test build:** Claude. This comes before the phone test, so the work is saved to the remote repo early, and the phone downloads the build from the `dev-build` pre-release.
   4. **Test on the physical phone:** the user.
   5. **Fix or confirm.**
-  6. **Commit and push the fixes:** Claude.
+  6. **Commit, push and publish the fixes:** Claude.
 - An issue stays open until the phone has confirmed it, even though its code is already committed.
 - **After each stage** (the user's rule, 30 Nov 2026, updated 2 Dec 2026; it applies to every stage, not only Stage 1):
   1. **Impartial review:** at most two separate review agents with fresh context. They are read-only and bounded: one pass each and a capped list of findings, so they can't run forever. Between them they look for quick optimizations, check that the tests really verify the behaviour (negative tests included) and cross-check the intended features against the issues.
@@ -486,6 +492,7 @@ Recorded on 30 Nov 2026 as the user described it. The diagram is `docs/diagrams/
    - The user wants version numbers below 1.0 (30 Nov 2026); the exact scheme isn't agreed yet. Before the first tag, propose one (for example an annotated `v0.1.0`) and agree on it with the user, including whether `versionName`/`versionCode` in `app/build.gradle.kts` follow the tags.
    - A stage is tagged at the end of its after-stage steps; see "Development workflow".
    - Confirm the tag name and target commit before pushing a tag.
+   - The `dev-build` tag of the test build isn't a version tag. The publish script moves it to each new build without asking.
 8. Code comments: KDoc `/** … */` on declarations and `//` on non-obvious lines, each one present-tense sentence stating what the code does, with units and time bases where they apply. No rationale, history, analogies, or references to issues, stages, plans, docs or other external things; that context goes here or in the issues. Generated template files are left as they are.
 9. Work on one branch per stage, created from `main` and named `feature/stage<N>-<milestone>`: Stage 1 is `feature/stage1-capture`, and Stage 0 used `setup/stage0-wiring`. Implement the stage's issues on that branch one at a time.
    - Always work towards the remote repo. After each commit, push the stage branch to `origin` and check that it arrived.

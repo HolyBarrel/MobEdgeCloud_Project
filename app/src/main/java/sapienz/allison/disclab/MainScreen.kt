@@ -1,36 +1,60 @@
 package sapienz.allison.disclab
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import sapienz.allison.disclab.capture.CancelReason
+import sapienz.allison.disclab.capture.CaptureMachine
+import sapienz.allison.disclab.capture.CapturePhase
+import sapienz.allison.disclab.capture.CaptureState
+import sapienz.allison.disclab.capture.MotionStream
+import sapienz.allison.disclab.capture.RecordingSummary
+import sapienz.allison.disclab.capture.SensorInfo
+import sapienz.allison.disclab.capture.StreamSummary
+import sapienz.allison.disclab.capture.ThrowOutcome
 import sapienz.allison.disclab.ui.theme.DiscLabTheme
 
 /**
- * Stateless screen: it draws [state] and forwards clicks to [onTap]. It knows nothing about the
- * ViewModel, which keeps it previewable and testable on its own.
+ * Renders [state] and forwards button taps to [onArm], [onDisarm] and [onExport], and the export
+ * switch to [onExportEnabledChange].
  */
 @Composable
 fun MainScreen(
     state: MainUiState,
-    onTap: () -> Unit,
+    onArm: () -> Unit,
+    onDisarm: () -> Unit,
+    onExportEnabledChange: (Boolean) -> Unit,
+    onExport: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val capture = state.capture
     Column(
         modifier = modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -45,18 +69,266 @@ fun MainScreen(
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(32.dp))
-        Text(text = stringResource(R.string.tap_count, state.tapCount))
+        Text(
+            text = when (capture.phase) {
+                CapturePhase.Idle -> stringResource(R.string.phase_idle)
+                CapturePhase.Ready ->
+                    stringResource(R.string.phase_ready, CaptureMachine.MAX_HOLD_MS / 1000)
+                is CapturePhase.Recording -> stringResource(R.string.phase_recording)
+                is CapturePhase.Finalizing -> stringResource(R.string.phase_finalizing)
+            },
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
+        )
         Spacer(Modifier.height(16.dp))
-        Button(onClick = onTap) {
-            Text(text = stringResource(R.string.tap_button))
+        if (capture.phase == CapturePhase.Idle) {
+            Button(onClick = onArm) {
+                Text(text = stringResource(R.string.arm_capture))
+            }
+        } else {
+            // Disarm is disabled while recording or finalizing.
+            OutlinedButton(onClick = onDisarm, enabled = capture.phase == CapturePhase.Ready) {
+                Text(text = stringResource(R.string.disarm_capture))
+            }
+        }
+        Spacer(Modifier.height(32.dp))
+        Column(modifier = Modifier.fillMaxWidth()) {
+            LastThrow(capture.lastThrow)
+            state.lastRecording?.let {
+                Spacer(Modifier.height(16.dp))
+                Recording(it)
+            }
+            Spacer(Modifier.height(16.dp))
+            Sensors(state.deviceModel, state.sensors, state.eventsWhileStopped)
+            Spacer(Modifier.height(16.dp))
+            Export(
+                enabled = state.exportEnabled,
+                hasRecording = state.lastRecording != null,
+                status = state.exportStatus,
+                onEnabledChange = onExportEnabledChange,
+                onExport = onExport,
+            )
         }
     }
+}
+
+/**
+ * Shows the developer export switch and, while [enabled], the export button and [status]; the
+ * button is enabled when [hasRecording] is true and no export is running.
+ */
+@Composable
+private fun Export(
+    enabled: Boolean,
+    hasRecording: Boolean,
+    status: ExportStatus?,
+    onEnabledChange: (Boolean) -> Unit,
+    onExport: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .toggleable(value = enabled, role = Role.Switch, onValueChange = onEnabledChange),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = stringResource(R.string.developer_export),
+            style = MaterialTheme.typography.titleSmall,
+        )
+        Switch(checked = enabled, onCheckedChange = null)
+    }
+    if (!enabled) return
+    OutlinedButton(onClick = onExport, enabled = hasRecording && status != ExportStatus.Running) {
+        Text(text = stringResource(R.string.export_last_recording))
+    }
+    val statusText = when (status) {
+        null -> return
+        ExportStatus.Running -> stringResource(R.string.export_running)
+        is ExportStatus.Saved -> stringResource(R.string.export_saved, status.path)
+        is ExportStatus.Failed -> stringResource(R.string.export_failed, status.message)
+    }
+    Text(text = statusText, style = MaterialTheme.typography.bodySmall)
+}
+
+/**
+ * Shows the ID, format version, JSON size, hold time and clock offset of [summary], the figures of
+ * each of its streams, and whether the press and the release lie inside every stream.
+ */
+@Composable
+private fun Recording(summary: RecordingSummary) {
+    val small = MaterialTheme.typography.bodySmall
+    Text(
+        text = stringResource(
+            R.string.recording_id,
+            summary.recordingId.take(8),
+            summary.formatVersion,
+            summary.jsonBytes,
+        ),
+        style = small,
+    )
+    Text(text = stringResource(R.string.held_for, summary.heldMs), style = small)
+    Text(text = stringResource(R.string.recording_clock_offset, summary.keyClockOffsetMs), style = small)
+    for (stream in summary.streams) {
+        Spacer(Modifier.height(8.dp))
+        Text(text = samplingLine(stream), style = small)
+        Text(
+            text = stringResource(
+                R.string.stream_spans,
+                stream.preRollMs,
+                summary.preRollLimitMs,
+                stream.beforePress,
+                stream.tailMs,
+                summary.tailLimitMs,
+                stream.afterRelease,
+            ),
+            style = small,
+        )
+        Text(text = timingLine(stream), style = small)
+        if (stream.dropped > 0) {
+            Text(
+                text = stringResource(
+                    R.string.stream_dropped,
+                    stringResource(stream.stream.label()),
+                    stream.dropped,
+                ),
+                style = small,
+            )
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    Text(
+        text = stringResource(
+            R.string.recording_press_release_inside,
+            stringResource(if (summary.pressAndReleaseInsideEveryStream) R.string.yes else R.string.no),
+        ),
+        style = small,
+    )
+}
+
+/** Returns the name, sample count, measured rate and requested rate of [stream] as one line. */
+@Composable
+private fun samplingLine(stream: StreamSummary): String = listOfNotNull(
+    stringResource(R.string.stream_samples, stringResource(stream.stream.label()), stream.samples),
+    stream.rateHz?.let { stringResource(R.string.stream_rate, it) },
+    stream.requestedRateHz?.let { stringResource(R.string.stream_requested_rate, it) },
+).joinToString(", ")
+
+/** Returns the sample gaps, delivery lag and timestamp order of [stream] as one line. */
+@Composable
+private fun timingLine(stream: StreamSummary): String {
+    val maxGapMs = stream.maxGapMs
+    val meanGapMs = stream.meanGapMs
+    val meanLagMs = stream.meanLagMs
+    val maxLagMs = stream.maxLagMs
+    return listOfNotNull(
+        if (maxGapMs != null && meanGapMs != null) {
+            stringResource(R.string.stream_gaps, maxGapMs, meanGapMs)
+        } else {
+            null
+        },
+        if (meanLagMs != null && maxLagMs != null) {
+            stringResource(R.string.stream_lag, meanLagMs, maxLagMs)
+        } else {
+            null
+        },
+        stringResource(
+            R.string.stream_increasing,
+            stringResource(if (stream.increasing) R.string.yes else R.string.no),
+        ),
+    ).joinToString(", ")
+}
+
+/** Shows [deviceModel], each sensor's name and vendor or "missing", and [eventsWhileStopped]. */
+@Composable
+private fun Sensors(deviceModel: String, sensors: List<SensorInfo>, eventsWhileStopped: Int) {
+    Text(
+        text = stringResource(R.string.sensors_on, deviceModel),
+        style = MaterialTheme.typography.titleSmall,
+    )
+    for (sensor in sensors) {
+        val label = stringResource(sensor.stream.label())
+        val details = sensor.details
+        Text(
+            text = if (details != null) {
+                stringResource(R.string.sensor_available, label, details.name, details.vendor)
+            } else {
+                stringResource(R.string.sensor_missing, label)
+            },
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+    Text(
+        text = stringResource(R.string.events_while_stopped, eventsWhileStopped),
+        style = MaterialTheme.typography.bodySmall,
+    )
+}
+
+@StringRes
+private fun MotionStream.label(): Int = when (this) {
+    MotionStream.ACCELEROMETER -> R.string.stream_accelerometer
+    MotionStream.GYROSCOPE -> R.string.stream_gyroscope
+    MotionStream.GAME_ROTATION_VECTOR -> R.string.stream_game_rotation_vector
+}
+
+/** Shows the press and release times of [outcome], or its cancel reason. */
+@Composable
+private fun LastThrow(outcome: ThrowOutcome?) {
+    when (outcome) {
+        null -> Text(text = stringResource(R.string.no_throws_yet))
+
+        is ThrowOutcome.Captured -> {
+            Text(text = stringResource(R.string.last_throw_captured))
+            Text(
+                text = stringResource(
+                    R.string.press_and_release,
+                    outcome.pressTimeMs,
+                    outcome.releaseTimeMs,
+                ),
+            )
+        }
+
+        is ThrowOutcome.Cancelled -> {
+            Text(
+                text = stringResource(
+                    R.string.last_throw_cancelled,
+                    stringResource(outcome.reason.label()),
+                ),
+            )
+            Text(text = stringResource(R.string.press_only, outcome.pressTimeMs))
+        }
+    }
+    if (outcome != null) {
+        Text(
+            text = stringResource(R.string.time_base),
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
+
+@StringRes
+private fun CancelReason.label(): Int = when (this) {
+    CancelReason.KEY_CANCELED -> R.string.cancel_key_canceled
+    CancelReason.APP_PAUSED -> R.string.cancel_app_paused
+    CancelReason.FOCUS_LOST -> R.string.cancel_focus_lost
+    CancelReason.HELD_TOO_LONG -> R.string.cancel_held_too_long
 }
 
 @Preview(showBackground = true)
 @Composable
 private fun MainScreenPreview() {
     DiscLabTheme {
-        MainScreen(state = MainUiState(tapCount = 3), onTap = {})
+        MainScreen(
+            state = MainUiState(
+                capture = CaptureState(
+                    phase = CapturePhase.Ready,
+                    lastThrow = ThrowOutcome.Captured(pressTimeMs = 812_400, releaseTimeMs = 813_040),
+                ),
+            ),
+            onArm = {},
+            onDisarm = {},
+            onExportEnabledChange = {},
+            onExport = {},
+        )
     }
 }

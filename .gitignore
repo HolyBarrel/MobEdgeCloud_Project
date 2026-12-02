@@ -10,6 +10,10 @@
 .DS_Store
 /build
 /captures
+/recordings/
+/tools/.venv/
+/tools/fixtures/*.png
+__pycache__/
 .externalNativeBuild
 .cxx
 local.properties

@@ -25,6 +25,7 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
 - **Stage 0 (Skeleton)** is done (26 Nov 2026, emulator only). `MainActivity` hosts `MainScreen`, a stateless composable that renders `MainUiState` from `MainViewModel` (a `StateFlow`, collected with `collectAsStateWithLifecycle`).
 - **Stage 1 (Capture)** is done and released as **v0.1.0** (2 Dec 2026), through issues #2–#7 and #9–#12 of the "Stage 1: Capture" milestone and pull request #8. #13 was closed as not planned. The closed issues hold the per-issue verification details.
   - A real gesture was exported and inspected. Repeated keys, release timing and interruptions were checked on the user's phone, except the notification shade (see "Controller and calibration").
+- Stage 2 is planned as the milestone "Stage 2: Controller feasibility", issues #44–#51: batch 1 is #44–#47 (motion estimation and the feasibility gate), batch 2 is #48–#51 (calibration). No Stage 2 code exists yet.
 - Don't start a later stage unless asked. Implement one issue at a time, and only when asked.
 - There is no backend code in the repo yet. When it's added, record its location and commands here.
 - Tests (JVM unless noted):
@@ -346,7 +347,8 @@ The completion levels are:
   - There is one per entry of the checklist as the user pasted it on 4 Dec 2026, which has 27 entries (no "other" under Processing), and #42 for the three-tier app.
   - Each one states what the entry means for DiscLab and its status: done, planned with its stage, candidate, optional, under consideration or not planned.
   - Each one also has the label `Planned` or `Not Planned`. A delivered entry keeps `Planned`, and its issue is closed as completed.
-  - Goal issues stay open during a stage. A stage's own issues link to the goal issues they serve, and those are the ones closed within the stage. The delivered goal issues are closed in the after-stage steps; one that a stage delivers only in part stays open.
+  - Goal issues stay open during a stage. A stage's own issues are GitHub sub-issues of the goal issues they serve, and those are the ones closed within the stage. The delivered goal issues are closed in the after-stage steps; one that a stage delivers only in part stays open.
+  - Attach a sub-issue with `gh api repos/HolyBarrel/MobEdgeCloud_Project/issues/<goal>/sub_issues -X POST -F sub_issue_id=<id>`, where `<id>` is the stage issue's `id` from the API, not its number.
   - When a stage plans, delivers or drops an entry, update the goal issue's status line and label.
   - Where a status differs from the lists above, the issue is newer.
 

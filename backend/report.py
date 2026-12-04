@@ -6,16 +6,18 @@ the noise inside that window and the estimated release.
 For a folder it reports a labeled set. Every subfolder is a label and holds the recordings with
 that label, all captured in one sensor session. It prints each throw and the mean and spread of
 each label, with the direction, the heading and the bank against the mean of the throws labeled
-neutral. It writes the figures to report.json and a plot to report.png in the folder.
+neutral. It writes the figures to report.json and a plot to report.png in the folder. With --gate
+it also judges the set against the feasibility gate of disclab.gate.
 
 Angles use the frame and the signs of disclab.release. The plot needs matplotlib
 (tools/requirements.txt).
 
 Usage:
-    python backend/report.py RECORDING.json|SET_FOLDER [...] [--no-plot]
+    python backend/report.py RECORDING.json|SET_FOLDER [...] [--no-plot] [--gate]
 
 The exit code is 0 when every recording file is valid, usable and estimated, and every set has an
-estimated throw and, without --no-plot, a plot. It is 1 otherwise.
+estimated throw, a plot unless --no-plot is given, and no failed check with --gate. It is 1
+otherwise.
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ from pathlib import Path
 
 import numpy as np
 
-from disclab import quality, release, throw_set
+from disclab import gate, quality, release, throw_set
 from disclab.recording import STREAM_UNITS, load, validate
 
 # The panels of a set's plot: the quantity, its title and whether it is an angle around zero.
@@ -179,6 +181,38 @@ def format_set(folder: Path, result: throw_set.SetReport) -> str:
     return "\n".join(lines)
 
 
+def format_gate(result: throw_set.SetReport, thresholds: gate.Thresholds = gate.Thresholds()) -> str:
+    """Returns the gate's figures for both candidate quantities and its checks for a set as text."""
+    values = gate.samples(result)
+
+    def number(value: float | None) -> str:
+        return "-" if value is None else f"{value:.2f}"
+
+    lines = ["  gate, candidate quantities:"]
+    for quantity in gate.POWER_QUANTITIES:
+        lines.append(
+            f"    power from {quantity}: variation {number(gate.variation(values[quantity]))}, "
+            f"separation {number(gate.separation(values[quantity]))}"
+        )
+    for quantity in gate.DIRECTION_QUANTITIES:
+        sign = gate.sign_fraction(values[quantity].get("left", []), values[quantity].get("right", []))
+        lines.append(
+            f"    direction from {quantity}: sign {number(sign)}, "
+            f"spread {number(gate.spread(values[quantity]))} deg"
+        )
+    lines.append(
+        f"  gate, with the power from {thresholds.power_quantity} and the direction from "
+        f"{thresholds.direction_quantity}:"
+    )
+    for check in gate.evaluate(result, thresholds):
+        value = "not calculated, a label lacks throws" if check.value is None else f"{check.value:.2f}"
+        side = "at most" if check.at_most else "at least"
+        lines.append(
+            f"    {'PASS' if check.passed else 'FAIL'}  {check.name}: {value} ({side} {check.limit:.2f})"
+        )
+    return "\n".join(lines)
+
+
 def set_figures(result: throw_set.SetReport) -> dict:
     """Returns the report of a set as plain values, with speeds in m/s and angles in degrees."""
     recordings = []
@@ -300,8 +334,11 @@ def report_file(path: Path) -> bool:
     return False
 
 
-def report_set(folder: Path, no_plot: bool) -> bool:
-    """Prints the report of the set in folder and writes its files; returns True for a problem."""
+def report_set(folder: Path, no_plot: bool, with_gate: bool = False) -> bool:
+    """Prints the report of the set in folder and writes its files; returns True for a problem.
+
+    With with_gate it also prints the gate's checks, and a failed check is a problem.
+    """
     recordings = load_set(folder)
     if not recordings:
         print(f"{folder}: no recordings in label subfolders", file=sys.stderr)
@@ -314,8 +351,12 @@ def report_set(folder: Path, no_plot: bool) -> bool:
     if not any(throw.estimate is not None for throw in result.throws):
         print("  no throw could be estimated", file=sys.stderr)
         return True
+    failed = False
+    if with_gate:
+        print(format_gate(result))
+        failed = not all(check.passed for check in gate.evaluate(result))
     if no_plot:
-        return False
+        return failed
     png_path = folder / "report.png"
     try:
         plot_set(result, png_path, title=folder.name)
@@ -326,7 +367,7 @@ def report_set(folder: Path, no_plot: bool) -> bool:
         )
         return True
     print(f"  plot: {png_path}")
-    return False
+    return failed
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -336,11 +377,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("paths", nargs="+", type=Path, metavar="RECORDING.json|SET_FOLDER")
     parser.add_argument("--no-plot", action="store_true", help="skip the PNG plot of a set")
+    parser.add_argument("--gate", action="store_true", help="judge each set against the feasibility gate")
     args = parser.parse_args(argv)
 
     failed = False
     for path in args.paths:
-        problem = report_set(path, args.no_plot) if path.is_dir() else report_file(path)
+        problem = report_set(path, args.no_plot, args.gate) if path.is_dir() else report_file(path)
         failed = failed or problem
     return 1 if failed else 0
 

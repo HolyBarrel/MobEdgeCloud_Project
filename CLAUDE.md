@@ -29,6 +29,7 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
   - #44 is done: the backend package with the recording loader and the quality check.
   - #45 is done: the release estimate and the synthetic gestures.
   - #46 is implemented: the report per labeled set. It stays open until it has run on a real set, which needs the pilot captures of #47.
+  - #47 is prepared: the capture protocol, the label helper and the gate's checks. It waits for the developer's pilot set and held-out set.
 - Don't start a later stage unless asked. Implement one issue at a time, and only when asked.
 - The backend is in `backend/`: the Python package `disclab` of pure functions, and `backend/report.py`. It has no HTTP API yet.
 - Tests (JVM unless noted):
@@ -44,6 +45,7 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
   - `backend/tests/test_quality.py` (Python `unittest`): clipping, the still window, the noise and the report's exit codes, on the mock fixture and on changed copies of it.
   - `backend/tests/test_release.py` (Python `unittest`): the quaternion helpers, and the release estimate on synthetic gestures with a known speed, peak speed, direction, launch angle, bank and heading, recovered within 0.2% and 0.1°.
   - `backend/tests/test_throw_set.py` (Python `unittest`): the report of a mock set: the values against the neutral throws, each label's mean and spread, the recordings that are left out, the JSON file and the plot.
+  - `backend/tests/test_gate.py` (Python `unittest`): the gate's metrics and checks on made-up sets, and the sorting of a session's files into label folders.
 - Known test gaps:
   - `MainActivity`'s key, lifecycle and focus wiring has no automated test that fails when it breaks; it's checked by hand. `MainActivityTest` checks the labels on screen, not their values.
   - The app has run only on API 37 (the emulator) and Android 10 (the phone), both with all three sensors. Android 8.0–9 (API 26–28), which `minSdk` allows, and devices without a gyroscope are untested.
@@ -81,7 +83,8 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
 | Inspect recordings on the PC | `tools/.venv/Scripts/python tools/inspect_recording.py recordings/*.json` validates each file, prints a summary and saves a PNG plot next to it. `--no-plot` needs no matplotlib |
 | Python tests | `tools/.venv/Scripts/python tools/test_inspect_recording.py` and `tools/.venv/Scripts/python -m unittest discover -s backend` |
 | Check recordings with the backend | `tools/.venv/Scripts/python backend/report.py recordings/*.json` prints each recording's clipping figures, still window, noise and estimated release. The exit code is 1 when a recording is invalid, unusable or can't be estimated |
-| Report a labeled set | `tools/.venv/Scripts/python backend/report.py recordings/<set>`, where the set's folder has one subfolder per label, such as `neutral`, `left` and `strong`. It prints each throw and each label's mean and spread, and writes `report.json` and `report.png` into the folder. `--no-plot` skips the plot |
+| Report a labeled set | `tools/.venv/Scripts/python backend/report.py recordings/<set>`, where the set's folder has one subfolder per label, such as `neutral`, `left` and `strong`. It prints each throw and each label's mean and spread, and writes `report.json` and `report.png` into the folder. `--no-plot` skips the plot, and `--gate` adds the feasibility gate's checks |
+| Sort a capture session into labels | `tools/.venv/Scripts/python backend/label_set.py recordings/<set>` moves the session's 35 files into label folders by their order in time, following `docs/capture-protocol.md`. It moves nothing for another number of files |
 
 - `connectedAndroidTest` **uninstalls the app** when it finishes, and with it the exported recordings. Pull them first, and run `installDebug` again before launching by hand.
 - In Git Bash, put `MSYS_NO_PATHCONV=1` in front of `adb` commands with device paths such as `/sdcard/…`.
@@ -262,6 +265,15 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - The label `neutral` marks the throws that the others are compared with. The direction and the phone's heading are differences from the neutral mean, and the bank takes the mean neutral orientation at the release as the flat disc.
   - Each label gets the mean and the sample standard deviation of the speed, the peak speed, the launch angle and the three values against neutral.
   - A recording that is invalid, unusable or can't be estimated is listed with its reason and left out of every mean. Without an estimated neutral throw nothing is measured against neutral.
+- `gate.py` judges a labeled set; `evaluate` returns one `Check` per line below, and `Thresholds` holds the judged quantities and the limits:
+  - Estimated throws: every label has at least 80% of its throws estimated.
+  - Power variation: the largest sample deviation over mean among gentle, neutral and strong, at most 0.20.
+  - Power separation: the smallest gap between the means of gentle, neutral and strong, in pooled deviations, at least 2.0.
+  - Direction sign: the fraction of left throws above zero and right throws below it, at least 0.90.
+  - Direction spread: the largest sample deviation among neutral, left and right, at most 10°.
+  - Bank sign: the fraction of hyzer and anhyzer throws on their label's side, at least 0.90. Which label is positive is read from the means, because it depends on the technique and the hand.
+  - The power is judged on the peak speed and the direction on the velocity direction. These choices and all limits are provisional: the pilot set fixes them, in a commit that comes before the held-out set is analyzed.
+- `docs/capture-protocol.md` defines a set: 5 rounds of the 7 kinds neutral, gentle, strong, left, right, hyzer and anhyzer, in that order, in one sensor session. Neutral is also the medium power. Rounds spread every label over the session, so drift affects all labels alike. `backend/label_set.py` sorts the session's files into label folders.
 - `backend/report.py` prints the quality figures and the estimate of a recording file. For a set's folder it prints the set's report and writes `report.json` and `report.png` there; the plot needs matplotlib from `tools/requirements.txt`.
 - In the real throw the hand isn't at rest during the hold: the angular speed is 0.2–0.7 rad/s, and the still window (1144 ms, ending 401 ms before the release) has a gyroscope mean of 0.32 rad/s on one axis. The sensors' own noise needs a capture with the phone lying on a table.
 - The estimate of that throw: 2.61 m/s at the release after a peak of 4.26 m/s, a launch angle of +6°, and gravity measured as (+0.06, −0.08, +9.66) m/s², which confirms the frame's convention on the phone. The player released while braking: 10 ms of release timing changes the speed by about 11%, the launch angle by about 3° and the phone's heading by up to 5°, but the velocity direction by under 1°. The peak speed doesn't depend on the release time.

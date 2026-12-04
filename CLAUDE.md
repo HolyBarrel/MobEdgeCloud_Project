@@ -132,7 +132,8 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - Define only the fields the current stage needs, and keep Android-specific types out of the wire format.
   - Include throw IDs and timings from the first API call.
   - Document units, the clock basis and rotation conventions.
-- These are candidates, not commitments: Python + FastAPI, Docker (one image on edge and cloud), Cloud Run, Firebase Anonymous Auth + Firestore, CameraX for the aim preview, and a conventional HTTP client.
+- The cloud stack is Google Cloud with Firebase, confirmed by the user on 4 Dec 2026. Cloud Run, Firebase Anonymous Auth and Firestore are the candidate services within it.
+- These are candidates, not commitments: Python + FastAPI, Docker (one image on edge and cloud), CameraX for the aim preview, and a conventional HTTP client.
 - **Get approval before provisioning anything billable.**
 
 ### Routing, idempotency and persistence

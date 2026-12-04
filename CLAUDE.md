@@ -32,8 +32,8 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
   - #47 is open: the pilot set is analyzed, and no held-out set exists. With the release at the key-up, the power separates, and the direction spread and the bank sign fail.
   - #48 is done: the aim step with the CameraX preview.
   - #49 is done: the grip step, the calibration state, the heading readout and the prompt to aim again.
-  - #50 is implemented: recording format version 2 with the calibration. Its phone check is open.
-  - #51 is implemented: the direction against the aim and the bank against the grip. Its real calibrated set is open.
+  - #50 is done: recording format version 2 with the calibration.
+  - #51 is done: the direction against the aim and the bank against the grip.
 - Don't start a later stage unless asked. Implement one issue at a time, and only when asked.
 - The backend is in `backend/`: the Python package `disclab` of pure functions, and `backend/report.py`. It has no HTTP API yet.
 - Tests (JVM unless noted):
@@ -338,6 +338,10 @@ Build this against exported recordings before wiring it into gameplay.
 - Each technique added later passes a small version of the gate before it is enabled.
 - Still to characterize: clipping on strong gestures (the one recorded throw peaked at 33% of the accelerometer's range and 22% of the gyroscope's, per axis), and the sensors' noise at rest.
 - Measured with the calibration (4 Dec 2026, developer's readings on the user's phone, backhand with the right hand): pointing back at the landmark read close to 0°, and pointing about 25° left and right of it read about +25° and −25°. The heading drifted about 10° in 5 minutes with the app open.
+- The calibrated set of 4 Dec 2026 (`recordings/calibrated1/`, 10 throws, one left out for starting the swing without a still moment), against its own aim and grip:
+  - At each throw's speed peak: the neutral throws are +0.8° and +4.1° from the aim and −2.1° and −0.8° from the grip; left +26.2°, right −9.9° and −42.2°; hyzer −47.6° and −24.2°, anhyzer +40.5° and +32.7°. Every sign is right.
+  - At the key-up, which comes 100–190 ms after the peak: every direction lies about 24° further right (the neutral throws read −12.0° and −36.2°), and 5 of 7 signs are right. The banks of the neutral throws still read +3.0° and +1.6°.
+  - This is the strongest evidence so far for the release-moment decision of Stage 3: the direction is right at the speed peak and biased to the right at the key-up.
 
 ### Flight physics
 

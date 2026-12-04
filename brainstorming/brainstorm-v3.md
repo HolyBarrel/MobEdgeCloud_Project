@@ -122,7 +122,7 @@ Pure numerical functions, developed against exported recordings before any live 
 4. Direction: the horizontal velocity direction, averaged over a short window that ends at the release (30–50 ms is the candidate; the pilot fixes it). Launch angle: from the velocity. Bank: from the orientation and the grip offset, relative to the launch direction, with signs defined per technique and handedness.
 5. Virtual release speed: a bounded mapping from gesture intensity. Release position: the current lie at a fixed height. Gestures that are invalid or too small are rejected.
 
-The release timing drives the direction: at 10 rad/s, 10 ms of button timing turns the velocity direction by roughly 6°. The averaging window reduces that sensitivity without moving the release. Samples after the release may help filtering but never redefine it.
+The release timing matters. In the one real throw analyzed so far, 10 ms of button timing changed the speed by about 11% and the launch angle by about 3°, but the velocity direction by under 1°. The averaging window steadies the direction without moving the release, and the peak speed before the release does not depend on the timing. Samples after the release may help filtering but never redefine it.
 
 No double integration of position. The phone is never released, so disc spin is not observed; spin and stability are disc and technique parameters. Nose angle is separate from launch angle and comes later.
 

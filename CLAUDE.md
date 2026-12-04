@@ -27,6 +27,7 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
   - A real gesture was exported and inspected. Repeated keys, release timing and interruptions were checked on the user's phone, except the notification shade (see "Controller and calibration").
 - **Stage 2 (Controller feasibility)** is in progress on `feature/stage2-controller-feasibility`. Its milestone, "Stage 2: Controller feasibility", holds #44–#51: batch 1 is #44–#47 (motion estimation and the feasibility gate), and batch 2 is #48–#51 (calibration).
   - #44 is done: the backend package with the recording loader and the quality check.
+  - #45 is done: the release estimate and the synthetic gestures.
 - Don't start a later stage unless asked. Implement one issue at a time, and only when asked.
 - The backend is in `backend/`: the Python package `disclab` of pure functions, and `backend/report.py`. It has no HTTP API yet.
 - Tests (JVM unless noted):
@@ -40,6 +41,7 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
   - `MainActivityTest` (instrumented): arms capture, injects a volume-down press, checks the summary and exports the recording.
   - `tools/test_inspect_recording.py` (Python `unittest`): the inspection script on the mock fixture and on broken copies of it.
   - `backend/tests/test_quality.py` (Python `unittest`): clipping, the still window, the noise and the report's exit codes, on the mock fixture and on changed copies of it.
+  - `backend/tests/test_release.py` (Python `unittest`): the quaternion helpers, and the release estimate on synthetic gestures with a known speed, peak speed, direction, launch angle, bank and heading, recovered within 0.2% and 0.1°.
 - Known test gaps:
   - `MainActivity`'s key, lifecycle and focus wiring has no automated test that fails when it breaks; it's checked by hand. `MainActivityTest` checks the labels on screen, not their values.
   - The app has run only on API 37 (the emulator) and Android 10 (the phone), both with all three sensors. Android 8.0–9 (API 26–28), which `minSdk` allows, and devices without a gyroscope are untested.
@@ -76,7 +78,7 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
 | Set up Python for the tools and the backend (once) | `python -m venv tools/.venv`, then `tools/.venv/Scripts/python -m pip install -r tools/requirements.txt -r backend/requirements.txt` |
 | Inspect recordings on the PC | `tools/.venv/Scripts/python tools/inspect_recording.py recordings/*.json` validates each file, prints a summary and saves a PNG plot next to it. `--no-plot` needs no matplotlib |
 | Python tests | `tools/.venv/Scripts/python tools/test_inspect_recording.py` and `tools/.venv/Scripts/python -m unittest discover -s backend` |
-| Check recordings with the backend | `tools/.venv/Scripts/python backend/report.py recordings/*.json` prints each recording's clipping figures, still window and noise. The exit code is 1 when a recording is invalid or unusable |
+| Check recordings with the backend | `tools/.venv/Scripts/python backend/report.py recordings/*.json` prints each recording's clipping figures, still window, noise and estimated release. The exit code is 1 when a recording is invalid, unusable or can't be estimated |
 
 - `connectedAndroidTest` **uninstalls the app** when it finishes, and with it the exported recordings. Pull them first, and run `installDebug` again before launching by hand.
 - In Git Bash, put `MSYS_NO_PATHCONV=1` in front of `adb` commands with device paths such as `/sdcard/…`.
@@ -240,11 +242,22 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
 - `quality.py` decides whether a valid recording's motion can be analyzed; `check` returns a `Quality` with the problems, or none for a usable recording:
   - The accelerometer and the gyroscope must both be recorded.
   - A sample is clipped when a component reaches 98% of the sensor's `maximumRange`, which is a per-axis limit. Clipping between the press and the release makes the recording unusable. Clipping after the release doesn't count, and a sensor without a maximum range has unknown clipping.
-  - The still window is the last run of accelerometer samples between the press and the release, at least 100 ms long, in which the acceleration's magnitude stays within 1.5 m/s² of standard gravity and the angular speed stays at or below 1.0 rad/s. A recording without one is unusable.
+  - The still window is the last run of accelerometer samples before the hold's strongest motion, at least 100 ms long, in which the acceleration's magnitude stays within 1.5 m/s² of standard gravity and the angular speed stays at or below 1.0 rad/s. A recording without one is unusable. A phone that coasts at a steady velocity looks still to these sensors, so the window has to end before the strongest motion.
   - The noise is the mean and the population standard deviation per axis inside the still window.
   - The stillness limits come from the one real throw recorded so far and are provisional until the pilot (#47).
-- `backend/report.py` prints these figures per recording.
+- `rotation.py` holds the quaternion helpers. A quaternion is (x, y, z, w) and rotates device coordinates into the orientation frame, which is the game rotation vector's: Z points up, and the horizontal heading holds for one sensor session.
+- `release.py` estimates the release of a usable recording; `estimate` returns a `Release`:
+  - The 100 Hz orientation is interpolated at the accelerometer's timestamps, and the specific force is rotated into the orientation frame. Gravity is removed once, as the mean specific force of the still window up to the start of the integration.
+  - The integration uses the trapezoid rule from zero velocity. It starts 100 ms before the end of the still window (`ONSET_MARGIN_NS`) and runs to the release.
+  - `speed` is taken at the release, and `peak_speed` is the largest speed before it.
+  - `direction_deg` and `launch_angle_deg` come from the velocity averaged over the 40 ms before the release (`DIRECTION_WINDOW_NS`). `heading_deg` is the phone's turn about the vertical at the release.
+  - `bank_deg` is the disc's tilt about the launch direction, against a reference orientation in which the disc lies flat. Without a reference the screen is the disc's upper face.
+  - Signs: directions and headings are in degrees counter-clockwise seen from above, so a larger angle lies further left. The launch angle is positive upward. The bank is positive with the disc's right edge down, seen along the launch direction.
+  - Below 0.2 m/s of horizontal speed the release has no direction, launch angle or bank.
+- `synthetic.py` makes mock recordings with a known release (`Gesture`), sampled like the phone: 250 Hz motion streams and a 100 Hz rotation vector.
+- `backend/report.py` prints the quality figures and the estimate per recording.
 - In the real throw the hand isn't at rest during the hold: the angular speed is 0.2–0.7 rad/s, and the still window (1144 ms, ending 401 ms before the release) has a gyroscope mean of 0.32 rad/s on one axis. The sensors' own noise needs a capture with the phone lying on a table.
+- The estimate of that throw: 2.61 m/s at the release after a peak of 4.26 m/s, a launch angle of +6°, and gravity measured as (+0.06, −0.08, +9.66) m/s², which confirms the frame's convention on the phone. The player released while braking: 10 ms of release timing changes the speed by about 11%, the launch angle by about 3° and the phone's heading by up to 5°, but the velocity direction by under 1°. The peak speed doesn't depend on the release time.
 
 ### Motion processing (backend, pure functions)
 
@@ -257,7 +270,7 @@ Build this against exported recordings before wiring it into gameplay.
   2. Rotate the samples into the calibrated game frame.
   3. Remove gravity **exactly once**.
   4. Estimate release velocity over the short gesture, integrating from a still window inside the hold, with bias/drift mitigation. A gesture without a still window is rejected.
-  5. Take direction and launch angle from the motion, and bank from orientation plus the grip offset. The direction is averaged over a short window that ends at the release (30–50 ms is the candidate), because 10 ms of button timing turns it by roughly 6° at 10 rad/s.
+  5. Take direction and launch angle from the motion, and bank from orientation plus the grip offset. The direction is averaged over a short window that ends at the release (40 ms now; the pilot fixes it).
   6. Bound the inputs, and reject invalid, clipped or too-small gestures. Samples at a sensor's range limit count as clipped.
 - Start with a fixed release height. Nose angle comes later.
 - Don't double-integrate position. Spin comes from the technique and disc profile, because a phone held in the hand can't measure a released disc's spin.

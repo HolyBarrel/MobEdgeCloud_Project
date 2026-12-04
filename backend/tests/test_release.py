@@ -1,0 +1,248 @@
+"""Tests the rotation helpers and the release estimate on synthetic recordings.
+
+The recordings are mocks with a known release. The estimate has to recover the speed within
+SPEED_TOLERANCE and each angle within ANGLE_TOLERANCE_DEG.
+
+Usage:
+    python -m unittest discover -s backend
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import math
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+import report
+from disclab import release, rotation, synthetic
+from disclab.quality import STANDARD_GRAVITY
+from disclab.recording import validate
+
+# The largest accepted error of the speed, as a fraction of the true speed.
+SPEED_TOLERANCE = 0.002
+# The largest accepted error of an angle, in degrees.
+ANGLE_TOLERANCE_DEG = 0.1
+# A resting pose with gravity on all three device axes.
+TILTED = tuple(
+    rotation.multiply(rotation.about_axis((1.0, 0.0, 0.0), 0.7), rotation.about_axis((0.0, 1.0, 0.0), -0.4))
+)
+
+
+class RotationTest(unittest.TestCase):
+    def test_a_quarter_turn_about_z_takes_x_to_y(self) -> None:
+        quarter = rotation.about_axis((0.0, 0.0, 1.0), math.pi / 2)
+
+        np.testing.assert_allclose(rotation.rotate(quarter, (1.0, 0.0, 0.0)), (0.0, 1.0, 0.0), atol=1e-12)
+
+    def test_an_upright_phone_at_rest_has_its_specific_force_along_z(self) -> None:
+        upright = rotation.about_axis((1.0, 0.0, 0.0), math.pi / 2)
+
+        np.testing.assert_allclose(
+            rotation.rotate(upright, (0.0, STANDARD_GRAVITY, 0.0)), (0.0, 0.0, STANDARD_GRAVITY), atol=1e-12
+        )
+
+    def test_the_product_applies_the_right_factor_first(self) -> None:
+        about_z = rotation.about_axis((0.0, 0.0, 1.0), math.pi / 2)
+        about_x = rotation.about_axis((1.0, 0.0, 0.0), math.pi / 2)
+
+        both = rotation.multiply(about_x, about_z)
+
+        np.testing.assert_allclose(rotation.rotate(both, (1.0, 0.0, 0.0)), (0.0, 0.0, 1.0), atol=1e-12)
+
+    def test_the_conjugate_undoes_the_rotation(self) -> None:
+        back = rotation.rotate(rotation.conjugate(TILTED), rotation.rotate(TILTED, (1.0, 2.0, 3.0)))
+
+        np.testing.assert_allclose(back, (1.0, 2.0, 3.0), atol=1e-12)
+
+    def test_the_interpolation_lies_halfway_between_two_samples(self) -> None:
+        samples = [rotation.about_axis((0.0, 0.0, 1.0), 0.2), rotation.about_axis((0.0, 0.0, 1.0), 0.4)]
+
+        middle = rotation.interpolate([0.0, 1.0], samples, 0.5)
+
+        np.testing.assert_allclose(middle, rotation.about_axis((0.0, 0.0, 1.0), 0.3), atol=1e-4)
+
+    def test_the_interpolation_ignores_a_sign_flip_between_samples(self) -> None:
+        first, second = rotation.about_axis((0.0, 0.0, 1.0), 0.2), rotation.about_axis((0.0, 0.0, 1.0), 0.4)
+
+        middle = rotation.interpolate([0.0, 1.0], [first, -second], 0.5)
+
+        np.testing.assert_allclose(middle, rotation.about_axis((0.0, 0.0, 1.0), 0.3), atol=1e-4)
+
+    def test_the_interpolation_holds_the_nearest_sample_outside_the_samples(self) -> None:
+        samples = [rotation.about_axis((0.0, 0.0, 1.0), 0.2), rotation.about_axis((0.0, 0.0, 1.0), 0.4)]
+
+        np.testing.assert_allclose(rotation.interpolate([0.0, 1.0], samples, 2.0), samples[1], atol=1e-12)
+
+    def test_the_twist_is_the_turn_about_the_vertical(self) -> None:
+        turned = rotation.multiply(rotation.about_axis((0.0, 0.0, 1.0), 0.6), TILTED)
+        base = rotation.twist_angle(TILTED)
+
+        self.assertAlmostEqual(0.5, rotation.twist_angle(rotation.about_axis((0.0, 0.0, 1.0), 0.5)))
+        self.assertAlmostEqual(0.6, rotation.twist_angle(turned) - base)
+
+    def test_half_a_turn_about_a_horizontal_axis_has_no_twist(self) -> None:
+        self.assertTrue(math.isnan(rotation.twist_angle(rotation.about_axis((1.0, 0.0, 0.0), math.pi))))
+
+
+class ReleaseTest(unittest.TestCase):
+    def estimate(self, reference=None, **changes) -> release.Release:
+        """Returns the estimate of the synthetic gesture with changes, after checking it is valid."""
+        self.gesture = synthetic.Gesture(**changes)
+        recording = synthetic.recording(self.gesture)
+        self.assertEqual([], validate(recording))
+        return release.estimate(recording, reference=reference)
+
+    def assert_angle(self, expected: float, actual: float | None) -> None:
+        self.assertIsNotNone(actual)
+        self.assertAlmostEqual(expected, actual, delta=ANGLE_TOLERANCE_DEG)
+
+    def test_a_straight_throw_gives_its_speed_direction_and_launch_angle(self) -> None:
+        result = self.estimate(speed=5.0, direction_deg=30.0, launch_angle_deg=10.0, neutral_pose=TILTED)
+
+        self.assertAlmostEqual(5.0, result.speed, delta=5.0 * SPEED_TOLERANCE)
+        self.assert_angle(30.0, result.direction_deg)
+        self.assert_angle(10.0, result.launch_angle_deg)
+
+    def test_a_throw_to_the_other_side_and_downward_has_the_opposite_signs(self) -> None:
+        result = self.estimate(speed=3.0, direction_deg=-40.0, launch_angle_deg=-8.0, neutral_pose=TILTED)
+
+        self.assertAlmostEqual(3.0, result.speed, delta=3.0 * SPEED_TOLERANCE)
+        self.assert_angle(-40.0, result.direction_deg)
+        self.assert_angle(-8.0, result.launch_angle_deg)
+
+    def test_a_stronger_throw_gives_a_higher_speed(self) -> None:
+        gentle = self.estimate(speed=2.0).speed
+        strong = self.estimate(speed=9.0).speed
+
+        self.assertAlmostEqual(2.0, gentle, delta=2.0 * SPEED_TOLERANCE)
+        self.assertAlmostEqual(9.0, strong, delta=9.0 * SPEED_TOLERANCE)
+
+    def test_without_a_brake_the_peak_speed_is_the_release_speed(self) -> None:
+        result = self.estimate(speed=4.0)
+
+        self.assertAlmostEqual(result.speed, result.peak_speed, delta=4.0 * SPEED_TOLERANCE)
+
+    def test_the_peak_speed_is_the_largest_speed_before_the_release(self) -> None:
+        result = self.estimate(speed=3.0, brake=0.3)
+        swing = self.gesture.swing_ms / 1000.0
+        peak = 3.0 * max(synthetic._progress(self.gesture, -swing * i / 1000.0) for i in range(1001))
+
+        self.assertAlmostEqual(3.0, result.speed, delta=3.0 * SPEED_TOLERANCE)
+        self.assertAlmostEqual(peak, result.peak_speed, delta=peak * SPEED_TOLERANCE)
+        self.assertGreater(result.peak_speed, 1.05 * result.speed)
+
+    def test_coasting_before_the_release_is_not_taken_for_the_still_window(self) -> None:
+        result = self.estimate(speed=3.0, brake=0.3)
+
+        self.assertGreater(result.integrated_ms, self.gesture.swing_ms)
+
+    def test_the_velocity_is_in_the_orientation_frame(self) -> None:
+        result = self.estimate(speed=4.0, direction_deg=90.0, launch_angle_deg=0.0, neutral_pose=TILTED)
+
+        np.testing.assert_allclose(result.velocity, (0.0, 4.0, 0.0), atol=4.0 * SPEED_TOLERANCE)
+
+    def test_the_bank_is_measured_against_the_reference(self) -> None:
+        right_edge_down = self.estimate(reference=TILTED, bank_deg=20.0, direction_deg=30.0, neutral_pose=TILTED)
+        left_edge_down = self.estimate(reference=TILTED, bank_deg=-15.0, direction_deg=30.0, neutral_pose=TILTED)
+
+        self.assert_angle(20.0, right_edge_down.bank_deg)
+        self.assert_angle(-15.0, left_edge_down.bank_deg)
+
+    def test_without_a_reference_the_screen_is_the_upper_face_of_the_disc(self) -> None:
+        self.assert_angle(12.0, self.estimate(bank_deg=12.0).bank_deg)
+
+    def test_the_heading_is_the_turn_of_the_phone_against_the_reference(self) -> None:
+        self.assert_angle(25.0, self.estimate(reference=TILTED, yaw_deg=25.0, neutral_pose=TILTED).heading_deg)
+        self.assert_angle(-25.0, self.estimate(yaw_deg=-25.0).heading_deg)
+
+    def test_a_turning_throw_is_averaged_over_the_direction_window(self) -> None:
+        turn_rate = 6.0
+        gesture = synthetic.Gesture(direction_deg=20.0, turn_rate=turn_rate)
+        recording = synthetic.recording(gesture)
+        # The mean direction of a window lies half the window's turn behind the release.
+        lag = math.degrees(turn_rate * release.DIRECTION_WINDOW_NS / 1e9 / 2.0)
+
+        averaged = release.estimate(recording)
+        at_the_release = release.estimate(recording, direction_window_ns=4_000_000)
+
+        self.assert_angle(20.0 - lag, averaged.direction_deg)
+        self.assertAlmostEqual(20.0, at_the_release.direction_deg, delta=1.0)
+        self.assertAlmostEqual(5.0, averaged.speed, delta=5.0 * SPEED_TOLERANCE)
+
+    def test_a_still_recording_has_no_velocity_and_no_direction(self) -> None:
+        result = self.estimate(speed=0.0, neutral_pose=TILTED)
+
+        self.assertLess(result.speed, 0.01)
+        self.assertIsNone(result.direction_deg)
+        self.assertIsNone(result.launch_angle_deg)
+        self.assertIsNone(result.bank_deg)
+
+    def test_gravity_is_the_specific_force_at_rest(self) -> None:
+        result = self.estimate(speed=5.0, launch_angle_deg=10.0, neutral_pose=TILTED)
+
+        np.testing.assert_allclose(result.gravity, (0.0, 0.0, STANDARD_GRAVITY), atol=1e-6)
+
+    def test_the_integration_starts_before_the_end_of_the_still_window(self) -> None:
+        result = self.estimate(hold_ms=1000, swing_ms=350)
+
+        self.assertGreater(result.integrated_ms, 350.0)
+        self.assertLess(result.integrated_ms, 450.0)
+
+    def test_a_recording_that_is_never_still_is_refused(self) -> None:
+        recording = synthetic.recording(synthetic.Gesture())
+        for sample in recording["streams"][1]["values"]:
+            sample[0] += 2.0
+
+        with self.assertRaisesRegex(ValueError, "never still"):
+            release.estimate(recording)
+
+    def test_a_recording_without_the_rotation_vector_is_refused(self) -> None:
+        recording = synthetic.recording(synthetic.Gesture())
+        del recording["streams"][2]
+        recording["missingStreams"].append("game_rotation_vector")
+
+        self.assertEqual([], validate(recording))
+        with self.assertRaisesRegex(ValueError, "game_rotation_vector"):
+            release.estimate(recording)
+
+
+class ReleaseReportTest(unittest.TestCase):
+    def run_report(self, recording: dict) -> tuple[int, str]:
+        """Returns the exit code and the output of the report on recording."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "recording.json"
+            path.write_text(json.dumps(recording), encoding="utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = report.main([str(path)])
+        return code, out.getvalue()
+
+    def test_the_report_prints_the_estimate_of_a_usable_recording(self) -> None:
+        gesture = synthetic.Gesture(speed=5.0, direction_deg=30.0, launch_angle_deg=10.0)
+
+        code, out = self.run_report(synthetic.recording(gesture))
+
+        self.assertEqual(0, code)
+        self.assertIn("release: 5.00 m/s", out)
+        self.assertIn("direction: +30.0 deg from the velocity", out)
+        self.assertIn("launch angle: +10.0 deg", out)
+
+    def test_a_recording_without_the_rotation_vector_gets_no_estimate(self) -> None:
+        recording = synthetic.recording(synthetic.Gesture())
+        del recording["streams"][2]
+        recording["missingStreams"].append("game_rotation_vector")
+
+        code, out = self.run_report(recording)
+
+        self.assertEqual(1, code)
+        self.assertIn("no estimate: stream 'game_rotation_vector' is missing", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

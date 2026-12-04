@@ -1,7 +1,8 @@
 """Checks whether the motion of a valid recording can be analyzed.
 
 A recording is usable when the accelerometer and the gyroscope are recorded, neither clips between
-the press and the release, and the phone is still for a while inside the hold.
+the press and the release, and the phone is still for a while before the strongest motion of the
+hold.
 """
 
 from __future__ import annotations
@@ -95,12 +96,15 @@ def still_window(
     max_acceleration: float = STILL_ACCELERATION,
     min_duration_ns: int = MIN_STILL_NS,
 ) -> tuple[int, int] | None:
-    """Returns the last still window between start_ns and end_ns, or None when there is none.
+    """Returns the last still window before the strongest motion between start_ns and end_ns.
 
     The window is a run of consecutive accelerometer samples that lasts at least min_duration_ns.
     In it the acceleration's magnitude stays within max_acceleration (m/s^2) of standard gravity,
     and the angular speed, interpolated at the accelerometer's timestamps, stays at or below
-    max_angular_speed (rad/s). The result is the first and last timestamp of the run in ns.
+    max_angular_speed (rad/s). The strongest motion is the sample that exceeds those limits by
+    the largest factor; when no sample exceeds them, the last still window of the span is
+    returned. The result is the first and last timestamp of the run in ns, or None when there is
+    no such run.
     """
     times, acceleration = _arrays(accelerometer)
     gyro_times, angular_velocity = _arrays(gyroscope)
@@ -110,10 +114,11 @@ def still_window(
         return None
     angular_speed = np.interp(times, gyro_times, np.linalg.norm(angular_velocity, axis=1))
     off_gravity = np.abs(np.linalg.norm(acceleration, axis=1) - STANDARD_GRAVITY)
-    still = (off_gravity <= max_acceleration) & (angular_speed <= max_angular_speed)
+    motion = np.maximum(off_gravity / max_acceleration, angular_speed / max_angular_speed)
+    still = motion <= 1.0
 
-    # Walks the runs of still samples from the last one back to the first.
-    end = times.size
+    # Walks the runs of still samples from the strongest motion back to the first sample.
+    end = times.size if still.all() else int(np.argmax(motion))
     while end > 0:
         if not still[end - 1]:
             end -= 1
@@ -166,7 +171,7 @@ def check(recording: dict) -> Quality:
         if window is None:
             problems.append(
                 f"the phone is never still for {MIN_STILL_NS // 1_000_000} ms between the press "
-                "and the release"
+                "and the strongest motion of the hold"
             )
         else:
             stream_noise = {name: noise(streams[name], *window) for name in MOTION_STREAMS}

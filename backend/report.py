@@ -1,12 +1,13 @@
-"""Reports whether DiscLab throw recordings can be analyzed.
+"""Reports the quality and the estimated release of DiscLab throw recordings.
 
 Validates each recording and prints its clipping figures, its still window and the noise inside
-that window.
+that window. For a usable recording it also prints the estimated release, with the angles in the
+frame and with the signs of disclab.release.
 
 Usage:
     python backend/report.py RECORDING.json [RECORDING.json ...]
 
-The exit code is 0 when every recording is valid and usable, and 1 otherwise.
+The exit code is 0 when every recording is valid, usable and estimated, and 1 otherwise.
 """
 
 from __future__ import annotations
@@ -15,13 +16,13 @@ import argparse
 import sys
 from pathlib import Path
 
-from disclab import quality
+from disclab import quality, release
 from disclab.recording import STREAM_UNITS, load, validate
 
 
 def format_quality(path: Path, recording: dict, result: quality.Quality) -> str:
     """Returns the quality of a valid recording as text, with times in ms relative to the release."""
-    release = recording["releaseTimeNs"]
+    release_ns = recording["releaseTimeNs"]
     lines = [f"{path}: {'usable' if result.usable else 'NOT USABLE'}"]
     lines.extend(f"  - {problem}" for problem in result.problems)
     for name, clipped in result.clipped.items():
@@ -35,8 +36,8 @@ def format_quality(path: Path, recording: dict, result: quality.Quality) -> str:
     if result.still_window_ns is not None:
         start, end = result.still_window_ns
         lines.append(
-            f"  still window: {(end - start) / 1e6:.0f} ms, from {(start - release) / 1e6:+.0f} ms "
-            f"to {(end - release) / 1e6:+.0f} ms around the release"
+            f"  still window: {(end - start) / 1e6:.0f} ms, from {(start - release_ns) / 1e6:+.0f} ms "
+            f"to {(end - release_ns) / 1e6:+.0f} ms around the release"
         )
         for name, stream_noise in result.noise.items():
             axes = ", ".join(
@@ -50,10 +51,32 @@ def format_quality(path: Path, recording: dict, result: quality.Quality) -> str:
     return "\n".join(lines)
 
 
+def format_release(result: release.Release) -> str:
+    """Returns the estimated release as text."""
+
+    def angle(value: float | None) -> str:
+        return "none" if value is None else f"{value:+.1f} deg"
+
+    def vector(values: tuple[float, float, float]) -> str:
+        return "(" + ", ".join(f"{value:+.2f}" for value in values) + ")"
+
+    return "\n".join(
+        [
+            f"  release: {result.speed:.2f} m/s, velocity {vector(result.velocity)} m/s after "
+            f"{result.integrated_ms:.0f} ms of integration; peak {result.peak_speed:.2f} m/s",
+            f"  direction: {angle(result.direction_deg)} from the velocity, "
+            f"{angle(result.heading_deg)} from the phone's heading",
+            f"  launch angle: {angle(result.launch_angle_deg)}, bank against the screen: "
+            f"{angle(result.bank_deg)}",
+            f"  gravity in the still window: {vector(result.gravity)} m/s^2",
+        ]
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
-    """Reports on the recordings named in argv; returns 0 when all are valid and usable, else 1."""
+    """Reports on the recordings named in argv; returns 0 when all are estimated, else 1."""
     parser = argparse.ArgumentParser(
-        description="Reports whether DiscLab throw recordings can be analyzed.",
+        description="Reports the quality and the estimated release of DiscLab throw recordings.",
     )
     parser.add_argument("recordings", nargs="+", type=Path, metavar="RECORDING.json")
     args = parser.parse_args(argv)
@@ -75,7 +98,14 @@ def main(argv: list[str] | None = None) -> int:
             continue
         result = quality.check(recording)
         print(format_quality(path, recording, result))
-        failed = failed or not result.usable
+        if not result.usable:
+            failed = True
+            continue
+        try:
+            print(format_release(release.estimate(recording)))
+        except ValueError as error:
+            print(f"  no estimate: {error}")
+            failed = True
     return 1 if failed else 0
 
 

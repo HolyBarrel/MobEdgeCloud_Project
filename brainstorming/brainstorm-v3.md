@@ -108,7 +108,7 @@ Measured in Stage 1:
 
 Still to characterize:
 
-- **Clipping (2a).** The recorded throw reached 45% of the accelerometer's range; by estimate, a swing about 1.5 times faster reaches the limit. Samples at the range limit make the gesture invalid, with a "throw softer" message.
+- **Clipping (2a).** The recorded throw peaked at 33% of the accelerometer's range on its strongest axis; by estimate, a swing 1.5 to 1.7 times faster reaches the limit. Samples at the range limit make the gesture invalid, with a "throw softer" message.
 - **Stationary noise and bias (2a),** from the still part of each hold.
 - **Heading drift over minutes (2c),** with the live heading readout.
 
@@ -122,7 +122,7 @@ Pure numerical functions, developed against exported recordings before any live 
 4. Direction: the horizontal velocity direction, averaged over a short window that ends at the release (30–50 ms is the candidate; the pilot fixes it). Launch angle: from the velocity. Bank: from the orientation and the grip offset, relative to the launch direction, with signs defined per technique and handedness.
 5. Virtual release speed: a bounded mapping from gesture intensity. Release position: the current lie at a fixed height. Gestures that are invalid or too small are rejected.
 
-The release timing drives the direction: at 10 rad/s, 10 ms of button timing turns the velocity direction by roughly 6°. The averaging window reduces that sensitivity without moving the release. Samples after the release may help filtering but never redefine it.
+The release timing matters. In the one real throw analyzed so far, 10 ms of button timing changed the speed by about 11% and the launch angle by about 3°, but the velocity direction by under 1°. The averaging window steadies the direction without moving the release, and the peak speed before the release does not depend on the timing. Samples after the release may help filtering but never redefine it.
 
 No double integration of position. The phone is never released, so disc spin is not observed; spin and stability are disc and technique parameters. Nose angle is separate from launch angle and comes later.
 
@@ -407,7 +407,7 @@ Later and optional: first-person 3D; AR with a manually anchored target; a techn
 
 ### 9.2 Open implementation decisions
 
-Settle these in the stage that needs them: the device and grip axis conventions; the direction window and method; the power mapping and physics coefficients; the target radius, height interval and tap-in radius; the height palette and cap; the persisted trajectory detail; how the edge passes on the sign-in; deployment settings; the professor's grading clarifications.
+Settle these in the stage that needs them: the device and grip axis conventions; the direction window and method; where the release moment lies between the swing's speed peak and the button release, which the pilot set shows 30–200 ms apart, settled in Stage 3 by how the flight feels; the power mapping and physics coefficients; the target radius, height interval and tap-in radius; the height palette and cap; the persisted trajectory detail; how the edge passes on the sign-in; deployment settings; the professor's grading clarifications.
 
 ### 9.3 Working rules for implementation agents
 

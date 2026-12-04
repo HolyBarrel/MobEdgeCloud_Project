@@ -35,6 +35,10 @@ class SensorRecorder(private val sensorManager: SensorManager) : MotionRecorder 
     /** Guards [router]. */
     private val lock = Any()
 
+    /** Newest game rotation vector sample since [start]; null before the first. */
+    @Volatile
+    private var newestRotation: RotationSample? = null
+
     override val eventsWhileStopped: Int
         get() = synchronized(lock) { router.eventsWhileStopped }
 
@@ -44,6 +48,10 @@ class SensorRecorder(private val sensorManager: SensorManager) : MotionRecorder 
             val deliveredAtNs = SystemClock.elapsedRealtimeNanos()
             val stream = streamsByType[event.sensor.type] ?: return
             synchronized(lock) { router.add(stream, event.timestamp, event.values, deliveredAtNs) }
+            if (stream == MotionStream.GAME_ROTATION_VECTOR) {
+                val v = event.values
+                newestRotation = RotationSample(event.timestamp, v[0], v[1], v[2], v[3])
+            }
         }
 
         override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
@@ -52,6 +60,7 @@ class SensorRecorder(private val sensorManager: SensorManager) : MotionRecorder 
     /** Clears the pre-rolls and registers each available sensor at [SAMPLING_PERIOD_US]. */
     override fun start() {
         if (!synchronized(lock) { router.start() }) return
+        newestRotation = null
         available.forEach { (_, sensor) ->
             sensorManager.registerListener(listener, sensor, SAMPLING_PERIOD_US, handler)
         }
@@ -60,8 +69,11 @@ class SensorRecorder(private val sensorManager: SensorManager) : MotionRecorder 
     /** Unregisters the listener, then stops [router] at the current time. */
     override fun stop() {
         sensorManager.unregisterListener(listener)
+        newestRotation = null
         synchronized(lock) { router.stop(SystemClock.elapsedRealtimeNanos()) }
     }
+
+    override fun latestRotation(): RotationSample? = newestRotation
 
     override fun keyClockOffsetNs(): Long =
         KeyClock.offsetNs(SystemClock.elapsedRealtimeNanos(), SystemClock.uptimeMillis())

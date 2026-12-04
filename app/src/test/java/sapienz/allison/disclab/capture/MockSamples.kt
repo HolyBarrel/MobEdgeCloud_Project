@@ -49,7 +49,11 @@ const val MOCK_PRESS_NS = 8_000_000_000L
 const val MOCK_RELEASE_NS = 8_600_000_000L
 
 /** Mock recording of a throw on a device with [sensors] that delivered [samples]. */
-fun mockRecording(sensors: List<SensorInfo>, samples: List<StreamSamples>) = RecordingBuilder.build(
+fun mockRecording(
+    sensors: List<SensorInfo>,
+    samples: List<StreamSamples>,
+    calibration: RecordingCalibration = RecordingCalibration(aim = null, grip = null),
+) = RecordingBuilder.build(
     recordingId = "00000000-0000-4000-8000-000000000001",
     createdAtUtc = "2026-11-30T10:15:30Z",
     app = AppInfo(versionName = "1.0", versionCode = 1),
@@ -59,4 +63,11 @@ fun mockRecording(sensors: List<SensorInfo>, samples: List<StreamSamples>) = Rec
     keyClockOffsetNs = MOCK_OFFSET_NS,
     sensors = sensors,
     samples = samples,
+    calibration = calibration,
+)
+
+/** Mock calibration: an aim taken 5 s and a grip taken 2 s before the mock press. */
+val MOCK_CALIBRATION = RecordingCalibration(
+    aim = AimRecord(headingDeg = 91.5, elevationDeg = -2.25, takenAtNs = MOCK_PRESS_NS - 5_000_000_000),
+    grip = GripRecord(x = 0.5, y = -0.5, z = 0.5, w = 0.5, takenAtNs = MOCK_PRESS_NS - 2_000_000_000),
 )

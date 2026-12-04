@@ -1,25 +1,33 @@
 package sapienz.allison.disclab
 
 import android.content.pm.ActivityInfo
+import android.graphics.Color
 import android.hardware.SensorManager
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import sapienz.allison.disclab.calibration.AimScreen
+import sapienz.allison.disclab.calibration.GripScreen
+import sapienz.allison.disclab.calibration.StepKind
 import sapienz.allison.disclab.capture.AppInfo
 import sapienz.allison.disclab.capture.CancelReason
 import sapienz.allison.disclab.capture.CapturePhase
@@ -29,7 +37,7 @@ import sapienz.allison.disclab.capture.SensorRecorder
 import sapienz.allison.disclab.capture.ThrowKey
 import sapienz.allison.disclab.ui.theme.DiscLabTheme
 
-/** Hosts [MainScreen] and forwards key, lifecycle and focus events to [MainViewModel]. */
+/** Hosts [MainScreen], [AimScreen] and [GripScreen] and forwards key, lifecycle and focus events to [MainViewModel]. */
 class MainActivity : ComponentActivity() {
     /**
      * ViewModel created with a [SensorRecorder] and a [FileRecordingStore] on the application
@@ -68,37 +76,63 @@ class MainActivity : ComponentActivity() {
                 // Collects only while the Activity is at least STARTED.
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
                 val armed = state.capture.phase != CapturePhase.Idle
-                LaunchedEffect(armed) { holdWindowForCapture(armed) }
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    MainScreen(
-                        state = state,
-                        onArm = viewModel::onArm,
-                        onDisarm = viewModel::onDisarm,
-                        onExportEnabledChange = viewModel::onExportEnabledChange,
-                        onExport = viewModel::onExportLastRecording,
-                        modifier = Modifier.padding(innerPadding),
-                    )
+                val step = state.calibrationStep
+                val calibrated = state.aim != null || state.grip != null
+                LaunchedEffect(armed, step != null, calibrated) { holdWindow(armed, step != null, calibrated) }
+                if (step != null || state.aim != null) FrameTicks(onFrame = viewModel::onFrame)
+                if (step != null) {
+                    when (step.kind) {
+                        StepKind.AIM -> AimScreen(
+                            step = step,
+                            onPreviewChange = viewModel::onAimPreviewChange,
+                            onConfirm = viewModel::onStepConfirm,
+                            onCancel = viewModel::onStepCancel,
+                        )
+
+                        StepKind.GRIP -> GripScreen(
+                            step = step,
+                            onConfirm = viewModel::onStepConfirm,
+                            onCancel = viewModel::onStepCancel,
+                        )
+                    }
+                } else {
+                    Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
+                        MainScreen(
+                            state = state,
+                            onCalibrate = viewModel::onCalibrate,
+                            onAimAgain = viewModel::onAimAgain,
+                            onArm = viewModel::onArm,
+                            onDisarm = viewModel::onDisarm,
+                            onExportEnabledChange = viewModel::onExportEnabledChange,
+                            onExport = viewModel::onExportLastRecording,
+                            modifier = Modifier.padding(innerPadding),
+                        )
+                    }
                 }
             }
         }
     }
 
-    /** Forwards a volume-down key-down to the ViewModel; returns true when the key is consumed. */
+    /**
+     * Forwards a volume-down key-down to the calibration and, when the calibration doesn't consume
+     * it, to the throw button; returns true when the key is consumed.
+     */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN &&
-            viewModel.onThrowKey(ThrowKey.Down(event.eventTime, event.repeatCount))
-        ) {
-            return true
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            val key = ThrowKey.Down(event.eventTime, event.repeatCount)
+            if (viewModel.onCalibrationKey(key) || viewModel.onThrowKey(key)) return true
         }
         return super.onKeyDown(keyCode, event)
     }
 
-    /** Forwards a volume-down key-up to the ViewModel; returns true when the key is consumed. */
+    /**
+     * Forwards a volume-down key-up to the calibration and, when the calibration doesn't consume
+     * it, to the throw button; returns true when the key is consumed.
+     */
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN &&
-            viewModel.onThrowKey(ThrowKey.Up(event.eventTime, canceled = event.isCanceled))
-        ) {
-            return true
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            val key = ThrowKey.Up(event.eventTime, canceled = event.isCanceled)
+            if (viewModel.onCalibrationKey(key) || viewModel.onThrowKey(key)) return true
         }
         return super.onKeyUp(keyCode, event)
     }
@@ -127,14 +161,41 @@ class MainActivity : ComponentActivity() {
         if (!hasFocus) viewModel.onInterrupted(CancelReason.FOCUS_LOST)
     }
 
-    /** Keeps the screen on and locks the orientation while [armed]; clears both otherwise. */
-    private fun holdWindowForCapture(armed: Boolean) {
-        if (armed) {
+    /**
+     * Keeps the screen on while [armed], [calibrating] or [calibrated]. Locks the orientation to
+     * portrait while [calibrating] or [calibrated], locks the current orientation while [armed],
+     * and clears both otherwise. Shows light system bar icons while [calibrating].
+     */
+    private fun holdWindow(armed: Boolean, calibrating: Boolean, calibrated: Boolean) {
+        if (armed || calibrating || calibrated) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+        requestedOrientation = when {
+            calibrating || calibrated -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            armed -> ActivityInfo.SCREEN_ORIENTATION_LOCKED
+            else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+        if (calibrating) {
+            enableEdgeToEdge(
+                statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+                navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            )
+        } else {
+            enableEdgeToEdge()
+        }
+    }
+}
+
+/** Calls [onFrame] once per frame while this composable is shown and the screen is started. */
+@Composable
+private fun FrameTicks(onFrame: () -> Unit) {
+    val frame by rememberUpdatedState(onFrame)
+    LaunchedEffect(Unit) {
+        while (true) {
+            withFrameNanos { }
+            frame()
         }
     }
 }

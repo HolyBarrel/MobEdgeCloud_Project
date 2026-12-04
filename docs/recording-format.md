@@ -1,4 +1,4 @@
-# Throw recording format, version 1
+# Throw recording format, version 2
 
 A recording is one captured throw: the press and release of volume-down, and the motion sensor
 samples around them. The app builds it in `capture/RecordingBuilder.kt`, the Kotlin types are in
@@ -19,7 +19,7 @@ Shortened to two samples per stream:
 
 ```json
 {
-  "formatVersion": 1,
+  "formatVersion": 2,
   "recordingId": "3f2a9c1e-5b7d-4e0a-9c1f-2d6b8a4e7f10",
   "createdAtUtc": "2026-11-30T10:15:30.123Z",
   "app": { "versionName": "0.1.0", "versionCode": 1 },
@@ -64,7 +64,10 @@ Shortened to two samples per stream:
     }
   ],
   "missingStreams": ["gyroscope"],
-  "calibration": null
+  "calibration": {
+    "aim": { "headingDeg": 91.6, "elevationDeg": -4.7, "takenAtNs": 143021884120000 },
+    "grip": { "x": 0.61, "y": -0.12, "z": 0.05, "w": 0.78, "takenAtNs": 143031205530000 }
+  }
 }
 ```
 
@@ -73,11 +76,12 @@ The sensor numbers in the example are illustrative, not measured.
 ## Fields
 
 Every field is required. A reader rejects a recording with a missing field, an unknown field or
-another `formatVersion`.
+another `formatVersion`. The app writes version 2; the PC tools also read version 1, which is the
+same except that its `calibration` is always `null`.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `formatVersion` | integer | `1` for this document. |
+| `formatVersion` | integer | `2` for this document. |
 | `recordingId` | string | A random UUID. Later stages reuse it as the throw ID. |
 | `createdAtUtc` | string | Wall-clock time when the recording was built, ISO 8601 in UTC. Metadata only: never use it for timing. |
 | `app` | object | `versionName` (string) and `versionCode` (integer) of the app. |
@@ -89,7 +93,25 @@ another `formatVersion`.
 | `tailNs` | integer | The longest span kept after the release: 200 ms. |
 | `streams` | array | One entry per sensor the device has, see "Streams". |
 | `missingStreams` | array of strings | The `stream` names the device has no sensor for. |
-| `calibration` | null | Always `null` in version 1. The aim reference and grip offset come later. |
+| `calibration` | object | The calibration in effect when the throw was captured, see "Calibration". |
+
+## Calibration
+
+The calibration is taken in the same sensor session as the throw, so its angles share the
+recording's world frame (see "The quaternion"). Leaving the app restarts the session and clears
+the calibration.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `aim` | object or null | The aim reference, or `null` when no aim was taken. |
+| `aim.headingDeg` | number | Heading of the back camera's axis (device −z) in degrees in [−180, 180), counter-clockwise seen from above and measured from the world frame's x axis. The throw's direction against the aim is its horizontal direction in the same convention minus this heading, so positive is to the left. |
+| `aim.elevationDeg` | number | Angle of the camera axis above the horizontal, in degrees. |
+| `aim.takenAtNs` | integer | When the aim was taken, on the recording's clock. |
+| `grip` | object or null | The neutral grip, or `null` when no grip was taken. |
+| `grip.x`, `grip.y`, `grip.z`, `grip.w` | numbers | The phone's orientation while held in the throwing grip with the disc flat, as a unit quaternion in the order and convention of `game_rotation_vector`. The disc's up axis in device axes is the world z axis turned back by this rotation. |
+| `grip.takenAtNs` | integer | When the grip was taken, on the recording's clock. |
+
+A recording made without a calibration has `"calibration": { "aim": null, "grip": null }`.
 
 ## Time base
 

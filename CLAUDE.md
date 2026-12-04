@@ -46,10 +46,10 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
 When sources conflict, higher entries win:
 
 1. The user's latest instructions.
-2. `brainstorm-v2.md` (repo root) is the current incremental plan (v2, 26 Nov 2026). Read its relevant section before starting a stage.
-3. This file, which digests brainstorm-v2 plus the decision history from the original ChatGPT design conversation.
+2. `brainstorming/brainstorm-v3.md` is the current incremental plan (v3, 4 Dec 2026). Read its relevant section before starting a stage.
+3. This file, which digests brainstorm-v2 plus the decision history from the original ChatGPT design conversation. Its stage, physics, course and scope sections still follow v2; where they differ from v3, v3 wins.
 
-The original `brainstorm.md` (v1) and the course slides (`01_INTRODUCTION_27.pdf`) are referenced by brainstorm-v2 but are **not** in this repo.
+`brainstorming/brainstorm-v2.md` (v2, 26 Nov 2026) is kept as the previous plan. The original `brainstorm.md` (v1) and the course slides (`01_INTRODUCTION_27.pdf`) are referenced by the brainstorm files but are **not** in this repo.
 
 ## Build and run
 
@@ -268,6 +268,8 @@ Build this against exported recordings before wiring it into gameplay.
 - One pure client-side rules function updates score and lie once per accepted throw. Persist the accepted result together with its score change, and never compute scores separately per tier.
 
 ## Delivery stages (brainstorm-v2 §6)
+
+This is v2's stage list. The current one is `brainstorming/brainstorm-v3.md` §7, which splits Stages 2 and 3 into sub-stages, adds a driving range to Stage 3 and widens Stage 4.
 
 Work one stage at a time, or a smaller slice of one. Keep the app buildable and record what was actually verified. Stages 2 and 3 can proceed independently using recordings and synthetic inputs, but real-gesture gameplay needs both.
 

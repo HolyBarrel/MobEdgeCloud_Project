@@ -161,12 +161,12 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Keeps the screen on while [armed] or [calibrating]. Locks the orientation to portrait while
-     * [calibrating] or [calibrated], locks the current orientation while [armed], and clears both
-     * otherwise. Shows light system bar icons while [calibrating].
+     * Keeps the screen on while [armed], [calibrating] or [calibrated]. Locks the orientation to
+     * portrait while [calibrating] or [calibrated], locks the current orientation while [armed],
+     * and clears both otherwise. Shows light system bar icons while [calibrating].
      */
     private fun holdWindow(armed: Boolean, calibrating: Boolean, calibrated: Boolean) {
-        if (armed || calibrating) {
+        if (armed || calibrating || calibrated) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

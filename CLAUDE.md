@@ -30,6 +30,7 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
   - #45 is done: the release estimate and the synthetic gestures.
   - #46 is done: the report per labeled set.
   - #47 is open: the pilot set is analyzed, and no held-out set exists. With the release at the key-up, the power separates, and the direction spread and the bank sign fail.
+  - #48 is implemented: the aim step with the CameraX preview. Its phone check is open.
 - Don't start a later stage unless asked. Implement one issue at a time, and only when asked.
 - The backend is in `backend/`: the Python package `disclab` of pure functions, and `backend/report.py`. It has no HTTP API yet.
 - Tests (JVM unless noted):
@@ -38,7 +39,8 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
   - `KeyClockTest`, `RecordingBuilderTest` and `RecordingJsonTest`: key-time conversion, the sample window, missing sensors, the JSON round trip, required fields, the format version and non-finite values.
   - `RecordingSummaryTest`: the figures shown on screen.
   - `RecordingStoreTest` and `BackupRulesTest`: the export file, and `recordings/` excluded from backups.
-  - `MainViewModelTest`: key consumption, the timers, recorder calls, recordings and the export, using `MainDispatcherRule` and the mocks `FakeRecorder`, `FakeStore` and `MockSamples`.
+  - `AimTest`: the camera axis from known quaternions, and the aim tracker's upright, steady, confirm and gap rules, on mock poses from `MockPoses`.
+  - `MainViewModelTest`: key consumption, the timers, recorder calls, recordings, the export and the aim step, using `MainDispatcherRule` and the mocks `FakeRecorder`, `FakeStore` and `MockSamples`.
   - `MockFixtureTest`: the Python mock fixture decodes with `RecordingJson` and has the app's units, components, clocks and limits.
   - `MainActivityTest` (instrumented): arms capture, injects a volume-down press, checks the summary and exports the recording.
   - `tools/test_inspect_recording.py` (Python `unittest`): the inspection script on the mock fixture and on broken copies of it.
@@ -49,6 +51,7 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
   - `backend/tests/test_power.py` (Python `unittest`): the mapping from the phone's peak speed onto the virtual disc's speed.
 - Known test gaps:
   - `MainActivity`'s key, lifecycle and focus wiring has no automated test that fails when it breaks; it's checked by hand. `MainActivityTest` checks the labels on screen, not their values.
+  - The aim screen (camera preview, permission, crosshair, confirm) has no automated test; it's checked by hand on the emulator.
   - The app has run only on API 37 (the emulator) and Android 10 (the phone), both with all three sensors. Android 8.0–9 (API 26–28), which `minSdk` allows, and devices without a gyroscope are untested.
 
 ## Sources of truth
@@ -94,8 +97,9 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - Injected holds come out 0.2–0.7 s longer than `--duration`, and about 1 s longer while the app's main thread is busy after a throw.
   - The first volume press outside an armed capture only opens the volume panel.
   - A system "isn't responding" dialog after a cold boot takes the window focus, so `MainActivityTest` fails; rerun it once the dialog is gone.
-  - `adb shell uiautomator dump /sdcard/ui.xml`, then `adb exec-out cat /sdcard/ui.xml`, reads the screen's texts and bounds. Nodes below the visible area aren't in it, so scroll first.
-- Lint: 0 errors and 15 warnings: unused template colors, a redundant activity label, and newer versions available, including the pinned `kotlinx-coroutines-test` and `kotlinx-serialization-json`. They're left alone under the no-migration rule.
+  - `adb shell uiautomator dump /sdcard/ui.xml`, then `adb exec-out cat /sdcard/ui.xml`, reads the screen's texts and bounds. Nodes below the visible area aren't in it, so scroll first. The dump can stall the app's main thread for a moment, and it comes back empty over the camera permission dialog.
+  - The AVD's back camera is a virtual scene, which shows black when the emulator runs headless. Start it with `-camera-back emulated` for a moving test pattern.
+- Lint: 0 errors and 18 warnings: unused template colors, a redundant activity label, and newer versions available, including the pinned `kotlinx-coroutines-test`, `kotlinx-serialization-json` and CameraX. They're left alone under the no-migration rule.
 - The SDK is at `%LOCALAPPDATA%\Android\Sdk`; `emulator` and `adb` (in `platform-tools`) aren't on `PATH`. `JAVA_HOME` points at Android Studio's bundled JBR (JDK 25), which matches `gradle/gradle-daemon-jvm.properties`.
 
 ## Continuous integration
@@ -117,6 +121,7 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - `kotlinx-coroutines-test` (tests only) is pinned to the kotlinx-coroutines version that AndroidX resolves, 1.9.0 with Lifecycle 2.11.0. When bumping Lifecycle, check it with `./gradlew :app:dependencies --configuration debugUnitTestRuntimeClasspath`.
   - `kotlinx-serialization-json` 1.9.0 is the release built with Kotlin 2.2, so bump it together with Kotlin. Its compiler plugin, `org.jetbrains.kotlin.plugin.serialization`, shares the `kotlin` version ref.
   - `MainActivity` gets its ViewModel with `by viewModels()` from `androidx.activity`; there is no `lifecycle-viewmodel-compose`.
+  - CameraX is 1.6.2 (`camera-camera2`, `camera-lifecycle`, `camera-compose`): the newest release whose `camera-compose` needs no Compose UI newer than the Compose BOM's 1.10. CameraX 1.7 needs Compose UI 1.11, so bump CameraX together with the Compose BOM.
 - Kotlin uses AGP 9's built-in support. Only `com.android.application`, `org.jetbrains.kotlin.plugin.compose` and `org.jetbrains.kotlin.plugin.serialization` are applied; don't add `org.jetbrains.kotlin.android`.
 - R8 keep rules go in `app/src/main/keepRules/`; there is no `proguard-rules.pro`. Optimization is enabled for release builds, and the Gradle configuration cache is on.
 - Don't migrate or upgrade the generated setup unless a feature needs it. When a stage needs a library, pick a compatible version from the official docs. Don't add dependencies for deferred features.
@@ -189,6 +194,13 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - Calibration only defines a coordinate frame. It must never snap the flight toward the landmark or the basket.
 - Track relative orientation from the aiming pose to the throwing grip. Recalibrate when the sensor session restarts or the reference is lost. The game rotation vector drifts and the app can't detect it, so the app shows the time since the aim was taken and asks for a new one after a time set from the measured drift rate.
 - Calibration (Stage 2c) comes after the feasibility gate. It is stored in each recording, which takes a new recording format version, and a live readout of the heading against the aim checks it.
+- **Aim step (#48):**
+  - `calibration/Aim.kt` is pure. `CameraAxis.of` rotates the back camera's axis, device −z, by the game rotation vector's quaternion: the heading is in degrees in [−180, 180), counter-clockwise seen from above from the frame's x axis, as in the backend, and the elevation is the angle above the horizontal.
+  - `AimTracker` takes one sample per frame. The phone is upright when the camera axis is within 30° of the horizontal, and steady when every heading of the last 400 ms lies within 1.5° of the newest. A confirm takes the mean of the newest steady window, up to 500 ms after it, so the jolt of tapping doesn't lose the aim. A gap of more than 1 s between samples restarts the window.
+  - `MainViewModel`: `onAimStart` disarms a ready capture and does nothing while recording or finalizing; `onAimTick` reads `MotionRecorder.latestRotation()`; `onAimConfirm` stores the `AimReference` (mean heading, elevation and time on the sensor clock); `onAimCancel` keeps the previous aim; `onScreenStopped` restarts the window. The aim isn't cleared when the sensor session stops yet.
+  - `calibration/AimScreen.kt` is full screen while `MainUiState.aimStep` is set. The preview is camera-compose's `CameraXViewfinder` in the embedded mode, centered and cropped, so the crosshair at its center lies on the camera axis; the SurfaceView mode shows black on the headless emulator. The preview binds only the `Preview` use case and unbinds it when the screen closes, which closes the camera.
+  - The camera permission is asked when the step opens. A refusal shows a message with "Allow camera" and "Open settings", and a permission granted in the settings is picked up on resume. The status and Confirm show only with a preview.
+  - While aiming, `MainActivity` locks portrait, keeps the screen on and shows light system bar icons. Capture is off, so the volume keys work as usual.
 - **Haptics (Stage 3b):** the release confirmation vibrates only after the recording's tail has ended, so it isn't in the samples. A different pattern says the result is ready, and a setting switches both off.
 
 ### Sensor recording

@@ -1,12 +1,14 @@
 package sapienz.allison.disclab
 
 import android.content.pm.ActivityInfo
+import android.graphics.Color
 import android.hardware.SensorManager
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -20,6 +22,7 @@ import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import sapienz.allison.disclab.calibration.AimScreen
 import sapienz.allison.disclab.capture.AppInfo
 import sapienz.allison.disclab.capture.CancelReason
 import sapienz.allison.disclab.capture.CapturePhase
@@ -29,7 +32,7 @@ import sapienz.allison.disclab.capture.SensorRecorder
 import sapienz.allison.disclab.capture.ThrowKey
 import sapienz.allison.disclab.ui.theme.DiscLabTheme
 
-/** Hosts [MainScreen] and forwards key, lifecycle and focus events to [MainViewModel]. */
+/** Hosts [MainScreen] and [AimScreen] and forwards key, lifecycle and focus events to [MainViewModel]. */
 class MainActivity : ComponentActivity() {
     /**
      * ViewModel created with a [SensorRecorder] and a [FileRecordingStore] on the application
@@ -68,16 +71,28 @@ class MainActivity : ComponentActivity() {
                 // Collects only while the Activity is at least STARTED.
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
                 val armed = state.capture.phase != CapturePhase.Idle
-                LaunchedEffect(armed) { holdWindowForCapture(armed) }
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    MainScreen(
-                        state = state,
-                        onArm = viewModel::onArm,
-                        onDisarm = viewModel::onDisarm,
-                        onExportEnabledChange = viewModel::onExportEnabledChange,
-                        onExport = viewModel::onExportLastRecording,
-                        modifier = Modifier.padding(innerPadding),
+                val aimStep = state.aimStep
+                val aiming = aimStep != null
+                LaunchedEffect(armed, aiming) { holdWindow(armed, aiming) }
+                if (aimStep != null) {
+                    AimScreen(
+                        step = aimStep,
+                        onTick = viewModel::onAimTick,
+                        onConfirm = viewModel::onAimConfirm,
+                        onCancel = viewModel::onAimCancel,
                     )
+                } else {
+                    Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
+                        MainScreen(
+                            state = state,
+                            onAim = viewModel::onAimStart,
+                            onArm = viewModel::onArm,
+                            onDisarm = viewModel::onDisarm,
+                            onExportEnabledChange = viewModel::onExportEnabledChange,
+                            onExport = viewModel::onExportLastRecording,
+                            modifier = Modifier.padding(innerPadding),
+                        )
+                    }
                 }
             }
         }
@@ -127,14 +142,29 @@ class MainActivity : ComponentActivity() {
         if (!hasFocus) viewModel.onInterrupted(CancelReason.FOCUS_LOST)
     }
 
-    /** Keeps the screen on and locks the orientation while [armed]; clears both otherwise. */
-    private fun holdWindowForCapture(armed: Boolean) {
-        if (armed) {
+    /**
+     * Keeps the screen on while [armed] or [aiming]. Locks the orientation to portrait and shows
+     * light system bar icons while [aiming], locks the current orientation while [armed], and
+     * clears both otherwise.
+     */
+    private fun holdWindow(armed: Boolean, aiming: Boolean) {
+        if (armed || aiming) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+        requestedOrientation = when {
+            aiming -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            armed -> ActivityInfo.SCREEN_ORIENTATION_LOCKED
+            else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+        if (aiming) {
+            enableEdgeToEdge(
+                statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+                navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            )
+        } else {
+            enableEdgeToEdge()
         }
     }
 }

@@ -38,12 +38,13 @@ import sapienz.allison.disclab.capture.ThrowOutcome
 import sapienz.allison.disclab.ui.theme.DiscLabTheme
 
 /**
- * Renders [state] and forwards button taps to [onArm], [onDisarm] and [onExport], and the export
- * switch to [onExportEnabledChange].
+ * Renders [state] and forwards button taps to [onAim], [onArm], [onDisarm] and [onExport], and the
+ * export switch to [onExportEnabledChange].
  */
 @Composable
 fun MainScreen(
     state: MainUiState,
+    onAim: () -> Unit,
     onArm: () -> Unit,
     onDisarm: () -> Unit,
     onExportEnabledChange: (Boolean) -> Unit,
@@ -68,6 +69,25 @@ fun MainScreen(
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center,
         )
+        Spacer(Modifier.height(32.dp))
+        val aim = state.aim
+        Text(
+            text = if (aim != null) {
+                stringResource(R.string.aim_set, aim.headingDeg, aim.elevationDeg)
+            } else {
+                stringResource(R.string.aim_not_set)
+            },
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(8.dp))
+        // Aiming is disabled while recording or finalizing.
+        OutlinedButton(
+            onClick = onAim,
+            enabled = capture.phase == CapturePhase.Idle || capture.phase == CapturePhase.Ready,
+        ) {
+            Text(text = stringResource(if (aim == null) R.string.aim_start else R.string.aim_again))
+        }
         Spacer(Modifier.height(32.dp))
         Text(
             text = when (capture.phase) {
@@ -325,6 +345,7 @@ private fun MainScreenPreview() {
                     lastThrow = ThrowOutcome.Captured(pressTimeMs = 812_400, releaseTimeMs = 813_040),
                 ),
             ),
+            onAim = {},
             onArm = {},
             onDisarm = {},
             onExportEnabledChange = {},

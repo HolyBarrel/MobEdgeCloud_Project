@@ -12,6 +12,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import sapienz.allison.disclab.calibration.AimReference
+import sapienz.allison.disclab.calibration.AimStatus
+import sapienz.allison.disclab.calibration.AimStep
+import sapienz.allison.disclab.calibration.AimTracker
 import sapienz.allison.disclab.capture.AppInfo
 import sapienz.allison.disclab.capture.CancelReason
 import sapienz.allison.disclab.capture.CaptureEvent
@@ -21,6 +25,7 @@ import sapienz.allison.disclab.capture.CaptureState
 import sapienz.allison.disclab.capture.DeviceInfo
 import sapienz.allison.disclab.capture.KeyClock
 import sapienz.allison.disclab.capture.MotionRecorder
+import sapienz.allison.disclab.capture.MotionStream
 import sapienz.allison.disclab.capture.RecordingBuilder
 import sapienz.allison.disclab.capture.RecordingJson
 import sapienz.allison.disclab.capture.RecordingStore
@@ -50,6 +55,10 @@ data class MainUiState(
     val exportEnabled: Boolean = false,
     /** Progress or result of the export of the recording on screen; null without one. */
     val exportStatus: ExportStatus? = null,
+    /** The open aim step; null while it is closed. */
+    val aimStep: AimStep? = null,
+    /** The session's aim; null before the first confirmed aim. */
+    val aim: AimReference? = null,
 )
 
 /** Progress or result of an export. */
@@ -66,7 +75,8 @@ sealed interface ExportStatus {
 
 /**
  * Runs [CaptureMachine] on incoming events, drives [recorder], builds a [ThrowRecording] for each
- * captured throw, exports it to [store] on request and publishes [uiState].
+ * captured throw, exports it to [store] on request, runs the aim step on [recorder]'s orientation
+ * samples and publishes [uiState].
  *
  * [app] and [device] are copied into each recording, [newRecordingId] returns its ID and
  * [wallClockMs] returns its creation time in ms since the Unix epoch. Exports run on [ioDispatcher].
@@ -103,6 +113,13 @@ class MainViewModel(
 
     /** Timer of the current phase: the maximum hold while recording, the tail while finalizing. */
     private var phaseTimer: Job? = null
+
+    /** Tracker of the open aim step; null while the aim step is closed. */
+    private var aimTracker: AimTracker? = null
+
+    /** Whether the device has a game rotation vector sensor. */
+    private val hasRotationSensor =
+        recorder.sensors.any { it.stream == MotionStream.GAME_ROTATION_VECTOR && it.details != null }
 
     /** Arms capture. */
     fun onArm() = handle(CaptureEvent.Arm)
@@ -146,17 +163,63 @@ class MainViewModel(
         }
     }
 
+    /** Opens the aim step and disarms capture; does nothing while a throw is recorded or finalized. */
+    fun onAimStart() {
+        val phase = _uiState.value.capture.phase
+        if (phase is CapturePhase.Recording || phase is CapturePhase.Finalizing) return
+        if (phase == CapturePhase.Ready) handle(CaptureEvent.Disarm)
+        aimTracker = AimTracker()
+        publishAimStep()
+    }
+
+    /** Passes the recorder's newest orientation sample to the open aim step. */
+    fun onAimTick() {
+        val tracker = aimTracker ?: return
+        recorder.latestRotation()?.let(tracker::add)
+        publishAimStep()
+    }
+
+    /** Sets the aim and closes the aim step when the tracker allows a confirm; does nothing otherwise. */
+    fun onAimConfirm() {
+        val aim = aimTracker?.confirm() ?: return
+        aimTracker = null
+        _uiState.update { it.copy(aimStep = null, aim = aim) }
+    }
+
+    /** Closes the aim step and keeps the previous aim. */
+    fun onAimCancel() {
+        aimTracker = null
+        publishAimStep()
+    }
+
     /** Starts the recorder and refreshes [MainUiState.eventsWhileStopped]. */
     fun onScreenStarted() {
         recorder.start()
         _uiState.update { it.copy(eventsWhileStopped = recorder.eventsWhileStopped) }
     }
 
-    /** Stops the recorder. */
-    fun onScreenStopped() = recorder.stop()
+    /** Stops the recorder and restarts the open aim step's window, whose samples belong to the stopped session. */
+    fun onScreenStopped() {
+        recorder.stop()
+        if (aimTracker != null) {
+            aimTracker = AimTracker()
+            publishAimStep()
+        }
+    }
 
     /** Closes the recorder. */
     override fun onCleared() = recorder.close()
+
+    /** Publishes the state of the aim step, or null while it is closed. */
+    private fun publishAimStep() {
+        val tracker = aimTracker
+        val step = when {
+            tracker == null -> null
+            !hasRotationSensor -> AimStep(AimStatus.NO_SENSOR)
+            else -> AimStep(tracker.status, canConfirm = tracker.confirm() != null)
+        }
+        _uiState.update { it.copy(aimStep = step) }
+    }
 
     /** Applies [event] to the state machine and publishes the result. */
     private fun handle(event: CaptureEvent) {

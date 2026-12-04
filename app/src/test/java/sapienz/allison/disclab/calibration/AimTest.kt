@@ -1,0 +1,193 @@
+package sapienz.allison.disclab.calibration
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import sapienz.allison.disclab.capture.RotationSample
+
+/** Tests [CameraAxis] and [AimTracker] on synthetic poses; the samples are mocks, 10 ms apart. */
+class AimTest {
+    private val tolerance = 1e-4
+
+    /** Returns the aim a confirm takes, and fails when a confirm takes none. */
+    private fun AimTracker.confirmed(): AimReference = confirm() ?: throw AssertionError("a confirm takes no aim")
+
+    /** Returns a tracker fed with the samples [poseAt] gives every 10 ms from [fromMs] through [toMs]. */
+    private fun AimTracker.feed(fromMs: Long, toMs: Long, poseAt: (Long) -> RotationSample): AimTracker {
+        for (t in fromMs..toMs step 10) add(poseAt(t))
+        return this
+    }
+
+    @Test
+    fun anUprightPhoneFacingTheFramesYAxisHasHeading90AndElevation0() {
+        val axis = CameraAxis.of(mockPose(90.0))
+
+        assertEquals(90.0, axis.headingDeg, tolerance)
+        assertEquals(0.0, axis.elevationDeg, tolerance)
+    }
+
+    @Test
+    fun theHeadingTurnsCounterClockwiseSeenFromAbove() {
+        assertEquals(135.0, CameraAxis.of(mockPose(135.0)).headingDeg, tolerance)
+        assertEquals(-60.0, CameraAxis.of(mockPose(-60.0)).headingDeg, tolerance)
+        assertEquals(0.0, CameraAxis.of(mockPose(0.0)).headingDeg, tolerance)
+    }
+
+    @Test
+    fun aTiltedCameraHasItsElevation() {
+        val axis = CameraAxis.of(mockPose(45.0, elevationDeg = 20.0))
+
+        assertEquals(45.0, axis.headingDeg, tolerance)
+        assertEquals(20.0, axis.elevationDeg, tolerance)
+    }
+
+    @Test
+    fun aPhoneLyingFlatPointsTheCameraStraightDown() {
+        assertEquals(-90.0, CameraAxis.of(RotationSample(0, 0f, 0f, 0f, 1f)).elevationDeg, tolerance)
+    }
+
+    @Test
+    fun turningThePhoneSidewaysKeepsTheCameraAxis() {
+        val axis = CameraAxis.of(mockPose(30.0, elevationDeg = 5.0, rollDeg = 90.0))
+
+        assertEquals(30.0, axis.headingDeg, tolerance)
+        assertEquals(5.0, axis.elevationDeg, tolerance)
+    }
+
+    @Test
+    fun aQuaternionOfAnotherLengthGivesTheSameAxis() {
+        val unit = mockPose(70.0, elevationDeg = 10.0)
+        val scaled = RotationSample(0, unit.x * 2, unit.y * 2, unit.z * 2, unit.w * 2)
+
+        assertEquals(CameraAxis.of(unit).headingDeg, CameraAxis.of(scaled).headingDeg, tolerance)
+        assertEquals(CameraAxis.of(unit).elevationDeg, CameraAxis.of(scaled).elevationDeg, tolerance)
+    }
+
+    @Test
+    fun aSteadyUprightPhoneIsReadyAndConfirmsTheMeanHeading() {
+        // Alternates the heading 0.5 degrees either side of 90.
+        val tracker = AimTracker().feed(0, 500) { mockPose(if (it % 20 == 0L) 90.5 else 89.5, elevationDeg = 4.0, timeMs = it) }
+
+        assertEquals(AimStatus.READY, tracker.status)
+        val aim = tracker.confirmed()
+        assertEquals(90.0, aim.headingDeg, 0.05)
+        assertEquals(4.0, aim.elevationDeg, tolerance)
+        assertEquals(500_000_000L, aim.takenAtNs)
+    }
+
+    @Test
+    fun aPhoneLyingFlatIsNotUprightAndCannotConfirm() {
+        val tracker = AimTracker().feed(0, 1000) { RotationSample(it * 1_000_000, 0f, 0f, 0f, 1f) }
+
+        assertEquals(AimStatus.NOT_UPRIGHT, tracker.status)
+        assertNull(tracker.confirm())
+    }
+
+    @Test
+    fun aCameraTiltedPastTheLimitIsNotUpright() {
+        val beyond = AimTracker().feed(0, 500) { mockPose(90.0, elevationDeg = 31.0, timeMs = it) }
+        val within = AimTracker().feed(0, 500) { mockPose(90.0, elevationDeg = -29.0, timeMs = it) }
+
+        assertEquals(AimStatus.NOT_UPRIGHT, beyond.status)
+        assertNull(beyond.confirm())
+        assertEquals(AimStatus.READY, within.status)
+    }
+
+    @Test
+    fun aPhoneThatJustBecameUprightIsStillSettling() {
+        val tracker = AimTracker()
+            .feed(0, 500) { mockPose(90.0, elevationDeg = 60.0, timeMs = it) }
+            .feed(510, 700) { mockPose(90.0, timeMs = it) }
+
+        assertEquals(AimStatus.UNSTEADY, tracker.status)
+        assertNull(tracker.confirm())
+    }
+
+    @Test
+    fun aHeadingThatWandersPastTheLimitIsUnsteady() {
+        // Turns the phone 2 degrees per 100 ms.
+        val tracker = AimTracker().feed(0, 1000) { mockPose(90.0 + it / 50.0, timeMs = it) }
+
+        assertEquals(AimStatus.UNSTEADY, tracker.status)
+        assertNull(tracker.confirm())
+    }
+
+    @Test
+    fun aSteadyPhoneIsNotReadyBeforeTheWindowIsCovered() {
+        val tracker = AimTracker().feed(0, 390) { mockPose(90.0, timeMs = it) }
+
+        assertEquals(AimStatus.UNSTEADY, tracker.status)
+        tracker.add(mockPose(90.0, timeMs = 400))
+        assertEquals(AimStatus.READY, tracker.status)
+    }
+
+    @Test
+    fun aConfirmShortlyAfterAJoltTakesTheLastSteadyAim() {
+        val tracker = AimTracker()
+            .feed(0, 500) { mockPose(90.0, timeMs = it) }
+            .feed(510, 900) { mockPose(95.0, timeMs = it) }
+
+        assertEquals(AimStatus.UNSTEADY, tracker.status)
+        val aim = tracker.confirmed()
+        assertEquals(90.0, aim.headingDeg, tolerance)
+        assertEquals(500_000_000L, aim.takenAtNs)
+    }
+
+    @Test
+    fun aConfirmLongAfterTheLastSteadyAimIsRejected() {
+        // Keeps the new heading too briefly to be steady: the window still holds the jump.
+        val tracker = AimTracker()
+            .feed(0, 500) { mockPose(90.0, timeMs = it) }
+            .feed(510, 1010) { mockPose(if (it % 20 == 0L) 95.0 else 100.0, timeMs = it) }
+
+        assertEquals(AimStatus.UNSTEADY, tracker.status)
+        assertNull(tracker.confirm())
+    }
+
+    @Test
+    fun aShortPauseInTheSamplesKeepsASteadyPhoneReady() {
+        val tracker = AimTracker()
+            .feed(0, 500) { mockPose(90.0, timeMs = it) }
+            .feed(800, 800) { mockPose(90.0, timeMs = it) }
+
+        assertEquals(AimStatus.READY, tracker.status)
+        assertEquals(800_000_000L, tracker.confirmed().takenAtNs)
+    }
+
+    @Test
+    fun aGapInTheSamplesRestartsTheWindow() {
+        val tracker = AimTracker()
+            .feed(0, 500) { mockPose(90.0, timeMs = it) }
+            .feed(2_000, 2_200) { mockPose(90.0, timeMs = it) }
+
+        assertEquals(AimStatus.UNSTEADY, tracker.status)
+        assertNull(tracker.confirm())
+    }
+
+    @Test
+    fun aSampleThatIsNotNewerIsIgnored() {
+        val tracker = AimTracker().feed(0, 500) { mockPose(90.0, timeMs = it) }
+
+        tracker.add(mockPose(-90.0, timeMs = 500))
+        tracker.add(mockPose(-90.0, timeMs = 300))
+
+        assertEquals(AimStatus.READY, tracker.status)
+        assertEquals(90.0, tracker.confirmed().headingDeg, tolerance)
+    }
+
+    @Test
+    fun headingsAcrossTheHalfTurnAverageToTheHalfTurn() {
+        val tracker = AimTracker().feed(0, 500) { mockPose(if (it % 20 == 0L) 179.5 else -179.5, timeMs = it) }
+
+        assertEquals(AimStatus.READY, tracker.status)
+        assertEquals(0.0, wrapDegrees(tracker.confirmed().headingDeg - 180.0), 0.05)
+    }
+
+    @Test
+    fun wrappingKeepsAnglesInTheHalfOpenRange() {
+        assertEquals(-180.0, wrapDegrees(180.0), tolerance)
+        assertEquals(-180.0, wrapDegrees(-180.0), tolerance)
+        assertEquals(170.0, wrapDegrees(-190.0), tolerance)
+        assertEquals(10.0, wrapDegrees(370.0), tolerance)
+    }
+}

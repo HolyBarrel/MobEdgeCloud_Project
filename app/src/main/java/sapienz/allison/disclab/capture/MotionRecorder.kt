@@ -85,6 +85,12 @@ class StreamSamples(
 )
 
 /**
+ * One game rotation vector sample: its timestamp [timeNs] in ns (elapsedRealtimeNanos base) and
+ * its quaternion [x], [y], [z], [w].
+ */
+data class RotationSample(val timeNs: Long, val x: Float, val y: Float, val z: Float, val w: Float)
+
+/**
  * Records motion sensor samples while started and keeps the samples of one gesture; sample
  * timestamps are in ns (elapsedRealtimeNanos base).
  */
@@ -100,6 +106,9 @@ interface MotionRecorder {
 
     /** Stops streaming. */
     fun stop()
+
+    /** Returns the newest game rotation vector sample since [start]; null before the first and without the sensor. */
+    fun latestRotation(): RotationSample?
 
     /** Returns the current offset in ns from the key clock (uptimeMillis) to the sample clock. */
     fun keyClockOffsetNs(): Long

@@ -30,7 +30,8 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
   - #45 is done: the release estimate and the synthetic gestures.
   - #46 is done: the report per labeled set.
   - #47 is open: the pilot set is analyzed, and no held-out set exists. With the release at the key-up, the power separates, and the direction spread and the bank sign fail.
-  - #48 is implemented: the aim step with the CameraX preview. Its phone check is open.
+  - #48 is done: the aim step with the CameraX preview.
+  - #49 is implemented: the grip step, the calibration state, the heading readout and the prompt to aim again. Its phone checks, including the drift measurement, are open.
 - Don't start a later stage unless asked. Implement one issue at a time, and only when asked.
 - The backend is in `backend/`: the Python package `disclab` of pure functions, and `backend/report.py`. It has no HTTP API yet.
 - Tests (JVM unless noted):
@@ -39,8 +40,9 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
   - `KeyClockTest`, `RecordingBuilderTest` and `RecordingJsonTest`: key-time conversion, the sample window, missing sensors, the JSON round trip, required fields, the format version and non-finite values.
   - `RecordingSummaryTest`: the figures shown on screen.
   - `RecordingStoreTest` and `BackupRulesTest`: the export file, and `recordings/` excluded from backups.
-  - `AimTest`: the camera axis from known quaternions, and the aim tracker's upright, steady, confirm and gap rules, on mock poses from `MockPoses`.
-  - `MainViewModelTest`: key consumption, the timers, recorder calls, recordings, the export and the aim step, using `MainDispatcherRule` and the mocks `FakeRecorder`, `FakeStore` and `MockSamples`.
+  - `AimTest`: the camera axis from known quaternions, the aim tracker's upright, steady, confirm and gap rules, and the readout's sign, age and prompt, on mock poses from `MockPoses`.
+  - `GripTest`: the grip tracker's steady and confirm rules, the disc's up axis and the screen's tilt, on mock orientations from `MockPoses`.
+  - `MainViewModelTest`: key consumption, the timers, recorder calls, recordings, the export, the calibration steps, the loss of the calibration, the volume-down confirm and the readout, using `MainDispatcherRule` and the mocks `FakeRecorder`, `FakeStore` and `MockSamples`.
   - `MockFixtureTest`: the Python mock fixture decodes with `RecordingJson` and has the app's units, components, clocks and limits.
   - `MainActivityTest` (instrumented): arms capture, injects a volume-down press, checks the summary and exports the recording.
   - `tools/test_inspect_recording.py` (Python `unittest`): the inspection script on the mock fixture and on broken copies of it.
@@ -51,7 +53,8 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
   - `backend/tests/test_power.py` (Python `unittest`): the mapping from the phone's peak speed onto the virtual disc's speed.
 - Known test gaps:
   - `MainActivity`'s key, lifecycle and focus wiring has no automated test that fails when it breaks; it's checked by hand. `MainActivityTest` checks the labels on screen, not their values.
-  - The aim screen (camera preview, permission, crosshair, confirm) has no automated test; it's checked by hand on the emulator.
+  - The aim and grip screens (camera preview, permission, crosshair, confirm) have no automated test; they're checked by hand on the emulator.
+  - The emulator's game rotation vector doesn't follow `adb emu sensor set gyroscope`, so the readout's sign is tested on the JVM and on the phone only.
   - The app has run only on API 37 (the emulator) and Android 10 (the phone), both with all three sensors. Android 8.0–9 (API 26–28), which `minSdk` allows, and devices without a gyroscope are untested.
 
 ## Sources of truth
@@ -194,13 +197,18 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - Calibration only defines a coordinate frame. It must never snap the flight toward the landmark or the basket.
 - Track relative orientation from the aiming pose to the throwing grip. Recalibrate when the sensor session restarts or the reference is lost. The game rotation vector drifts and the app can't detect it, so the app shows the time since the aim was taken and asks for a new one after a time set from the measured drift rate.
 - Calibration (Stage 2c) comes after the feasibility gate. It is stored in each recording, which takes a new recording format version, and a live readout of the heading against the aim checks it.
-- **Aim step (#48):**
-  - `calibration/Aim.kt` is pure. `CameraAxis.of` rotates the back camera's axis, device −z, by the game rotation vector's quaternion: the heading is in degrees in [−180, 180), counter-clockwise seen from above from the frame's x axis, as in the backend, and the elevation is the angle above the horizontal.
-  - `AimTracker` takes one sample per frame. The phone is upright when the camera axis is within 30° of the horizontal, and steady when every heading of the last 400 ms lies within 1.5° of the newest. A confirm takes the mean of the newest steady window, up to 500 ms after it, so the jolt of tapping doesn't lose the aim. A gap of more than 1 s between samples restarts the window.
-  - `MainViewModel`: `onAimStart` disarms a ready capture and does nothing while recording or finalizing; `onAimTick` reads `MotionRecorder.latestRotation()`; `onAimConfirm` stores the `AimReference` (mean heading, elevation and time on the sensor clock); `onAimCancel` keeps the previous aim; `onScreenStopped` restarts the window. The aim isn't cleared when the sensor session stops yet.
-  - `calibration/AimScreen.kt` is full screen while `MainUiState.aimStep` is set. The preview is camera-compose's `CameraXViewfinder` in the embedded mode, centered and cropped, so the crosshair at its center lies on the camera axis; the SurfaceView mode shows black on the headless emulator. The preview binds only the `Preview` use case and unbinds it when the screen closes, which closes the camera.
-  - The camera permission is asked when the step opens. A refusal shows a message with "Allow camera" and "Open settings", and a permission granted in the settings is picked up on resume. The status and Confirm show only with a preview.
-  - While aiming, `MainActivity` locks portrait, keeps the screen on and shows light system bar icons. Capture is off, so the volume keys work as usual.
+- **Calibration (#48, #49):** two steps, the aim and then the grip, in the `calibration` package.
+  - `Steadiness.kt` is shared and pure. `SampleWindow` keeps the samples of the last 400 ms, and a gap of more than 1 s between samples restarts it. A confirm takes the mean pose of the newest steady window, up to 500 ms after it, so the jolt of a tap or a key press doesn't lose the pose. `CalibrationStep` is the open step's kind, number, `StepStatus` and whether a confirm would take the pose.
+  - `Aim.kt` is pure. `CameraAxis.of` rotates the back camera's axis, device −z, by the game rotation vector's quaternion: the heading is in degrees in [−180, 180), counter-clockwise seen from above from the frame's x axis, as in the backend, and the elevation is the angle above the horizontal. `AimTracker` takes the aim when the camera axis is within 30° of the horizontal (upright) and every heading of the window lies within 1.5° of the newest (steady).
+  - `Grip.kt` is pure. `GripTracker` takes the grip when the disc's up axis in device axes, the frame's z axis turned back by the orientation, stays within 2° of the newest. `GripReference` keeps the mean orientation quaternion; its `discUp` is what the backend's bank needs, and `screenTiltDeg` is the angle between the screen's plane and the disc's plane.
+  - `AimReadout` compares the camera axis with the aim: the heading difference, positive to the left, or none when the phone isn't upright, and the aim's age. It asks for a new aim at 5 minutes (`REFRESH_NS`), a provisional value until the drift is measured on the phone.
+  - `MainViewModel`: `onCalibrate` clears the calibration and opens the aim step of two; `onAimAgain` opens one aim step and keeps the grip; `onStepConfirm` and `onStepCancel` act on the open step, and a cancel keeps the poses taken so far; `onFrame` passes `MotionRecorder.latestRotation()` to the open step and publishes the readout at most every 100 ms. Calibrating disarms a ready capture and does nothing while recording or finalizing.
+  - `onCalibrationKey`: the first key-down of a volume-down press confirms the open step, and that press's repeats and key-up are consumed, so the press can't also confirm the next step. `MainActivity` offers volume-down to the calibration before the throw button.
+  - `onScreenStopped` clears the aim and the grip, because a new sensor session has a new heading frame. An open calibration restarts at its aim step; otherwise `calibrationLost` makes the main screen say that the calibration was cleared.
+  - `MainActivity` shows `AimScreen` or `GripScreen` while a step is open, and calls `onFrame` once per frame while a step is open or an aim is set. It locks portrait while calibrating and while calibrated, because a rotation recreates the Activity and so stops the sensors; while calibrating it also keeps the screen on and shows light system bar icons.
+  - `AimScreen.kt`: the preview is camera-compose's `CameraXViewfinder` in the embedded mode, centered and cropped, so the crosshair at its center lies on the camera axis; the SurfaceView mode shows black on the headless emulator. The preview binds only the `Preview` use case and unbinds it when the screen closes, which closes the camera. The camera permission is asked when the step opens; a refusal shows a message with "Allow camera" and "Open settings", and a permission granted in the settings is picked up on resume. The status and Confirm show only with a preview.
+  - `GripScreen.kt` shows a flat disc as a guide. `StepParts.kt` holds the top bar and the bottom panel that both steps share.
+  - Recordings don't hold the calibration yet; format version 2 adds it (#50).
 - **Haptics (Stage 3b):** the release confirmation vibrates only after the recording's tail has ended, so it isn't in the samples. A different pattern says the result is ready, and a setting switches both off.
 
 ### Sensor recording

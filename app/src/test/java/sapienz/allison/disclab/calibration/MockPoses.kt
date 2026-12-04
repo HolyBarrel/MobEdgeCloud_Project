@@ -30,3 +30,12 @@ fun mockPose(headingDeg: Double, elevationDeg: Double = 0.0, timeMs: Long = 0, r
     val q = times(times(rotation(Z, headingDeg - 90.0), rotation(X, 90.0 + elevationDeg)), rotation(Z, rollDeg))
     return RotationSample(timeMs * 1_000_000, q[0].toFloat(), q[1].toFloat(), q[2].toFloat(), q[3].toFloat())
 }
+
+/**
+ * Mock sample at [timeMs] of a phone tilted by [tiltDeg] about its x axis from lying flat with the
+ * screen up, then turned by [yawDeg] about the vertical.
+ */
+fun mockOrientation(tiltDeg: Double, yawDeg: Double = 0.0, timeMs: Long = 0): RotationSample {
+    val q = times(rotation(Z, yawDeg), rotation(X, tiltDeg))
+    return RotationSample(timeMs * 1_000_000, q[0].toFloat(), q[1].toFloat(), q[2].toFloat(), q[3].toFloat())
+}

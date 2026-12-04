@@ -5,7 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import sapienz.allison.disclab.capture.RotationSample
 
-/** Tests [CameraAxis] and [AimTracker] on synthetic poses; the samples are mocks, 10 ms apart. */
+/** Tests [CameraAxis], [AimTracker] and [AimReadout] on synthetic poses; the samples are mocks, 10 ms apart. */
 class AimTest {
     private val tolerance = 1e-4
 
@@ -68,7 +68,7 @@ class AimTest {
         // Alternates the heading 0.5 degrees either side of 90.
         val tracker = AimTracker().feed(0, 500) { mockPose(if (it % 20 == 0L) 90.5 else 89.5, elevationDeg = 4.0, timeMs = it) }
 
-        assertEquals(AimStatus.READY, tracker.status)
+        assertEquals(StepStatus.READY, tracker.status)
         val aim = tracker.confirmed()
         assertEquals(90.0, aim.headingDeg, 0.05)
         assertEquals(4.0, aim.elevationDeg, tolerance)
@@ -79,7 +79,7 @@ class AimTest {
     fun aPhoneLyingFlatIsNotUprightAndCannotConfirm() {
         val tracker = AimTracker().feed(0, 1000) { RotationSample(it * 1_000_000, 0f, 0f, 0f, 1f) }
 
-        assertEquals(AimStatus.NOT_UPRIGHT, tracker.status)
+        assertEquals(StepStatus.NOT_UPRIGHT, tracker.status)
         assertNull(tracker.confirm())
     }
 
@@ -88,9 +88,9 @@ class AimTest {
         val beyond = AimTracker().feed(0, 500) { mockPose(90.0, elevationDeg = 31.0, timeMs = it) }
         val within = AimTracker().feed(0, 500) { mockPose(90.0, elevationDeg = -29.0, timeMs = it) }
 
-        assertEquals(AimStatus.NOT_UPRIGHT, beyond.status)
+        assertEquals(StepStatus.NOT_UPRIGHT, beyond.status)
         assertNull(beyond.confirm())
-        assertEquals(AimStatus.READY, within.status)
+        assertEquals(StepStatus.READY, within.status)
     }
 
     @Test
@@ -99,7 +99,7 @@ class AimTest {
             .feed(0, 500) { mockPose(90.0, elevationDeg = 60.0, timeMs = it) }
             .feed(510, 700) { mockPose(90.0, timeMs = it) }
 
-        assertEquals(AimStatus.UNSTEADY, tracker.status)
+        assertEquals(StepStatus.UNSTEADY, tracker.status)
         assertNull(tracker.confirm())
     }
 
@@ -108,7 +108,7 @@ class AimTest {
         // Turns the phone 2 degrees per 100 ms.
         val tracker = AimTracker().feed(0, 1000) { mockPose(90.0 + it / 50.0, timeMs = it) }
 
-        assertEquals(AimStatus.UNSTEADY, tracker.status)
+        assertEquals(StepStatus.UNSTEADY, tracker.status)
         assertNull(tracker.confirm())
     }
 
@@ -116,9 +116,9 @@ class AimTest {
     fun aSteadyPhoneIsNotReadyBeforeTheWindowIsCovered() {
         val tracker = AimTracker().feed(0, 390) { mockPose(90.0, timeMs = it) }
 
-        assertEquals(AimStatus.UNSTEADY, tracker.status)
+        assertEquals(StepStatus.UNSTEADY, tracker.status)
         tracker.add(mockPose(90.0, timeMs = 400))
-        assertEquals(AimStatus.READY, tracker.status)
+        assertEquals(StepStatus.READY, tracker.status)
     }
 
     @Test
@@ -127,7 +127,7 @@ class AimTest {
             .feed(0, 500) { mockPose(90.0, timeMs = it) }
             .feed(510, 900) { mockPose(95.0, timeMs = it) }
 
-        assertEquals(AimStatus.UNSTEADY, tracker.status)
+        assertEquals(StepStatus.UNSTEADY, tracker.status)
         val aim = tracker.confirmed()
         assertEquals(90.0, aim.headingDeg, tolerance)
         assertEquals(500_000_000L, aim.takenAtNs)
@@ -140,7 +140,7 @@ class AimTest {
             .feed(0, 500) { mockPose(90.0, timeMs = it) }
             .feed(510, 1010) { mockPose(if (it % 20 == 0L) 95.0 else 100.0, timeMs = it) }
 
-        assertEquals(AimStatus.UNSTEADY, tracker.status)
+        assertEquals(StepStatus.UNSTEADY, tracker.status)
         assertNull(tracker.confirm())
     }
 
@@ -150,7 +150,7 @@ class AimTest {
             .feed(0, 500) { mockPose(90.0, timeMs = it) }
             .feed(800, 800) { mockPose(90.0, timeMs = it) }
 
-        assertEquals(AimStatus.READY, tracker.status)
+        assertEquals(StepStatus.READY, tracker.status)
         assertEquals(800_000_000L, tracker.confirmed().takenAtNs)
     }
 
@@ -160,7 +160,7 @@ class AimTest {
             .feed(0, 500) { mockPose(90.0, timeMs = it) }
             .feed(2_000, 2_200) { mockPose(90.0, timeMs = it) }
 
-        assertEquals(AimStatus.UNSTEADY, tracker.status)
+        assertEquals(StepStatus.UNSTEADY, tracker.status)
         assertNull(tracker.confirm())
     }
 
@@ -171,7 +171,7 @@ class AimTest {
         tracker.add(mockPose(-90.0, timeMs = 500))
         tracker.add(mockPose(-90.0, timeMs = 300))
 
-        assertEquals(AimStatus.READY, tracker.status)
+        assertEquals(StepStatus.READY, tracker.status)
         assertEquals(90.0, tracker.confirmed().headingDeg, tolerance)
     }
 
@@ -179,9 +179,47 @@ class AimTest {
     fun headingsAcrossTheHalfTurnAverageToTheHalfTurn() {
         val tracker = AimTracker().feed(0, 500) { mockPose(if (it % 20 == 0L) 179.5 else -179.5, timeMs = it) }
 
-        assertEquals(AimStatus.READY, tracker.status)
+        assertEquals(StepStatus.READY, tracker.status)
         assertEquals(0.0, wrapDegrees(tracker.confirmed().headingDeg - 180.0), 0.05)
     }
+
+    @Test
+    fun theReadoutIsTheHeadingDifferenceWithLeftPositive() {
+        val aim = AimReference(headingDeg = 120.0, elevationDeg = 0.0, takenAtNs = 0)
+
+        assertEquals(20.0, assertHeading(AimReadout.of(aim, mockPose(140.0, timeMs = 1_000))), tolerance)
+        assertEquals(-35.0, assertHeading(AimReadout.of(aim, mockPose(85.0, timeMs = 1_000))), tolerance)
+    }
+
+    @Test
+    fun theReadoutWrapsAcrossTheHalfTurn() {
+        val aim = AimReference(headingDeg = 170.0, elevationDeg = 0.0, takenAtNs = 0)
+
+        assertEquals(20.0, assertHeading(AimReadout.of(aim, mockPose(-170.0, timeMs = 1_000))), tolerance)
+    }
+
+    @Test
+    fun theReadoutHasNoHeadingWhileThePhoneIsNotUpright() {
+        val aim = AimReference(headingDeg = 120.0, elevationDeg = 0.0, takenAtNs = 0)
+
+        assertNull(AimReadout.of(aim, mockPose(120.0, elevationDeg = 45.0, timeMs = 1_000)).headingDeg)
+        assertNull(AimReadout.of(aim, RotationSample(1_000_000_000, 0f, 0f, 0f, 1f)).headingDeg)
+    }
+
+    @Test
+    fun theReadoutAsksForANewAimAfterFiveMinutes() {
+        val aim = AimReference(headingDeg = 120.0, elevationDeg = 0.0, takenAtNs = 2_000_000_000)
+        val justBefore = AimReadout.of(aim, mockPose(120.0, timeMs = 2_000 + 299_999))
+        val atFive = AimReadout.of(aim, mockPose(120.0, timeMs = 2_000 + 300_000))
+
+        assertEquals(299L, justBefore.ageS)
+        assertEquals(false, justBefore.refreshDue)
+        assertEquals(300L, atFive.ageS)
+        assertEquals(true, atFive.refreshDue)
+    }
+
+    /** Returns the readout's heading, and fails when it has none. */
+    private fun assertHeading(readout: AimReadout): Double = readout.headingDeg ?: throw AssertionError("the readout has no heading")
 
     @Test
     fun wrappingKeepsAnglesInTheHalfOpenRange() {

@@ -15,14 +15,19 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import sapienz.allison.disclab.calibration.AimScreen
+import sapienz.allison.disclab.calibration.GripScreen
+import sapienz.allison.disclab.calibration.StepKind
 import sapienz.allison.disclab.capture.AppInfo
 import sapienz.allison.disclab.capture.CancelReason
 import sapienz.allison.disclab.capture.CapturePhase
@@ -32,7 +37,7 @@ import sapienz.allison.disclab.capture.SensorRecorder
 import sapienz.allison.disclab.capture.ThrowKey
 import sapienz.allison.disclab.ui.theme.DiscLabTheme
 
-/** Hosts [MainScreen] and [AimScreen] and forwards key, lifecycle and focus events to [MainViewModel]. */
+/** Hosts [MainScreen], [AimScreen] and [GripScreen] and forwards key, lifecycle and focus events to [MainViewModel]. */
 class MainActivity : ComponentActivity() {
     /**
      * ViewModel created with a [SensorRecorder] and a [FileRecordingStore] on the application
@@ -71,21 +76,30 @@ class MainActivity : ComponentActivity() {
                 // Collects only while the Activity is at least STARTED.
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
                 val armed = state.capture.phase != CapturePhase.Idle
-                val aimStep = state.aimStep
-                val aiming = aimStep != null
-                LaunchedEffect(armed, aiming) { holdWindow(armed, aiming) }
-                if (aimStep != null) {
-                    AimScreen(
-                        step = aimStep,
-                        onTick = viewModel::onAimTick,
-                        onConfirm = viewModel::onAimConfirm,
-                        onCancel = viewModel::onAimCancel,
-                    )
+                val step = state.calibrationStep
+                val calibrated = state.aim != null || state.grip != null
+                LaunchedEffect(armed, step != null, calibrated) { holdWindow(armed, step != null, calibrated) }
+                if (step != null || state.aim != null) FrameTicks(onFrame = viewModel::onFrame)
+                if (step != null) {
+                    when (step.kind) {
+                        StepKind.AIM -> AimScreen(
+                            step = step,
+                            onConfirm = viewModel::onStepConfirm,
+                            onCancel = viewModel::onStepCancel,
+                        )
+
+                        StepKind.GRIP -> GripScreen(
+                            step = step,
+                            onConfirm = viewModel::onStepConfirm,
+                            onCancel = viewModel::onStepCancel,
+                        )
+                    }
                 } else {
                     Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
                         MainScreen(
                             state = state,
-                            onAim = viewModel::onAimStart,
+                            onCalibrate = viewModel::onCalibrate,
+                            onAimAgain = viewModel::onAimAgain,
                             onArm = viewModel::onArm,
                             onDisarm = viewModel::onDisarm,
                             onExportEnabledChange = viewModel::onExportEnabledChange,
@@ -98,22 +112,26 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Forwards a volume-down key-down to the ViewModel; returns true when the key is consumed. */
+    /**
+     * Forwards a volume-down key-down to the calibration and, when the calibration doesn't consume
+     * it, to the throw button; returns true when the key is consumed.
+     */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN &&
-            viewModel.onThrowKey(ThrowKey.Down(event.eventTime, event.repeatCount))
-        ) {
-            return true
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            val key = ThrowKey.Down(event.eventTime, event.repeatCount)
+            if (viewModel.onCalibrationKey(key) || viewModel.onThrowKey(key)) return true
         }
         return super.onKeyDown(keyCode, event)
     }
 
-    /** Forwards a volume-down key-up to the ViewModel; returns true when the key is consumed. */
+    /**
+     * Forwards a volume-down key-up to the calibration and, when the calibration doesn't consume
+     * it, to the throw button; returns true when the key is consumed.
+     */
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN &&
-            viewModel.onThrowKey(ThrowKey.Up(event.eventTime, canceled = event.isCanceled))
-        ) {
-            return true
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            val key = ThrowKey.Up(event.eventTime, canceled = event.isCanceled)
+            if (viewModel.onCalibrationKey(key) || viewModel.onThrowKey(key)) return true
         }
         return super.onKeyUp(keyCode, event)
     }
@@ -143,28 +161,40 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Keeps the screen on while [armed] or [aiming]. Locks the orientation to portrait and shows
-     * light system bar icons while [aiming], locks the current orientation while [armed], and
-     * clears both otherwise.
+     * Keeps the screen on while [armed] or [calibrating]. Locks the orientation to portrait while
+     * [calibrating] or [calibrated], locks the current orientation while [armed], and clears both
+     * otherwise. Shows light system bar icons while [calibrating].
      */
-    private fun holdWindow(armed: Boolean, aiming: Boolean) {
-        if (armed || aiming) {
+    private fun holdWindow(armed: Boolean, calibrating: Boolean, calibrated: Boolean) {
+        if (armed || calibrating) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
         requestedOrientation = when {
-            aiming -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            calibrating || calibrated -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             armed -> ActivityInfo.SCREEN_ORIENTATION_LOCKED
             else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
-        if (aiming) {
+        if (calibrating) {
             enableEdgeToEdge(
                 statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
                 navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             )
         } else {
             enableEdgeToEdge()
+        }
+    }
+}
+
+/** Calls [onFrame] once per frame while this composable is shown and the screen is started. */
+@Composable
+private fun FrameTicks(onFrame: () -> Unit) {
+    val frame by rememberUpdatedState(onFrame)
+    LaunchedEffect(Unit) {
+        while (true) {
+            withFrameNanos { }
+            frame()
         }
     }
 }

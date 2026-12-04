@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import sapienz.allison.disclab.calibration.AimReadout
 import sapienz.allison.disclab.capture.CancelReason
 import sapienz.allison.disclab.capture.CaptureMachine
 import sapienz.allison.disclab.capture.CapturePhase
@@ -38,13 +39,14 @@ import sapienz.allison.disclab.capture.ThrowOutcome
 import sapienz.allison.disclab.ui.theme.DiscLabTheme
 
 /**
- * Renders [state] and forwards button taps to [onAim], [onArm], [onDisarm] and [onExport], and the
- * export switch to [onExportEnabledChange].
+ * Renders [state] and forwards button taps to [onCalibrate], [onAimAgain], [onArm], [onDisarm] and
+ * [onExport], and the export switch to [onExportEnabledChange].
  */
 @Composable
 fun MainScreen(
     state: MainUiState,
-    onAim: () -> Unit,
+    onCalibrate: () -> Unit,
+    onAimAgain: () -> Unit,
     onArm: () -> Unit,
     onDisarm: () -> Unit,
     onExportEnabledChange: (Boolean) -> Unit,
@@ -70,24 +72,13 @@ fun MainScreen(
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(32.dp))
-        val aim = state.aim
-        Text(
-            text = if (aim != null) {
-                stringResource(R.string.aim_set, aim.headingDeg, aim.elevationDeg)
-            } else {
-                stringResource(R.string.aim_not_set)
-            },
-            style = MaterialTheme.typography.titleMedium,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(8.dp))
-        // Aiming is disabled while recording or finalizing.
-        OutlinedButton(
-            onClick = onAim,
+        // Calibrating is disabled while recording or finalizing.
+        Calibration(
+            state = state,
             enabled = capture.phase == CapturePhase.Idle || capture.phase == CapturePhase.Ready,
-        ) {
-            Text(text = stringResource(if (aim == null) R.string.aim_start else R.string.aim_again))
-        }
+            onCalibrate = onCalibrate,
+            onAimAgain = onAimAgain,
+        )
         Spacer(Modifier.height(32.dp))
         Text(
             text = when (capture.phase) {
@@ -128,6 +119,64 @@ fun MainScreen(
                 onEnabledChange = onExportEnabledChange,
                 onExport = onExport,
             )
+        }
+    }
+}
+
+/**
+ * Shows the calibration's state, the aim and the grip, the readout against the aim and the
+ * calibrate and aim-again buttons, which are enabled when [enabled].
+ */
+@Composable
+private fun Calibration(state: MainUiState, enabled: Boolean, onCalibrate: () -> Unit, onAimAgain: () -> Unit) {
+    val aim = state.aim
+    val grip = state.grip
+    val small = MaterialTheme.typography.bodySmall
+    Text(
+        text = stringResource(
+            when {
+                aim != null && grip != null -> R.string.calibration_done
+                aim != null -> R.string.calibration_aim_only
+                else -> R.string.calibration_none
+            },
+        ),
+        style = MaterialTheme.typography.titleMedium,
+        textAlign = TextAlign.Center,
+    )
+    if (state.calibrationLost) {
+        Text(text = stringResource(R.string.calibration_lost), style = small, textAlign = TextAlign.Center)
+    }
+    if (aim != null) Text(text = stringResource(R.string.aim_set, aim.headingDeg, aim.elevationDeg), style = small)
+    if (grip != null) Text(text = stringResource(R.string.grip_set, grip.screenTiltDeg), style = small)
+    state.readout?.let { readout ->
+        Text(text = stringResource(R.string.aim_age, readout.ageS / 60, readout.ageS % 60), style = small)
+        val heading = readout.headingDeg
+        Text(
+            text = if (heading != null) {
+                stringResource(R.string.readout_heading, heading)
+            } else {
+                stringResource(R.string.readout_not_upright)
+            },
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        if (readout.refreshDue) {
+            Text(
+                text = stringResource(R.string.aim_refresh_due, AimReadout.REFRESH_NS / 60_000_000_000L),
+                color = MaterialTheme.colorScheme.error,
+                style = small,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedButton(onClick = onCalibrate, enabled = enabled) {
+            Text(text = stringResource(if (aim == null && grip == null) R.string.calibrate else R.string.calibrate_again))
+        }
+        if (aim != null) {
+            OutlinedButton(onClick = onAimAgain, enabled = enabled) {
+                Text(text = stringResource(R.string.aim_again))
+            }
         }
     }
 }
@@ -345,7 +394,8 @@ private fun MainScreenPreview() {
                     lastThrow = ThrowOutcome.Captured(pressTimeMs = 812_400, releaseTimeMs = 813_040),
                 ),
             ),
-            onAim = {},
+            onCalibrate = {},
+            onAimAgain = {},
             onArm = {},
             onDisarm = {},
             onExportEnabledChange = {},

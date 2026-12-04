@@ -12,10 +12,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import sapienz.allison.disclab.calibration.AimReadout
 import sapienz.allison.disclab.calibration.AimReference
-import sapienz.allison.disclab.calibration.AimStatus
-import sapienz.allison.disclab.calibration.AimStep
 import sapienz.allison.disclab.calibration.AimTracker
+import sapienz.allison.disclab.calibration.CalibrationStep
+import sapienz.allison.disclab.calibration.GripReference
+import sapienz.allison.disclab.calibration.GripTracker
+import sapienz.allison.disclab.calibration.StepKind
+import sapienz.allison.disclab.calibration.StepStatus
 import sapienz.allison.disclab.capture.AppInfo
 import sapienz.allison.disclab.capture.CancelReason
 import sapienz.allison.disclab.capture.CaptureEvent
@@ -30,6 +34,7 @@ import sapienz.allison.disclab.capture.RecordingBuilder
 import sapienz.allison.disclab.capture.RecordingJson
 import sapienz.allison.disclab.capture.RecordingStore
 import sapienz.allison.disclab.capture.RecordingSummary
+import sapienz.allison.disclab.capture.RotationSample
 import sapienz.allison.disclab.capture.SensorInfo
 import sapienz.allison.disclab.capture.ThrowKey
 import sapienz.allison.disclab.capture.ThrowOutcome
@@ -55,10 +60,16 @@ data class MainUiState(
     val exportEnabled: Boolean = false,
     /** Progress or result of the export of the recording on screen; null without one. */
     val exportStatus: ExportStatus? = null,
-    /** The open aim step; null while it is closed. */
-    val aimStep: AimStep? = null,
-    /** The session's aim; null before the first confirmed aim. */
+    /** The open calibration step; null while none is open. */
+    val calibrationStep: CalibrationStep? = null,
+    /** The session's aim; null before the first confirmed aim and after the sensor session stops. */
     val aim: AimReference? = null,
+    /** The session's neutral grip; null before the first confirmed grip and after the sensor session stops. */
+    val grip: GripReference? = null,
+    /** Live comparison of the camera axis with [aim]; null without an aim or an orientation sample. */
+    val readout: AimReadout? = null,
+    /** Whether a calibration was cleared because the sensor session stopped. */
+    val calibrationLost: Boolean = false,
 )
 
 /** Progress or result of an export. */
@@ -75,8 +86,8 @@ sealed interface ExportStatus {
 
 /**
  * Runs [CaptureMachine] on incoming events, drives [recorder], builds a [ThrowRecording] for each
- * captured throw, exports it to [store] on request, runs the aim step on [recorder]'s orientation
- * samples and publishes [uiState].
+ * captured throw, exports it to [store] on request, runs the calibration steps and the aim readout
+ * on [recorder]'s orientation samples and publishes [uiState].
  *
  * [app] and [device] are copied into each recording, [newRecordingId] returns its ID and
  * [wallClockMs] returns its creation time in ms since the Unix epoch. Exports run on [ioDispatcher].
@@ -114,8 +125,20 @@ class MainViewModel(
     /** Timer of the current phase: the maximum hold while recording, the tail while finalizing. */
     private var phaseTimer: Job? = null
 
-    /** Tracker of the open aim step; null while the aim step is closed. */
+    /** Tracker of the open aim step; null while it is closed. */
     private var aimTracker: AimTracker? = null
+
+    /** Tracker of the open grip step; null while it is closed. */
+    private var gripTracker: GripTracker? = null
+
+    /** Number of steps of the open calibration: 2 with the grip step, 1 for a new aim alone. */
+    private var stepCount = 2
+
+    /** Time in ns of the sample of the published readout; null before the first. */
+    private var readoutAtNs: Long? = null
+
+    /** Whether a volume-down press that confirmed a calibration step is still held. */
+    private var calibrationKeyHeld = false
 
     /** Whether the device has a game rotation vector sensor. */
     private val hasRotationSensor =
@@ -163,33 +186,82 @@ class MainViewModel(
         }
     }
 
-    /** Opens the aim step and disarms capture; does nothing while a throw is recorded or finalized. */
-    fun onAimStart() {
-        val phase = _uiState.value.capture.phase
-        if (phase is CapturePhase.Recording || phase is CapturePhase.Finalizing) return
-        if (phase == CapturePhase.Ready) handle(CaptureEvent.Disarm)
-        aimTracker = AimTracker()
-        publishAimStep()
+    /** Clears the calibration and opens its aim step; does nothing while a throw is recorded or finalized. */
+    fun onCalibrate() {
+        if (!disarmForCalibration()) return
+        stepCount = 2
+        openAimStep()
+        _uiState.update { it.copy(aim = null, grip = null, readout = null, calibrationLost = false) }
+        publishStep()
     }
 
-    /** Passes the recorder's newest orientation sample to the open aim step. */
-    fun onAimTick() {
-        val tracker = aimTracker ?: return
-        recorder.latestRotation()?.let(tracker::add)
-        publishAimStep()
+    /** Opens the aim step and keeps the grip; does nothing while a throw is recorded or finalized. */
+    fun onAimAgain() {
+        if (!disarmForCalibration()) return
+        stepCount = if (_uiState.value.grip == null) 2 else 1
+        openAimStep()
+        publishStep()
     }
 
-    /** Sets the aim and closes the aim step when the tracker allows a confirm; does nothing otherwise. */
-    fun onAimConfirm() {
-        val aim = aimTracker?.confirm() ?: return
+    /** Passes the recorder's newest orientation sample to the open step and the readout; called once per frame. */
+    fun onFrame() {
+        val sample = recorder.latestRotation()
+        if (sample != null) {
+            aimTracker?.add(sample)
+            gripTracker?.add(sample)
+        }
+        publishStep()
+        publishReadout(sample)
+    }
+
+    /**
+     * Takes the open step's pose when its tracker allows a confirm, and moves from the aim step to
+     * the grip step of a full calibration; does nothing otherwise.
+     */
+    fun onStepConfirm() {
+        val aimStep = aimTracker
+        val gripStep = gripTracker
+        when {
+            aimStep != null -> {
+                val aim = aimStep.confirm() ?: return
+                aimTracker = null
+                gripTracker = if (stepCount == 2) GripTracker() else null
+                readoutAtNs = null
+                _uiState.update { it.copy(aim = aim, readout = null) }
+            }
+
+            gripStep != null -> {
+                val grip = gripStep.confirm() ?: return
+                gripTracker = null
+                _uiState.update { it.copy(grip = grip) }
+            }
+
+            else -> return
+        }
+        publishStep()
+    }
+
+    /** Closes the open step and keeps the poses taken so far. */
+    fun onStepCancel() {
         aimTracker = null
-        _uiState.update { it.copy(aimStep = null, aim = aim) }
+        gripTracker = null
+        publishStep()
     }
 
-    /** Closes the aim step and keeps the previous aim. */
-    fun onAimCancel() {
-        aimTracker = null
-        publishAimStep()
+    /**
+     * Confirms the open calibration step on the first key-down of a volume-down press; returns true
+     * for the press's key-downs and key-up when that press confirmed or tried to confirm a step.
+     */
+    fun onCalibrationKey(key: ThrowKey): Boolean = when (key) {
+        is ThrowKey.Down -> {
+            if (key.repeatCount == 0) {
+                calibrationKeyHeld = aimTracker != null || gripTracker != null
+                if (calibrationKeyHeld) onStepConfirm()
+            }
+            calibrationKeyHeld
+        }
+
+        is ThrowKey.Up -> calibrationKeyHeld.also { calibrationKeyHeld = false }
     }
 
     /** Starts the recorder and refreshes [MainUiState.eventsWhileStopped]. */
@@ -198,27 +270,72 @@ class MainViewModel(
         _uiState.update { it.copy(eventsWhileStopped = recorder.eventsWhileStopped) }
     }
 
-    /** Stops the recorder and restarts the open aim step's window, whose samples belong to the stopped session. */
+    /**
+     * Stops the recorder and clears the calibration, whose frame belongs to the stopped session. An
+     * open calibration restarts at its aim step; otherwise a cleared calibration is reported as lost.
+     */
     fun onScreenStopped() {
         recorder.stop()
-        if (aimTracker != null) {
-            aimTracker = AimTracker()
-            publishAimStep()
+        val open = aimTracker != null || gripTracker != null
+        if (open) {
+            stepCount = 2
+            openAimStep()
         }
+        readoutAtNs = null
+        _uiState.update {
+            val cleared = it.aim != null || it.grip != null
+            it.copy(aim = null, grip = null, readout = null, calibrationLost = it.calibrationLost || (cleared && !open))
+        }
+        publishStep()
     }
 
     /** Closes the recorder. */
     override fun onCleared() = recorder.close()
 
-    /** Publishes the state of the aim step, or null while it is closed. */
-    private fun publishAimStep() {
-        val tracker = aimTracker
+    /** Disarms a ready capture; returns false while a throw is recorded or finalized. */
+    private fun disarmForCalibration(): Boolean {
+        val phase = _uiState.value.capture.phase
+        if (phase is CapturePhase.Recording || phase is CapturePhase.Finalizing) return false
+        if (phase == CapturePhase.Ready) handle(CaptureEvent.Disarm)
+        return true
+    }
+
+    /** Opens the aim step with an empty tracker and closes the grip step. */
+    private fun openAimStep() {
+        aimTracker = AimTracker()
+        gripTracker = null
+    }
+
+    /** Publishes the state of the open step, or null while none is open. */
+    private fun publishStep() {
+        val aim = aimTracker
+        val grip = gripTracker
         val step = when {
-            tracker == null -> null
-            !hasRotationSensor -> AimStep(AimStatus.NO_SENSOR)
-            else -> AimStep(tracker.status, canConfirm = tracker.confirm() != null)
+            aim != null -> CalibrationStep(StepKind.AIM, 1, stepCount, status(aim.status), canConfirm(aim.confirm()))
+            grip != null -> CalibrationStep(StepKind.GRIP, 2, 2, status(grip.status), canConfirm(grip.confirm()))
+            else -> null
         }
-        _uiState.update { it.copy(aimStep = step) }
+        _uiState.update { it.copy(calibrationStep = step) }
+    }
+
+    /** Returns [tracked], or [StepStatus.NO_SENSOR] without a game rotation vector sensor. */
+    private fun status(tracked: StepStatus) = if (hasRotationSensor) tracked else StepStatus.NO_SENSOR
+
+    /** Returns true when a confirm would take [pose]. */
+    private fun canConfirm(pose: Any?) = hasRotationSensor && pose != null
+
+    /** Publishes the readout of [sample] against the aim at most every [READOUT_PERIOD_NS], or null without either. */
+    private fun publishReadout(sample: RotationSample?) {
+        val aim = _uiState.value.aim
+        if (aim == null || sample == null) {
+            readoutAtNs = null
+            if (_uiState.value.readout != null) _uiState.update { it.copy(readout = null) }
+            return
+        }
+        val last = readoutAtNs
+        if (last != null && sample.timeNs - last < READOUT_PERIOD_NS) return
+        readoutAtNs = sample.timeNs
+        _uiState.update { it.copy(readout = AimReadout.of(aim, sample)) }
     }
 
     /** Applies [event] to the state machine and publishes the result. */
@@ -309,5 +426,8 @@ class MainViewModel(
     private companion object {
         /** Time in ms allowed for the last tail samples to be delivered. */
         const val TAIL_DELIVERY_MS = 50L
+
+        /** Shortest time in ns between two published readouts. */
+        const val READOUT_PERIOD_NS = 100_000_000L
     }
 }

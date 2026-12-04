@@ -31,7 +31,7 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
   - #46 is done: the report per labeled set.
   - #47 is open: the pilot set is analyzed, and no held-out set exists. With the release at the key-up, the power separates, and the direction spread and the bank sign fail.
   - #48 is done: the aim step with the CameraX preview.
-  - #49 is implemented: the grip step, the calibration state, the heading readout and the prompt to aim again. Its phone checks, including the drift measurement, are open.
+  - #49 is done: the grip step, the calibration state, the heading readout and the prompt to aim again.
 - Don't start a later stage unless asked. Implement one issue at a time, and only when asked.
 - The backend is in `backend/`: the Python package `disclab` of pure functions, and `backend/report.py`. It has no HTTP API yet.
 - Tests (JVM unless noted):
@@ -201,7 +201,7 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - `Steadiness.kt` is shared and pure. `SampleWindow` keeps the samples of the last 400 ms, and a gap of more than 1 s between samples restarts it. A confirm takes the mean pose of the newest steady window, up to 500 ms after it, so the jolt of a tap or a key press doesn't lose the pose. `CalibrationStep` is the open step's kind, number, `StepStatus` and whether a confirm would take the pose.
   - `Aim.kt` is pure. `CameraAxis.of` rotates the back camera's axis, device −z, by the game rotation vector's quaternion: the heading is in degrees in [−180, 180), counter-clockwise seen from above from the frame's x axis, as in the backend, and the elevation is the angle above the horizontal. `AimTracker` takes the aim when the camera axis is within 30° of the horizontal (upright) and every heading of the window lies within 1.5° of the newest (steady).
   - `Grip.kt` is pure. `GripTracker` takes the grip when the disc's up axis in device axes, the frame's z axis turned back by the orientation, stays within 2° of the newest. `GripReference` keeps the mean orientation quaternion; its `discUp` is what the backend's bank needs, and `screenTiltDeg` is the angle between the screen's plane and the disc's plane.
-  - `AimReadout` compares the camera axis with the aim: the heading difference, positive to the left, or none when the phone isn't upright, and the aim's age. It asks for a new aim at 5 minutes (`REFRESH_NS`), a provisional value until the drift is measured on the phone.
+  - `AimReadout` compares the camera axis with the aim: the heading difference, positive to the left, or none when the phone isn't upright, and the aim's age. It asks for a new aim at 2.5 minutes (`REFRESH_NS`), which keeps the drift measured on the user's phone near the plan's 5°.
   - `MainViewModel`: `onCalibrate` clears the calibration and opens the aim step of two; `onAimAgain` opens one aim step and keeps the grip; `onStepConfirm` and `onStepCancel` act on the open step, and a cancel keeps the poses taken so far; `onFrame` passes `MotionRecorder.latestRotation()` to the open step and publishes the readout at most every 100 ms. Calibrating disarms a ready capture and does nothing while recording or finalizing.
   - `onCalibrationKey`: the first key-down of a volume-down press confirms the open step, and that press's repeats and key-up are consumed, so the press can't also confirm the next step. `MainActivity` offers volume-down to the calibration before the throw button.
   - `onScreenStopped` clears the aim and the grip, because a new sensor session has a new heading frame. An open calibration restarts at its aim step; otherwise `calibrationLost` makes the main screen say that the calibration was cleared.
@@ -333,7 +333,8 @@ Build this against exported recordings before wiring it into gameplay.
 - **Fallback if velocity is unstable:** a documented, bounded mapping from motion features to power, keeping motion-derived direction.
 - **Fallback if the integrated direction is unstable:** the phone's heading at the release, taken from its orientation, with no integration. The gate compares both methods on the same captures.
 - Each technique added later passes a small version of the gate before it is enabled.
-- Still to characterize: clipping on strong gestures (the one recorded throw peaked at 33% of the accelerometer's range and 22% of the gyroscope's, per axis), the sensors' noise at rest, and heading drift over minutes.
+- Still to characterize: clipping on strong gestures (the one recorded throw peaked at 33% of the accelerometer's range and 22% of the gyroscope's, per axis), and the sensors' noise at rest.
+- Measured with the calibration (4 Dec 2026, developer's readings on the user's phone, backhand with the right hand): pointing back at the landmark read close to 0°, and pointing about 25° left and right of it read about +25° and −25°. The heading drifted about 10° in 5 minutes with the app open.
 
 ### Flight physics
 

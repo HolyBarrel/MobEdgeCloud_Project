@@ -13,6 +13,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import sapienz.allison.disclab.calibration.AimReadout
 import sapienz.allison.disclab.calibration.CalibrationStep
 import sapienz.allison.disclab.calibration.StepKind
 import sapienz.allison.disclab.calibration.StepStatus
@@ -334,16 +335,17 @@ class MainViewModelTest {
     }
 
     @Test
-    fun theReadoutAsksForANewAimAfterFiveMinutes() {
+    fun theReadoutAsksForANewAimAtTheRefreshAge() {
         val recorder = calibratingRecorder()
         val viewModel = viewModel(recorder)
         viewModel.calibrate(recorder)
+        val refreshMs = AimReadout.REFRESH_NS / 1_000_000
         // Takes the aim's time from the step: the end of its steady window at 500 ms.
-        viewModel.frames(recorder, 500 + 299_000, 500 + 299_000) { mockPose(120.0, timeMs = it) }
-        assertEquals(299L, viewModel.uiState.value.readout!!.ageS)
+        viewModel.frames(recorder, 500 + refreshMs - 1_000, 500 + refreshMs - 1_000) { mockPose(120.0, timeMs = it) }
+        assertEquals(refreshMs / 1_000 - 1, viewModel.uiState.value.readout!!.ageS)
         assertFalse(viewModel.uiState.value.readout!!.refreshDue)
 
-        viewModel.frames(recorder, 500 + 300_000, 500 + 300_000) { mockPose(120.0, timeMs = it) }
+        viewModel.frames(recorder, 500 + refreshMs, 500 + refreshMs) { mockPose(120.0, timeMs = it) }
 
         assertTrue(viewModel.uiState.value.readout!!.refreshDue)
     }

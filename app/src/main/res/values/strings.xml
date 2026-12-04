@@ -22,7 +22,7 @@
     <string name="aim_age">Aim taken %1$d min %2$02d s ago</string>
     <string name="readout_heading">Camera vs aim: %1$+.1f° (left is positive)</string>
     <string name="readout_not_upright">Camera vs aim: hold the phone upright</string>
-    <string name="aim_refresh_due">The aim is over %1$d min old, and the heading drifts. Aim again from your throwing spot.</string>
+    <string name="aim_refresh_due">The aim is over %1$d min %2$02d s old, and the heading drifts. Aim again from your throwing spot.</string>
 
     <!-- Calibration steps -->
     <string name="step_title">%1$s · %2$d of %3$d</string>

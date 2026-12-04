@@ -207,15 +207,16 @@ class AimTest {
     }
 
     @Test
-    fun theReadoutAsksForANewAimAfterFiveMinutes() {
+    fun theReadoutAsksForANewAimAtTheRefreshAge() {
         val aim = AimReference(headingDeg = 120.0, elevationDeg = 0.0, takenAtNs = 2_000_000_000)
-        val justBefore = AimReadout.of(aim, mockPose(120.0, timeMs = 2_000 + 299_999))
-        val atFive = AimReadout.of(aim, mockPose(120.0, timeMs = 2_000 + 300_000))
+        val refreshMs = AimReadout.REFRESH_NS / 1_000_000
+        val justBefore = AimReadout.of(aim, mockPose(120.0, timeMs = 2_000 + refreshMs - 1))
+        val atRefresh = AimReadout.of(aim, mockPose(120.0, timeMs = 2_000 + refreshMs))
 
-        assertEquals(299L, justBefore.ageS)
+        assertEquals(refreshMs / 1_000 - 1, justBefore.ageS)
         assertEquals(false, justBefore.refreshDue)
-        assertEquals(300L, atFive.ageS)
-        assertEquals(true, atFive.refreshDue)
+        assertEquals(refreshMs / 1_000, atRefresh.ageS)
+        assertEquals(true, atRefresh.refreshDue)
     }
 
     /** Returns the readout's heading, and fails when it has none. */

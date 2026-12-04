@@ -160,8 +160,9 @@ private fun Calibration(state: MainUiState, enabled: Boolean, onCalibrate: () ->
             style = MaterialTheme.typography.bodyLarge,
         )
         if (readout.refreshDue) {
+            val refreshS = AimReadout.REFRESH_NS / 1_000_000_000L
             Text(
-                text = stringResource(R.string.aim_refresh_due, AimReadout.REFRESH_NS / 60_000_000_000L),
+                text = stringResource(R.string.aim_refresh_due, refreshS / 60, refreshS % 60),
                 color = MaterialTheme.colorScheme.error,
                 style = small,
                 textAlign = TextAlign.Center,

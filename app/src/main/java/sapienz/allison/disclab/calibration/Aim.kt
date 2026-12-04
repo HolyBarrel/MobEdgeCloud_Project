@@ -111,7 +111,7 @@ class AimTracker {
 data class AimReadout(val headingDeg: Double?, val ageS: Long, val refreshDue: Boolean) {
     companion object {
         /** Age in ns at which the app asks for a new aim. */
-        const val REFRESH_NS = 300_000_000_000L
+        const val REFRESH_NS = 150_000_000_000L
 
         /** Returns the readout of [sample] against [aim]. */
         fun of(aim: AimReference, sample: RotationSample): AimReadout {

@@ -90,6 +90,25 @@ class RotationTest(unittest.TestCase):
         self.assertTrue(math.isnan(rotation.twist_angle(rotation.about_axis((1.0, 0.0, 0.0), math.pi))))
 
 
+    def test_a_shared_quaternion_gives_the_apps_camera_axis_and_disc_up_axis(self) -> None:
+        # The same quaternion and values are checked in the app's AimTest and GripTest.
+        q = (0.586824, -0.492404, -0.219846, 0.604023)
+        camera = rotation.rotate(q, (0.0, 0.0, -1.0))
+        disc_up = rotation.rotate(rotation.conjugate(q), (0.0, 0.0, 1.0))
+
+        self.assertAlmostEqual(30.0, math.degrees(math.atan2(camera[1], camera[0])), delta=1e-3)
+        self.assertAlmostEqual(10.0, math.degrees(math.atan2(camera[2], math.hypot(camera[0], camera[1]))), delta=1e-3)
+        np.testing.assert_allclose(disc_up, (0.336825, 0.925416, -0.173648), atol=1e-5)
+
+    def test_the_mean_rotation_ignores_the_sign_of_each_quaternion(self) -> None:
+        first = rotation.about_axis((0.0, 0.0, 1.0), 0.2)
+        second = rotation.about_axis((0.0, 0.0, 1.0), 0.4)
+
+        mean = rotation.mean([first, -second])
+
+        self.assertAlmostEqual(1.0, abs(float(np.dot(mean, rotation.about_axis((0.0, 0.0, 1.0), 0.3)))), places=6)
+
+
 class ReleaseTest(unittest.TestCase):
     def estimate(self, reference=None, **changes) -> release.Release:
         """Returns the estimate of the synthetic gesture with changes, after checking it is valid."""
@@ -175,6 +194,34 @@ class ReleaseTest(unittest.TestCase):
         self.assertAlmostEqual(20.0, at_the_release.direction_deg, delta=1.0)
         self.assertAlmostEqual(5.0, averaged.speed, delta=5.0 * SPEED_TOLERANCE)
 
+    def test_a_horizontal_speed_just_above_the_minimum_has_a_direction(self) -> None:
+        # A steep 5 m/s throw: 87 degrees leaves 0.26 m/s horizontally, and 89 degrees 0.09 m/s.
+        self.assert_angle(40.0, self.estimate(speed=5.0, direction_deg=40.0, launch_angle_deg=87.0).direction_deg)
+        self.assertIsNone(self.estimate(speed=5.0, direction_deg=40.0, launch_angle_deg=89.0).direction_deg)
+
+    def test_a_braking_throw_peaks_before_its_release(self) -> None:
+        result = self.estimate(speed=3.0, brake=0.3)
+        swing = self.gesture.swing_ms / 1000.0
+        times = [-swing * i / 1000.0 for i in range(1001)]
+        peak_s = max(times, key=lambda t: synthetic._progress(self.gesture, t))
+
+        self.assertLess(result.peak_time_ms, 0.0)
+        self.assertAlmostEqual(peak_s * 1000.0, result.peak_time_ms, delta=5.0)
+
+    def test_a_throw_that_does_not_brake_peaks_at_its_release(self) -> None:
+        self.assertEqual(0.0, self.estimate(speed=3.0).peak_time_ms)
+
+    def test_moving_the_release_to_the_speed_peak_gives_the_peak_speed(self) -> None:
+        recording = synthetic.recording(synthetic.Gesture(speed=3.0, brake=0.3))
+        plain = release.estimate(recording)
+
+        moved = release.at_speed_peak(recording)
+
+        self.assertEqual([], validate(moved))
+        self.assertEqual(recording["releaseTimeNs"] + round(plain.peak_time_ms * 1_000_000), moved["releaseTimeNs"])
+        self.assertAlmostEqual(plain.peak_speed, release.estimate(moved).speed, delta=plain.peak_speed * 0.01)
+        self.assertEqual(recording["releaseTimeNs"], synthetic.recording(synthetic.Gesture(speed=3.0, brake=0.3))["releaseTimeNs"])
+
     def test_a_still_recording_has_no_velocity_and_no_direction(self) -> None:
         result = self.estimate(speed=0.0, neutral_pose=TILTED)
 
@@ -256,14 +303,14 @@ class CalibratedTest(unittest.TestCase):
 
 
 class ReleaseReportTest(unittest.TestCase):
-    def run_report(self, recording: dict) -> tuple[int, str]:
+    def run_report(self, recording: dict, *options: str) -> tuple[int, str]:
         """Returns the exit code and the output of the report on recording."""
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "recording.json"
             path.write_text(json.dumps(recording), encoding="utf-8")
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
-                code = report.main([str(path)])
+                code = report.main([str(path), *options])
         return code, out.getvalue()
 
     def test_the_report_prints_the_estimate_of_a_usable_recording(self) -> None:
@@ -283,6 +330,13 @@ class ReleaseReportTest(unittest.TestCase):
 
         self.assertEqual(0, code)
         self.assertIn("against the calibration: direction +20.0 deg from the aim, bank +15.0 deg against the grip", out)
+
+    def test_the_report_at_the_peak_moves_the_release_to_the_speed_peak(self) -> None:
+        code, out = self.run_report(synthetic.recording(synthetic.Gesture(speed=3.0, brake=0.3)), "--at-peak")
+
+        self.assertEqual(0, code)
+        self.assertIn("release moved to the swing's speed peak", out)
+        self.assertRegex(out, r"release: (\d\.\d\d) m/s, .*; peak \1 m/s")
 
     def test_a_recording_without_the_rotation_vector_gets_no_estimate(self) -> None:
         recording = synthetic.recording(synthetic.Gesture())

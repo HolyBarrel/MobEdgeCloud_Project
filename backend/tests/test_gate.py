@@ -14,6 +14,7 @@ import json
 import math
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 import label_set
@@ -168,12 +169,26 @@ class GateTest(unittest.TestCase):
         self.assertEqual(["estimated throws per label"], self.failed())
         self.assertAlmostEqual(0.6, self.checks()["estimated throws per label"].value)
 
-    def test_the_thresholds_choose_the_judged_quantities(self) -> None:
-        self.set["neutral"] = [throw("neutral", 4.0, d) for d in (0.0, 30.0, -30.0)]
-        lenient = gate.Thresholds(power_quantity="speed", max_direction_spread_deg=40.0)
+    def test_the_thresholds_choose_the_judged_power(self) -> None:
+        # Gentle throws released as fast as the neutral ones, with lower peaks.
+        self.set["gentle"] = [
+            throw_set.Throw("gentle", "mock.json", (), replace(throw("gentle", speed).estimate, peak_speed=peak), 0.0, 0.0, 0.0)
+            for speed, peak in ((4.0, 3.0), (4.2, 3.1), (3.8, 2.9))
+        ]
 
-        self.assertIn("direction spread in deg", self.failed())
-        self.assertTrue(all(check.passed for check in self.checks(lenient).values()))
+        self.assertTrue(self.checks()["power separation"].passed)
+        self.assertFalse(self.checks(gate.Thresholds(power_quantity="speed"))["power separation"].passed)
+
+    def test_the_thresholds_choose_the_judged_direction(self) -> None:
+        # Left throws whose phone heading points right.
+        self.set["left"] = [
+            throw_set.Throw("left", "mock.json", (), t.estimate, t.direction_vs_neutral_deg, -20.0, 0.0)
+            for t in self.set["left"]
+        ]
+
+        self.assertTrue(self.checks()["direction sign"].passed)
+        by_heading = gate.Thresholds(direction_quantity="headingVsNeutralDeg")
+        self.assertFalse(self.checks(by_heading)["direction sign"].passed)
 
     def test_the_gate_is_written_with_a_verdict_per_check(self) -> None:
         self.set["hyzer"] = [throw("hyzer", bank=bank) for bank in (5.0, 6.0, 4.0)]

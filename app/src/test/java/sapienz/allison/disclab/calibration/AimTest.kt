@@ -135,7 +135,7 @@ class AimTest {
 
     @Test
     fun aConfirmLongAfterTheLastSteadyAimIsRejected() {
-        // Keeps the new heading too briefly to be steady: the window still holds the jump.
+        // Alternates the heading between 95 and 100 degrees, so the phone is never steady again.
         val tracker = AimTracker()
             .feed(0, 500) { mockPose(90.0, timeMs = it) }
             .feed(510, 1010) { mockPose(if (it % 20 == 0L) 95.0 else 100.0, timeMs = it) }
@@ -221,6 +221,68 @@ class AimTest {
 
     /** Returns the readout's heading, and fails when it has none. */
     private fun assertHeading(readout: AimReadout): Double = readout.headingDeg ?: throw AssertionError("the readout has no heading")
+
+    @Test
+    fun aSharedQuaternionGivesTheBackendsCameraAxis() {
+        // The same quaternion and angles are checked in backend/tests/test_release.py.
+        val axis = CameraAxis.of(RotationSample(0, 0.586824f, -0.492404f, -0.219846f, 0.604023f))
+
+        assertEquals(30.0, axis.headingDeg, 1e-3)
+        assertEquals(10.0, axis.elevationDeg, 1e-3)
+    }
+
+    @Test
+    fun aPhoneThatSettlesAfterMovingBecomesReady() {
+        val tracker = AimTracker()
+            .feed(0, 500) { mockPose(90.0, elevationDeg = 60.0, timeMs = it) }
+            .feed(510, 910) { mockPose(120.0, timeMs = it) }
+
+        assertEquals(StepStatus.READY, tracker.status)
+        assertEquals(120.0, tracker.confirmed().headingDeg, tolerance)
+    }
+
+    @Test
+    fun aHeadingJustPastTheSteadyLimitIsUnsteady() {
+        // Alternates the heading 1 degree either side of 90, 2 degrees apart.
+        val tracker = AimTracker().feed(0, 500) { mockPose(if (it % 20 == 0L) 91.0 else 89.0, timeMs = it) }
+
+        assertEquals(StepStatus.UNSTEADY, tracker.status)
+    }
+
+    @Test
+    fun aGapJustOverOneSecondRestartsTheWindow() {
+        val tracker = AimTracker()
+            .feed(0, 500) { mockPose(90.0, timeMs = it) }
+            .feed(1_510, 1_600) { mockPose(90.0, timeMs = it) }
+
+        assertEquals(StepStatus.UNSTEADY, tracker.status)
+    }
+
+    @Test
+    fun aZeroOrNonFiniteSampleIsIgnored() {
+        val tracker = AimTracker().feed(0, 500) { mockPose(90.0, timeMs = it) }
+
+        tracker.add(RotationSample(510_000_000, 0f, 0f, 0f, 0f))
+        tracker.add(RotationSample(520_000_000, Float.NaN, 0f, 0f, 1f))
+
+        assertEquals(StepStatus.READY, tracker.status)
+        assertEquals(90.0, tracker.confirmed().headingDeg, tolerance)
+    }
+
+    @Test
+    fun theReadoutStillHasAHeadingAt25DegreesElevation() {
+        val aim = AimReference(headingDeg = 120.0, elevationDeg = 0.0, takenAtNs = 0)
+
+        assertEquals(10.0, assertHeading(AimReadout.of(aim, mockPose(130.0, elevationDeg = 25.0, timeMs = 1_000))), tolerance)
+    }
+
+    @Test
+    fun theReadoutAsksForANewAimAfterTwoAndAHalfMinutes() {
+        val aim = AimReference(headingDeg = 120.0, elevationDeg = 0.0, takenAtNs = 0)
+
+        assertEquals(false, AimReadout.of(aim, mockPose(120.0, timeMs = 149_999)).refreshDue)
+        assertEquals(true, AimReadout.of(aim, mockPose(120.0, timeMs = 150_000)).refreshDue)
+    }
 
     @Test
     fun wrappingKeepsAnglesInTheHalfOpenRange() {

@@ -16,6 +16,7 @@ Frame, units and signs:
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass
 
 import numpy as np
@@ -43,8 +44,9 @@ class Release:
     bank_deg is the tilt of the disc about the launch direction at the release. The three angles
     that need a direction are None below the minimum speed, and heading_deg is None when the
     rotation has no part about the vertical. orientation is the phone's orientation at the
-    release as a quaternion. gravity is the mean specific force of the still window in m/s^2, and
-    integrated_ms is the time from the start of the integration to the release.
+    release as a quaternion. gravity is the mean specific force of the still window in m/s^2,
+    integrated_ms is the time from the start of the integration to the release, and peak_time_ms
+    is the time of the peak speed in ms relative to the release, at most 0.
     """
 
     velocity: tuple[float, float, float]
@@ -57,6 +59,7 @@ class Release:
     orientation: tuple[float, float, float, float]
     gravity: tuple[float, float, float]
     integrated_ms: float
+    peak_time_ms: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -146,6 +149,9 @@ def estimate(
     velocity = velocity_at(0.0)
     speed = float(np.linalg.norm(velocity))
     before_release = np.linalg.norm(velocities[moving_times <= 0.0], axis=1)
+    peak_time_ms = 0.0
+    if before_release.size and before_release.max() > speed:
+        peak_time_ms = float(moving_times[moving_times <= 0.0][int(np.argmax(before_release))] * 1000.0)
     window = np.linspace(max(-direction_window_ns / 1e9, moving_times[0]), 0.0, 41)
     mean_velocity = velocity_at(window).mean(axis=0)
     horizontal_speed = float(np.hypot(mean_velocity[0], mean_velocity[1]))
@@ -177,4 +183,22 @@ def estimate(
         orientation=tuple(float(v) for v in at_release),
         gravity=tuple(float(v) for v in gravity),
         integrated_ms=float(-start * 1000.0),
+        peak_time_ms=peak_time_ms,
     )
+
+
+def at_speed_peak(recording: dict) -> dict:
+    """Returns a copy of a valid, usable recording with its release moved to the swing's speed peak.
+
+    The samples after the moved release's tail limit are left out. Raises ValueError when the
+    motion cannot be analyzed.
+    """
+    offset_ns = round(estimate(recording).peak_time_ms * 1_000_000)
+    moved = copy.deepcopy(recording)
+    moved["releaseTimeNs"] += offset_ns
+    limit = moved["releaseTimeNs"] + moved["tailNs"]
+    for stream in moved["streams"]:
+        keep = [i for i, t in enumerate(stream["timestampsNs"]) if t <= limit]
+        stream["timestampsNs"] = [stream["timestampsNs"][i] for i in keep]
+        stream["values"] = [stream["values"][i] for i in keep]
+    return moved

@@ -75,6 +75,19 @@ class QualityTest(unittest.TestCase):
         self.assertEqual(0, result.clipped["gyroscope"])
         self.assertAlmostEqual(0.97, result.peak_fraction["gyroscope"])
 
+    def test_clipping_before_the_press_does_not_count(self) -> None:
+        self.sample("accelerometer", 9_700)[0] = 100.0
+
+        result = quality.check(self.recording)
+
+        self.assertTrue(result.usable)
+        self.assertEqual(0, result.clipped["accelerometer"])
+
+    def test_a_sample_at_exactly_the_clip_fraction_is_clipped(self) -> None:
+        self.sample("gyroscope", 10_540)[2] = 98.0
+
+        self.assertEqual(1, quality.check(self.recording).clipped["gyroscope"])
+
     def test_clipping_after_the_release_does_not_count(self) -> None:
         self.sample("accelerometer", 10_700)[0] = 100.0
 

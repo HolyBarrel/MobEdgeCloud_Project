@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
                     when (step.kind) {
                         StepKind.AIM -> AimScreen(
                             step = step,
+                            onPreviewChange = viewModel::onAimPreviewChange,
                             onConfirm = viewModel::onStepConfirm,
                             onCancel = viewModel::onStepCancel,
                         )

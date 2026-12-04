@@ -1,5 +1,7 @@
 package sapienz.allison.disclab.calibration
 
+import sapienz.allison.disclab.capture.RotationSample
+
 /** Timing shared by the calibration steps; times are in ns (elapsedRealtimeNanos base). */
 object Steadiness {
     /** Time over which a pose must stay steady. */
@@ -83,6 +85,12 @@ data class CalibrationStep(
     val status: StepStatus,
     val canConfirm: Boolean = false,
 )
+
+/** Returns true when this sample's quaternion is finite and not zero. */
+internal fun RotationSample.isUsable(): Boolean {
+    val squared = x * x + y * y + z * z + w * w
+    return squared.isFinite() && squared > 1e-6f
+}
 
 /** Returns [degrees] as the same angle in [−180, 180). */
 fun wrapDegrees(degrees: Double): Double = ((degrees + 180.0) % 360.0 + 360.0) % 360.0 - 180.0

@@ -106,4 +106,40 @@ class GripTest {
         assertEquals(StepStatus.READY, tracker.status)
         assertEquals(35.0, tracker.confirmed().screenTiltDeg, tolerance)
     }
+
+    @Test
+    fun aSharedQuaternionGivesTheBackendsDiscUpAxis() {
+        // The same quaternion and axis are checked in backend/tests/test_release.py.
+        val grip = GripTracker().feed(0, 500) { RotationSample(it * 1_000_000, 0.586824f, -0.492404f, -0.219846f, 0.604023f) }
+            .confirmed()
+
+        assertArrayEquals(doubleArrayOf(0.336825, 0.925416, -0.173648), grip.discUp, 1e-5)
+    }
+
+    @Test
+    fun aSteadyGripAveragesItsSamplesWhateverTheirSign() {
+        // Alternates the tilt 0.5 degrees either side of 35 and negates the quaternions at 35.5 degrees.
+        val tracker = GripTracker().feed(0, 500) {
+            if (it % 20 == 0L) {
+                mockOrientation(tiltDeg = 34.5, timeMs = it)
+            } else {
+                val q = mockOrientation(tiltDeg = 35.5, timeMs = it)
+                RotationSample(q.timeNs, -q.x, -q.y, -q.z, -q.w)
+            }
+        }
+
+        assertEquals(StepStatus.READY, tracker.status)
+        assertEquals(35.0, tracker.confirmed().screenTiltDeg, 0.05)
+    }
+
+    @Test
+    fun aZeroOrNonFiniteSampleIsIgnored() {
+        val tracker = GripTracker().feed(0, 500) { mockOrientation(tiltDeg = 35.0, timeMs = it) }
+
+        tracker.add(RotationSample(510_000_000, 0f, 0f, 0f, 0f))
+        tracker.add(RotationSample(520_000_000, Float.NaN, 0f, 0f, 1f))
+
+        assertEquals(StepStatus.READY, tracker.status)
+        assertEquals(35.0, tracker.confirmed().screenTiltDeg, tolerance)
+    }
 }

@@ -143,6 +143,12 @@ class MainViewModel(
     /** Whether a volume-down press that confirmed a calibration step is still held. */
     private var calibrationKeyHeld = false
 
+    /** Whether the aim step shows the camera preview. */
+    private var aimPreviewShown = false
+
+    /** Calibration in effect at the press of the throw being recorded. */
+    private var throwCalibration = RecordingCalibration(aim = null, grip = null)
+
     /** Whether the device has a game rotation vector sensor. */
     private val hasRotationSensor =
         recorder.sensors.any { it.stream == MotionStream.GAME_ROTATION_VECTOR && it.details != null }
@@ -206,6 +212,12 @@ class MainViewModel(
         publishStep()
     }
 
+    /** Records whether the aim step shows the camera preview; the aim can be confirmed only while it does. */
+    fun onAimPreviewChange(shown: Boolean) {
+        aimPreviewShown = shown
+        publishStep()
+    }
+
     /** Passes the recorder's newest orientation sample to the open step and the readout; called once per frame. */
     fun onFrame() {
         val sample = recorder.latestRotation()
@@ -226,7 +238,7 @@ class MainViewModel(
         val gripStep = gripTracker
         when {
             aimStep != null -> {
-                val aim = aimStep.confirm() ?: return
+                val aim = aimStep.confirm()?.takeIf { aimPreviewShown } ?: return
                 aimTracker = null
                 gripTracker = if (stepCount == 2) GripTracker() else null
                 readoutAtNs = null
@@ -314,7 +326,14 @@ class MainViewModel(
         val aim = aimTracker
         val grip = gripTracker
         val step = when {
-            aim != null -> CalibrationStep(StepKind.AIM, 1, stepCount, status(aim.status), canConfirm(aim.confirm()))
+            aim != null -> CalibrationStep(
+                StepKind.AIM,
+                1,
+                stepCount,
+                status(aim.status),
+                canConfirm(aim.confirm()?.takeIf { aimPreviewShown }),
+            )
+
             grip != null -> CalibrationStep(StepKind.GRIP, 2, 2, status(grip.status), canConfirm(grip.confirm()))
             else -> null
         }
@@ -368,6 +387,7 @@ class MainViewModel(
         return when {
             after.phase is CapturePhase.Recording -> {
                 keyClockOffsetNs = recorder.keyClockOffsetNs()
+                throwCalibration = currentCalibration()
                 recorder.beginGesture(KeyClock.toSampleClockNs(after.phase.pressTimeMs, keyClockOffsetNs))
                 _uiState.value.lastRecording
             }
@@ -386,11 +406,10 @@ class MainViewModel(
     }
 
     /**
-     * Finishes the recorder's gesture, stores its recording, with the calibration in effect, and the
-     * recording's JSON text for [captured] and returns its summary.
+     * Finishes the recorder's gesture, stores its recording, with the calibration in effect at the
+     * press, and the recording's JSON text for [captured] and returns its summary.
      */
     private fun record(captured: ThrowOutcome.Captured): RecordingSummary {
-        val state = _uiState.value
         val samples = recorder.finishGesture()
         val recording = RecordingBuilder.build(
             recordingId = newRecordingId(),
@@ -402,15 +421,21 @@ class MainViewModel(
             keyClockOffsetNs = keyClockOffsetNs,
             sensors = recorder.sensors,
             samples = samples,
-            calibration = RecordingCalibration(
-                aim = state.aim?.let { AimRecord(it.headingDeg, it.elevationDeg, it.takenAtNs) },
-                grip = state.grip?.let { GripRecord(it.x, it.y, it.z, it.w, it.takenAtNs) },
-            ),
+            calibration = throwCalibration,
         )
         val json = RecordingJson.encode(recording)
         lastRecording = recording
         lastRecordingJson = json
         return RecordingSummary.of(recording, samples, json.encodeToByteArray().size)
+    }
+
+    /** Returns the calibration in effect, as a recording holds it. */
+    private fun currentCalibration(): RecordingCalibration {
+        val state = _uiState.value
+        return RecordingCalibration(
+            aim = state.aim?.let { AimRecord(it.headingDeg, it.elevationDeg, it.takenAtNs) },
+            grip = state.grip?.let { GripRecord(it.x, it.y, it.z, it.w, it.takenAtNs) },
+        )
     }
 
     /** Replaces [phaseTimer] with the timer of [phase], if it has one. */

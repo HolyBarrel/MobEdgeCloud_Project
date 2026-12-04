@@ -92,6 +92,18 @@ class InspectRecordingTest(unittest.TestCase):
     def test_a_version_2_recording_without_an_aim_or_a_grip_is_valid(self) -> None:
         self.assertEqual([], self.broken(lambda r: r.update(calibration={"aim": None, "grip": None})))
 
+    def test_implausible_calibration_values_are_problems(self) -> None:
+        self.assert_one_problem(
+            lambda r: r["calibration"]["aim"].update(headingDeg=180.0), "headingDeg 180.0 lies outside [-180, 180)"
+        )
+        self.assert_one_problem(lambda r: r["calibration"]["grip"].update(w=2.0), "the quaternion's length is 2.0000, not 1")
+        self.assert_one_problem(
+            lambda r: r["calibration"]["aim"].update(takenAtNs=r["pressTimeNs"] + 1), "calibration aim: taken after the press"
+        )
+        self.assert_one_problem(
+            lambda r: r["calibration"]["grip"].update(takenAtNs=r["pressTimeNs"] + 1), "calibration grip: taken after the press"
+        )
+
     def test_a_missing_or_unknown_calibration_field_is_a_problem(self) -> None:
         self.assert_one_problem(lambda r: r["calibration"]["aim"].pop("takenAtNs"), "calibration aim: field 'takenAtNs' is missing")
         self.assert_one_problem(lambda r: r["calibration"]["grip"].update(v=1.0), "calibration grip: unknown field 'v'")

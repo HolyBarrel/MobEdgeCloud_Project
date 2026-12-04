@@ -33,9 +33,12 @@ class GripTracker {
     var status = StepStatus.WAITING
         private set
 
-    /** Adds [sample] and updates [status]; ignores a sample that is not newer than the newest one. */
+    /**
+     * Adds [sample] and updates [status]; ignores a sample that is not newer than the newest one or
+     * whose quaternion is zero or not finite.
+     */
     fun add(sample: RotationSample) {
-        if (!window.add(sample.timeNs, unit(sample))) return
+        if (!sample.isUsable() || !window.add(sample.timeNs, unit(sample))) return
         status = evaluate(sample.timeNs)
     }
 
@@ -57,7 +60,7 @@ class GripTracker {
         val quaternions = window.values
         val ups = quaternions.map { discUp(it[0], it[1], it[2], it[3]) }
         val newest = ups.last()
-        if (!window.covered || ups.any { angleDeg(it, newest) > STEADY_LIMIT_DEG }) return StepStatus.UNSTEADY
+        if (!window.covered || !ups.all { angleDeg(it, newest) <= STEADY_LIMIT_DEG }) return StepStatus.UNSTEADY
         val first = quaternions.first()
         // Sums the quaternions with the sign of the first, which stands for the same rotation.
         val sum = DoubleArray(4)

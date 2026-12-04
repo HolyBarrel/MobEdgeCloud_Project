@@ -6,6 +6,7 @@ This module needs only the standard library.
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 # The format versions this module reads.
@@ -163,14 +164,26 @@ def _check_samples(stream: dict, recording: dict, where: str, problems: list[str
         )
 
 
-def _check_calibration(calibration: dict, problems: list[str]) -> None:
-    """Adds the problems of the calibration object of a version 2 recording."""
+def _check_calibration(calibration: dict, press_ns: int, problems: list[str]) -> None:
+    """Adds the problems of the calibration object of a version 2 recording pressed at press_ns.
+
+    The aim's heading lies in [-180, 180), the grip's quaternion is within 0.001 of unit length,
+    and both were taken at or before the press.
+    """
     if not _check_fields(calibration, _CALIBRATION_FIELDS, "calibration", problems):
         return
-    if calibration["aim"] is not None:
-        _check_fields(calibration["aim"], _AIM_FIELDS, "calibration aim", problems)
-    if calibration["grip"] is not None:
-        _check_fields(calibration["grip"], _GRIP_FIELDS, "calibration grip", problems)
+    aim, grip = calibration["aim"], calibration["grip"]
+    if aim is not None and _check_fields(aim, _AIM_FIELDS, "calibration aim", problems):
+        if not -180.0 <= aim["headingDeg"] < 180.0:
+            problems.append(f"calibration aim: headingDeg {aim['headingDeg']} lies outside [-180, 180)")
+        if aim["takenAtNs"] > press_ns:
+            problems.append("calibration aim: taken after the press")
+    if grip is not None and _check_fields(grip, _GRIP_FIELDS, "calibration grip", problems):
+        length = math.sqrt(sum(grip[axis] ** 2 for axis in "xyzw"))
+        if abs(length - 1.0) > 0.001:
+            problems.append(f"calibration grip: the quaternion's length is {length:.4f}, not 1")
+        if grip["takenAtNs"] > press_ns:
+            problems.append("calibration grip: taken after the press")
 
 
 def validate(recording: object) -> list[str]:
@@ -189,7 +202,7 @@ def validate(recording: object) -> list[str]:
     if not _check_fields(recording, fields, "recording", problems):
         return problems
     if version == 2:
-        _check_calibration(recording["calibration"], problems)
+        _check_calibration(recording["calibration"], recording["pressTimeNs"], problems)
     _check_fields(recording["app"], _APP_FIELDS, "app", problems)
     _check_fields(recording["device"], _DEVICE_FIELDS, "device", problems)
     time_base = recording["timeBase"]

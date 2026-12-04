@@ -9,11 +9,14 @@ each label, with the direction, the heading and the bank against the mean of the
 neutral. It writes the figures to report.json and a plot to report.png in the folder. With --gate
 it also judges the set against the feasibility gate of disclab.gate.
 
+With --at-peak every recording's release is moved to its swing's speed peak before the analysis,
+and a set's files are report-peak.json and report-peak.png.
+
 Angles use the frame and the signs of disclab.release. The plot needs matplotlib
 (tools/requirements.txt).
 
 Usage:
-    python backend/report.py RECORDING.json|SET_FOLDER [...] [--no-plot] [--gate]
+    python backend/report.py RECORDING.json|SET_FOLDER [...] [--no-plot] [--gate] [--at-peak]
 
 The exit code is 0 when every recording file is valid, usable and estimated, and every set has an
 estimated throw, a plot unless --no-plot is given, and no failed check with --gate. It is 1
@@ -140,14 +143,19 @@ def _angle(value: float | None) -> str:
     return "-" if value is None else f"{round(value, 1) + 0.0:+.1f}"
 
 
-def format_set(folder: Path, result: throw_set.SetReport) -> str:
-    """Returns the report of a set as text, with speeds in m/s and angles in degrees."""
+def format_set(folder: Path, result: throw_set.SetReport, at_peak: bool = False) -> str:
+    """Returns the report of a set as text, with speeds in m/s and angles in degrees.
+
+    at_peak says that every release was moved to its swing's speed peak.
+    """
     estimated = [throw for throw in result.throws if throw.estimate is not None]
     left_out = [throw for throw in result.throws if throw.estimate is None]
     lines = [
         f"{folder}: {len(result.throws)} recordings in {len(result.labels)} labels, "
         f"{len(estimated)} estimated, {len(left_out)} left out, {result.neutral_count} neutral",
     ]
+    if at_peak:
+        lines.append("  each release is moved to its swing's speed peak")
     if result.neutral_count:
         lines.append("  direction, heading and bank are against the mean of the neutral throws")
     else:
@@ -229,8 +237,11 @@ def format_gate(result: throw_set.SetReport, thresholds: gate.Thresholds = gate.
     return "\n".join(lines)
 
 
-def set_figures(result: throw_set.SetReport) -> dict:
-    """Returns the report of a set as plain values, with speeds in m/s and angles in degrees."""
+def set_figures(result: throw_set.SetReport, at_peak: bool = False) -> dict:
+    """Returns the report of a set as plain values, with speeds in m/s and angles in degrees.
+
+    at_peak says that every release was moved to its swing's speed peak.
+    """
     recordings = []
     for throw in result.throws:
         entry = {"label": throw.label, "file": f"{throw.label}/{throw.name}", "problems": list(throw.problems)}
@@ -251,6 +262,7 @@ def set_figures(result: throw_set.SetReport) -> dict:
         for summary in result.labels
     ]
     return {
+        "releaseAt": "speedPeak" if at_peak else "keyUp",
         "neutralThrows": result.neutral_count,
         "units": throw_set.QUANTITIES,
         "recordings": recordings,
@@ -325,8 +337,21 @@ def plot_set(result: throw_set.SetReport, png_path: Path, title: str) -> None:
     plt.close(fig)
 
 
-def report_file(path: Path) -> bool:
-    """Prints the report of the recording at path; returns True when it has a problem."""
+def moved_to_peak(recording: object) -> object:
+    """Returns a valid, usable recording with its release moved to its swing's speed peak, and any other value as it is."""
+    if validate(recording) or not quality.check(recording).usable:
+        return recording
+    try:
+        return release.at_speed_peak(recording)
+    except ValueError:
+        return recording
+
+
+def report_file(path: Path, at_peak: bool = False) -> bool:
+    """Prints the report of the recording at path; returns True when it has a problem.
+
+    With at_peak the release is moved to the swing's speed peak before the estimate.
+    """
     try:
         recording = load(path)
     except (OSError, ValueError) as error:
@@ -343,6 +368,10 @@ def report_file(path: Path) -> bool:
     if not result.usable:
         return True
     try:
+        if at_peak:
+            peak_ms = release.estimate(recording).peak_time_ms
+            recording = release.at_speed_peak(recording)
+            print(f"  release moved to the swing's speed peak, {-peak_ms:.0f} ms before the key-up")
         plain = release.estimate(recording)
         print(format_release(plain, release.calibrated(recording, plain)))
     except ValueError as error:
@@ -351,19 +380,24 @@ def report_file(path: Path) -> bool:
     return False
 
 
-def report_set(folder: Path, no_plot: bool, with_gate: bool = False) -> bool:
+def report_set(folder: Path, no_plot: bool, with_gate: bool = False, at_peak: bool = False) -> bool:
     """Prints the report of the set in folder and writes its files; returns True for a problem.
 
-    With with_gate it also prints the gate's checks, and a failed check is a problem.
+    With with_gate it also prints the gate's checks, and a failed check is a problem. With at_peak
+    every release is moved to its swing's speed peak, and the files are report-peak.json and
+    report-peak.png.
     """
     recordings = load_set(folder)
     if not recordings:
         print(f"{folder}: no recordings in label subfolders", file=sys.stderr)
         return True
+    if at_peak:
+        recordings = [(label, name, moved_to_peak(value)) for label, name, value in recordings]
     result = throw_set.analyze(recordings)
-    print(format_set(folder, result))
-    json_path = folder / "report.json"
-    json_path.write_text(json.dumps(set_figures(result), indent=2), encoding="utf-8")
+    print(format_set(folder, result, at_peak))
+    stem = "report-peak" if at_peak else "report"
+    json_path = folder / f"{stem}.json"
+    json_path.write_text(json.dumps(set_figures(result, at_peak), indent=2), encoding="utf-8")
     print(f"  figures: {json_path}")
     if not any(throw.estimate is not None for throw in result.throws):
         print("  no throw could be estimated", file=sys.stderr)
@@ -374,9 +408,9 @@ def report_set(folder: Path, no_plot: bool, with_gate: bool = False) -> bool:
         failed = not all(check.passed for check in gate.evaluate(result))
     if no_plot:
         return failed
-    png_path = folder / "report.png"
+    png_path = folder / f"{stem}.png"
     try:
-        plot_set(result, png_path, title=folder.name)
+        plot_set(result, png_path, title=f"{folder.name}, release at the speed peak" if at_peak else folder.name)
     except ImportError:
         print(
             "  no plot: matplotlib is not installed; install tools/requirements.txt or pass --no-plot",
@@ -395,11 +429,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("paths", nargs="+", type=Path, metavar="RECORDING.json|SET_FOLDER")
     parser.add_argument("--no-plot", action="store_true", help="skip the PNG plot of a set")
     parser.add_argument("--gate", action="store_true", help="judge each set against the feasibility gate")
+    parser.add_argument("--at-peak", action="store_true", help="move each release to its swing's speed peak")
     args = parser.parse_args(argv)
 
     failed = False
     for path in args.paths:
-        problem = report_set(path, args.no_plot, args.gate) if path.is_dir() else report_file(path)
+        if path.is_dir():
+            problem = report_set(path, args.no_plot, args.gate, args.at_peak)
+        else:
+            problem = report_file(path, args.at_peak)
         failed = failed or problem
     return 1 if failed else 0
 

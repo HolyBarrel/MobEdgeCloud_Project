@@ -150,6 +150,17 @@ class ThrowSetTest(unittest.TestCase):
         self.assertIsNone(values["directionVsAimDeg"])
         self.assertIsNone(values["bankVsGripDeg"])
 
+    def test_neutral_directions_across_the_half_turn_have_a_circular_mean(self) -> None:
+        result = throw_set.analyze(
+            [
+                ("neutral", "a.json", mock(direction_deg=175.0)),
+                ("neutral", "b.json", mock(direction_deg=-175.0)),
+                ("left", "l.json", mock(direction_deg=-160.0)),
+            ]
+        )
+
+        self.assertAlmostEqual(20.0, result.throws[2].direction_vs_neutral_deg, delta=0.1)
+
     def test_a_direction_across_the_half_turn_is_wrapped(self) -> None:
         result = throw_set.analyze(
             [("neutral", "n.json", mock(direction_deg=170.0)), ("left", "l.json", mock(direction_deg=-170.0))]

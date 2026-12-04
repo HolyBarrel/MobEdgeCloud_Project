@@ -30,6 +30,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,12 +60,19 @@ private enum class CameraAccess { ASKING, GRANTED, DENIED }
 
 /**
  * Full-screen aim step: the back camera's preview with a crosshair at its center, and below it
- * [step]'s status and a confirm button. Asks for the camera permission when it opens, and
- * forwards the confirm button to [onConfirm] and the cancel button and back to [onCancel]. The
- * camera is open only while this composable is shown and the screen is started.
+ * [step]'s status and a confirm button. Asks for the camera permission when it opens, reports to
+ * [onPreviewChange] whether the preview is shown, and forwards the confirm button to [onConfirm]
+ * and the cancel button and back to [onCancel]. The camera is open only while this composable is
+ * shown and the screen is started.
  */
 @Composable
-fun AimScreen(step: CalibrationStep, onConfirm: () -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier) {
+fun AimScreen(
+    step: CalibrationStep,
+    onPreviewChange: (Boolean) -> Unit,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     var access by rememberSaveable {
         mutableStateOf(if (context.hasCameraPermission()) CameraAccess.GRANTED else CameraAccess.ASKING)
@@ -88,6 +96,12 @@ fun AimScreen(step: CalibrationStep, onConfirm: () -> Unit, onCancel: () -> Unit
     BackHandler(onBack = onCancel)
 
     val previewShown = access == CameraAccess.GRANTED && !cameraFailed
+    val previewChange by rememberUpdatedState(onPreviewChange)
+    // Reports the preview's state, and that it is gone when the aim step closes.
+    DisposableEffect(previewShown) {
+        previewChange(previewShown)
+        onDispose { previewChange(false) }
+    }
     Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
         when {
             access == CameraAccess.DENIED -> CameraDenied(

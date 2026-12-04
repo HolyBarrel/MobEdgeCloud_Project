@@ -57,9 +57,12 @@ class AimTracker {
     var status = StepStatus.WAITING
         private set
 
-    /** Adds [sample] and updates [status]; ignores a sample that is not newer than the newest one. */
+    /**
+     * Adds [sample] and updates [status]; ignores a sample that is not newer than the newest one or
+     * whose quaternion is zero or not finite.
+     */
     fun add(sample: RotationSample) {
-        if (!window.add(sample.timeNs, CameraAxis.of(sample))) return
+        if (!sample.isUsable() || !window.add(sample.timeNs, CameraAxis.of(sample))) return
         status = evaluate(sample.timeNs)
     }
 

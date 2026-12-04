@@ -20,6 +20,7 @@ import sapienz.allison.disclab.calibration.GripReference
 import sapienz.allison.disclab.calibration.GripTracker
 import sapienz.allison.disclab.calibration.StepKind
 import sapienz.allison.disclab.calibration.StepStatus
+import sapienz.allison.disclab.capture.AimRecord
 import sapienz.allison.disclab.capture.AppInfo
 import sapienz.allison.disclab.capture.CancelReason
 import sapienz.allison.disclab.capture.CaptureEvent
@@ -27,9 +28,11 @@ import sapienz.allison.disclab.capture.CaptureMachine
 import sapienz.allison.disclab.capture.CapturePhase
 import sapienz.allison.disclab.capture.CaptureState
 import sapienz.allison.disclab.capture.DeviceInfo
+import sapienz.allison.disclab.capture.GripRecord
 import sapienz.allison.disclab.capture.KeyClock
 import sapienz.allison.disclab.capture.MotionRecorder
 import sapienz.allison.disclab.capture.MotionStream
+import sapienz.allison.disclab.capture.RecordingCalibration
 import sapienz.allison.disclab.capture.RecordingBuilder
 import sapienz.allison.disclab.capture.RecordingJson
 import sapienz.allison.disclab.capture.RecordingStore
@@ -383,10 +386,11 @@ class MainViewModel(
     }
 
     /**
-     * Finishes the recorder's gesture, stores its recording and the recording's JSON text for
-     * [captured] and returns its summary.
+     * Finishes the recorder's gesture, stores its recording, with the calibration in effect, and the
+     * recording's JSON text for [captured] and returns its summary.
      */
     private fun record(captured: ThrowOutcome.Captured): RecordingSummary {
+        val state = _uiState.value
         val samples = recorder.finishGesture()
         val recording = RecordingBuilder.build(
             recordingId = newRecordingId(),
@@ -398,6 +402,10 @@ class MainViewModel(
             keyClockOffsetNs = keyClockOffsetNs,
             sensors = recorder.sensors,
             samples = samples,
+            calibration = RecordingCalibration(
+                aim = state.aim?.let { AimRecord(it.headingDeg, it.elevationDeg, it.takenAtNs) },
+                grip = state.grip?.let { GripRecord(it.x, it.y, it.z, it.w, it.takenAtNs) },
+            ),
         )
         val json = RecordingJson.encode(recording)
         lastRecording = recording

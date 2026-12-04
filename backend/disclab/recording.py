@@ -1,4 +1,4 @@
-"""Loads and validates DiscLab throw recordings in format version 1.
+"""Loads and validates DiscLab throw recordings in format versions 1 and 2.
 
 This module needs only the standard library.
 """
@@ -8,7 +8,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-FORMAT_VERSION = 1
+# The format versions this module reads.
+FORMAT_VERSIONS = (1, 2)
 CLOCK = "android.os.SystemClock.elapsedRealtimeNanos"
 
 # Names of the values of one sample, per stream.
@@ -27,6 +28,7 @@ _KINDS = {
     "object": lambda v: isinstance(v, dict),
     "array": lambda v: isinstance(v, list),
     "null": lambda v: v is None,
+    "object or null": lambda v: v is None or isinstance(v, dict),
 }
 _TOP_FIELDS = {
     "formatVersion": "integer",
@@ -41,7 +43,7 @@ _TOP_FIELDS = {
     "tailNs": "integer",
     "streams": "array",
     "missingStreams": "array",
-    "calibration": "null",
+    "calibration": "object",
 }
 _APP_FIELDS = {"versionName": "string", "versionCode": "integer"}
 _DEVICE_FIELDS = {
@@ -75,6 +77,11 @@ _SENSOR_FIELDS = {
     "minDelayUs": "integer",
     "requestedPeriodUs": "integer",
 }
+
+
+_CALIBRATION_FIELDS = {"aim": "object or null", "grip": "object or null"}
+_AIM_FIELDS = {"headingDeg": "number", "elevationDeg": "number", "takenAtNs": "integer"}
+_GRIP_FIELDS = {"x": "number", "y": "number", "z": "number", "w": "number", "takenAtNs": "integer"}
 
 
 def load(path: Path) -> object:
@@ -156,16 +163,33 @@ def _check_samples(stream: dict, recording: dict, where: str, problems: list[str
         )
 
 
+def _check_calibration(calibration: dict, problems: list[str]) -> None:
+    """Adds the problems of the calibration object of a version 2 recording."""
+    if not _check_fields(calibration, _CALIBRATION_FIELDS, "calibration", problems):
+        return
+    if calibration["aim"] is not None:
+        _check_fields(calibration["aim"], _AIM_FIELDS, "calibration aim", problems)
+    if calibration["grip"] is not None:
+        _check_fields(calibration["grip"], _GRIP_FIELDS, "calibration grip", problems)
+
+
 def validate(recording: object) -> list[str]:
-    """Returns the problems that keep recording from being valid format 1; empty when valid."""
+    """Returns the problems that keep recording from being valid format 1 or 2; empty when valid.
+
+    In version 1 the calibration is null; in version 2 it is an object with an aim and a grip,
+    each an object or null.
+    """
     if not isinstance(recording, dict):
         return ["the file does not hold a JSON object"]
     version = recording.get("formatVersion")
-    if _KINDS["integer"](version) and version != FORMAT_VERSION:
-        return [f"formatVersion is {version}, but this script reads version {FORMAT_VERSION}"]
+    if _KINDS["integer"](version) and version not in FORMAT_VERSIONS:
+        return [f"formatVersion is {version}, but this script reads versions 1 and 2"]
     problems: list[str] = []
-    if not _check_fields(recording, _TOP_FIELDS, "recording", problems):
+    fields = dict(_TOP_FIELDS, calibration="null" if version == 1 else "object")
+    if not _check_fields(recording, fields, "recording", problems):
         return problems
+    if version == 2:
+        _check_calibration(recording["calibration"], problems)
     _check_fields(recording["app"], _APP_FIELDS, "app", problems)
     _check_fields(recording["device"], _DEVICE_FIELDS, "device", problems)
     time_base = recording["timeBase"]

@@ -147,11 +147,27 @@ class RecordingSummaryTest {
         val summary = summaryOf(mockSensors(ACCELEROMETER), samples)
 
         assertEquals("00000000-0000-4000-8000-000000000001", summary.recordingId)
-        assertEquals(1, summary.formatVersion)
+        assertEquals(2, summary.formatVersion)
         assertEquals(1_234, summary.jsonBytes)
         assertEquals(7_000L, summary.keyClockOffsetMs)
         assertEquals(2.0, summary.streams.single().meanLagMs!!, 0.0)
         assertEquals(4.0, summary.streams.single().maxLagMs!!, 0.0)
         assertEquals(2, summary.streams.single().dropped)
+    }
+
+    @Test
+    fun theSummarySaysWhichCalibrationStepsTheRecordingHolds() {
+        val samples = listOf(mockSamples(ACCELEROMETER, listOf(MOCK_PRESS_NS, MOCK_RELEASE_NS)))
+        val none = RecordingSummary.of(mockRecording(mockSensors(ACCELEROMETER), samples), samples, 0)
+        val aimOnly = RecordingSummary.of(
+            mockRecording(mockSensors(ACCELEROMETER), samples, MOCK_CALIBRATION.copy(grip = null)),
+            samples,
+            0,
+        )
+        val both = RecordingSummary.of(mockRecording(mockSensors(ACCELEROMETER), samples, MOCK_CALIBRATION), samples, 0)
+
+        assertEquals(false to false, none.hasAim to none.hasGrip)
+        assertEquals(true to false, aimOnly.hasAim to aimOnly.hasGrip)
+        assertEquals(true to true, both.hasAim to both.hasGrip)
     }
 }

@@ -19,14 +19,15 @@ POWER_LABELS = ("gentle", "neutral", "strong")
 # The labels whose direction is judged.
 DIRECTION_LABELS = ("neutral", "left", "right")
 POWER_QUANTITIES = ("speed", "peakSpeed")
-DIRECTION_QUANTITIES = ("directionVsNeutralDeg", "headingVsNeutralDeg")
+DIRECTION_QUANTITIES = ("directionVsNeutralDeg", "headingVsNeutralDeg", "directionVsAimDeg")
+BANK_QUANTITIES = ("bankVsNeutralDeg", "bankVsGripDeg")
 
 
 @dataclass(frozen=True)
 class Thresholds:
     """The quantities and the limits of the gate.
 
-    power_quantity and direction_quantity name the quantities that are judged. The power's
+    power_quantity, direction_quantity and bank_quantity name the quantities that are judged. The power's
     variation is at most max_power_variation and its separation at least min_power_separation.
     The signs of the direction and of the bank are right in at least min_sign_fraction of the
     throws, and the direction's spread is at most max_direction_spread_deg. Every label has at
@@ -35,6 +36,7 @@ class Thresholds:
 
     power_quantity: str = "peakSpeed"
     direction_quantity: str = "directionVsNeutralDeg"
+    bank_quantity: str = "bankVsNeutralDeg"
     max_power_variation: float = 0.20
     min_power_separation: float = 2.0
     min_sign_fraction: float = 0.90
@@ -159,7 +161,7 @@ def evaluate(report: SetReport, thresholds: Thresholds = Thresholds()) -> tuple[
     values = samples(report)
     power = values[thresholds.power_quantity]
     direction = values[thresholds.direction_quantity]
-    bank = values["bankVsNeutralDeg"]
+    bank = values[thresholds.bank_quantity]
     return (
         Check("estimated throws per label", estimated_fraction(report),
               thresholds.min_estimated_fraction, at_most=False),

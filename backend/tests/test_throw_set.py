@@ -50,7 +50,7 @@ def mock_set() -> tuple[tuple[str, str, object], ...]:
         ("neutral", "n3.json", mock(direction_deg=8.0, speed=3.8)),
         ("right", "r1.json", mock(direction_deg=-10.0)),
         ("strong", "s1.json", mock(direction_deg=10.0, speed=8.0)),
-        ("strong", "s2.json", {"formatVersion": 2}),
+        ("strong", "s2.json", {"formatVersion": 3}),
         ("strong", "s3.json", restless()),
         ("hyzer", "h1.json", mock(direction_deg=10.0, bank_deg=-20.0)),
         ("turned", "t1.json", mock(direction_deg=10.0, yaw_deg=15.0)),
@@ -109,7 +109,7 @@ class ThrowSetTest(unittest.TestCase):
         invalid, unusable, strong = self.throw("s2.json"), self.throw("s3.json"), self.label("strong")
 
         self.assertIsNone(invalid.estimate)
-        self.assertIn("formatVersion is 2", invalid.problems[0])
+        self.assertIn("formatVersion is 3", invalid.problems[0])
         self.assertIsNone(unusable.estimate)
         self.assertIn("never still", unusable.problems[0])
         self.assertEqual(1, strong.count)
@@ -124,6 +124,31 @@ class ThrowSetTest(unittest.TestCase):
         self.assertIsNone(result.throws[0].bank_vs_neutral_deg)
         self.assertIsNone(result.labels[0].stats["directionVsNeutralDeg"])
         self.assertAlmostEqual(5.0, result.labels[0].stats["speed"][0], delta=0.02)
+
+    def test_a_calibrated_set_is_measured_against_its_aim_and_grip(self) -> None:
+        def calibrated(**changes) -> dict:
+            gesture = synthetic.Gesture(neutral_pose=TILTED, **changes)
+            return synthetic.recording(gesture, synthetic.calibration(gesture, aim_heading_deg=10.0))
+
+        result = throw_set.analyze(
+            [
+                ("left", "l.json", calibrated(direction_deg=35.0)),
+                ("right", "r.json", calibrated(direction_deg=-15.0)),
+                ("hyzer", "h.json", calibrated(direction_deg=10.0, bank_deg=-20.0)),
+            ]
+        )
+        values = {throw.name: throw.values() for throw in result.throws}
+
+        self.assertAlmostEqual(25.0, values["l.json"]["directionVsAimDeg"], delta=0.1)
+        self.assertAlmostEqual(-25.0, values["r.json"]["directionVsAimDeg"], delta=0.1)
+        self.assertAlmostEqual(-20.0, values["h.json"]["bankVsGripDeg"], delta=0.1)
+        self.assertIsNone(values["l.json"]["directionVsNeutralDeg"])
+
+    def test_an_uncalibrated_set_has_nothing_against_a_calibration(self) -> None:
+        values = self.throw("l1.json").values()
+
+        self.assertIsNone(values["directionVsAimDeg"])
+        self.assertIsNone(values["bankVsGripDeg"])
 
     def test_a_direction_across_the_half_turn_is_wrapped(self) -> None:
         result = throw_set.analyze(
@@ -158,7 +183,7 @@ class SetReportTest(unittest.TestCase):
 
         self.assertEqual(0, code, err)
         self.assertIn("11 recordings in 6 labels, 9 estimated, 2 left out, 3 neutral", out)
-        self.assertIn("strong/s2.json: formatVersion is 2", out)
+        self.assertIn("strong/s2.json: formatVersion is 3", out)
         self.assertIn("per label, mean (std):", out)
         self.assertFalse(plotted)
         self.assertEqual(3, figures["neutralThrows"])
@@ -186,7 +211,7 @@ class SetReportTest(unittest.TestCase):
         self.assertIsNone(figures)
 
     def test_a_set_without_an_estimated_throw_gives_exit_code_1(self) -> None:
-        code, out, err, figures, plotted = self.run_report([("strong", "s2.json", {"formatVersion": 2})])
+        code, out, err, figures, plotted = self.run_report([("strong", "s2.json", {"formatVersion": 3})])
 
         self.assertEqual(1, code)
         self.assertIn("1 recordings in 1 labels, 0 estimated, 1 left out, 0 neutral", out)

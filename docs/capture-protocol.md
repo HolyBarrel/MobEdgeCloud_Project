@@ -49,6 +49,15 @@ Two rounds are the least that give each label a spread. More rounds give steadie
 
 The pilot set fixes how the gate's metrics are calculated and what their limits are. The held-out set is a second set from another session. It is analyzed only after the limits are committed in `backend/disclab/gate.py`.
 
+## A calibrated set
+
+A calibrated set measures each throw against the app's calibration instead of against the set's neutral throws. It is 10 throws: 2 rounds of neutral, left, right, hyzer and anhyzer, in that order.
+
+1. Tap **Calibrate**: aim at the landmark and press volume-down, then take the throwing grip with the disc flat and press volume-down.
+2. Switch on "Developer export", arm capture, and throw the 10 throws, exporting each one. When the app asks to aim again, tap **Aim again**, which keeps the grip, and aim from the same spot.
+3. Copy the files into `recordings/<set>/` and sort them: `tools/.venv/Scripts/python backend/label_set.py recordings/<set> --labels neutral,left,right,hyzer,anhyzer`.
+4. Report the set: `tools/.venv/Scripts/python backend/report.py recordings/<set> --gate`. The columns `dir/aim` and `bank/grip` hold each throw's direction against the aim and bank against the grip, and the gate's candidate lines give their sign fractions.
+
 ## A capture at rest
 
 One capture with the phone lying on a table, with volume-down held for about three seconds, gives the sensors' own noise. Keep it outside the sets, directly in `recordings/`.

@@ -1,4 +1,4 @@
-"""Inspects DiscLab throw recordings in format version 1.
+"""Inspects DiscLab throw recordings in format versions 1 and 2.
 
 Validates each recording, prints a summary of its streams and saves a plot of the gesture as a
 PNG next to the input file.
@@ -59,6 +59,18 @@ def summarize(recording: dict) -> dict:
     return {"heldMs": (release - press) / 1e6, "streams": streams}
 
 
+def calibration_text(calibration: dict | None) -> str:
+    """Returns the calibration of a valid recording as text, with angles in degrees."""
+    if calibration is None:
+        return "none (format 1)"
+    aim, grip = calibration["aim"], calibration["grip"]
+    parts = [
+        "no aim" if aim is None else f"aim at {aim['headingDeg']:+.1f} deg, {aim['elevationDeg']:+.1f} deg from level",
+        "no grip" if grip is None else "grip set",
+    ]
+    return ", ".join(parts)
+
+
 def format_summary(path: Path, recording: dict) -> str:
     """Returns the summary of a valid recording as text."""
 
@@ -72,6 +84,7 @@ def format_summary(path: Path, recording: dict) -> str:
         f"  recording {recording['recordingId']}, created {recording['createdAtUtc']}",
         f"  device {device['manufacturer']} {device['model']}, Android {device['androidRelease']}",
         f"  held {summary['heldMs']:.0f} ms from press to release",
+        f"  calibration: {calibration_text(recording['calibration'])}",
         "  stream                samples  rate Hz  largest gap ms  mean gap ms"
         "  pre-roll ms  tail ms  before press  after release  dropped",
     ]
@@ -204,7 +217,7 @@ def plot(recording: dict, png_path: Path, title: str) -> None:
 def main(argv: list[str] | None = None) -> int:
     """Inspects the recordings named in argv; returns 0 when all are valid and plotted, else 1."""
     parser = argparse.ArgumentParser(
-        description="Validates, summarizes and plots DiscLab throw recordings (format version 1).",
+        description="Validates, summarizes and plots DiscLab throw recordings (format versions 1 and 2).",
     )
     parser.add_argument("recordings", nargs="+", type=Path, metavar="RECORDING.json")
     parser.add_argument("--no-plot", action="store_true", help="skip the PNG plot")

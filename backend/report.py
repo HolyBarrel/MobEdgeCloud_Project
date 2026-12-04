@@ -32,14 +32,19 @@ import numpy as np
 from disclab import gate, quality, release, throw_set
 from disclab.recording import STREAM_UNITS, load, validate
 
-# The panels of a set's plot: the quantity, its title and whether it is an angle around zero.
+# The panels of a set's plot: the quantity, its title, whether it is an angle around zero, and
+# the text of an empty panel.
+_NO_NEUTRAL = "no neutral throw to compare with"
+_NO_CALIBRATION = "no calibration in this set"
 _PANELS = [
-    ("speed", "Speed at the release (m/s)", False),
-    ("peakSpeed", "Peak speed before the release (m/s)", False),
-    ("launchAngleDeg", "Launch angle (deg)", True),
-    ("directionVsNeutralDeg", "Direction against neutral (deg, left is positive)", True),
-    ("headingVsNeutralDeg", "Phone heading against neutral (deg, left is positive)", True),
-    ("bankVsNeutralDeg", "Bank against neutral (deg, right edge down is positive)", True),
+    ("speed", "Speed at the release (m/s)", False, ""),
+    ("peakSpeed", "Peak speed before the release (m/s)", False, ""),
+    ("launchAngleDeg", "Launch angle (deg)", True, ""),
+    ("directionVsNeutralDeg", "Direction against neutral (deg, left is positive)", True, _NO_NEUTRAL),
+    ("headingVsNeutralDeg", "Phone heading against neutral (deg, left is positive)", True, _NO_NEUTRAL),
+    ("bankVsNeutralDeg", "Bank against neutral (deg, right edge down is positive)", True, _NO_NEUTRAL),
+    ("directionVsAimDeg", "Direction against the aim (deg, left is positive)", True, _NO_CALIBRATION),
+    ("bankVsGripDeg", "Bank against the grip (deg, right edge down is positive)", True, _NO_CALIBRATION),
 ]
 # Plot colors: one for the throws, and inks for everything else.
 _SERIES = "#257de0"
@@ -80,8 +85,8 @@ def format_quality(path: Path, recording: dict, result: quality.Quality) -> str:
     return "\n".join(lines)
 
 
-def format_release(result: release.Release) -> str:
-    """Returns the estimated release as text."""
+def format_release(result: release.Release, against: release.Calibrated | None = None) -> str:
+    """Returns the estimated release, and the release against the calibration when given, as text."""
 
     def angle(value: float | None) -> str:
         return "none" if value is None else f"{value:+.1f} deg"
@@ -99,6 +104,14 @@ def format_release(result: release.Release) -> str:
             f"{angle(result.bank_deg)}",
             f"  gravity in the still window: {vector(result.gravity)} m/s^2",
         ]
+        + (
+            []
+            if against is None
+            else [
+                f"  against the calibration: direction {angle(against.direction_vs_aim_deg)} from the aim, "
+                f"bank {angle(against.bank_vs_grip_deg)} against the grip"
+            ]
+        )
     )
 
 
@@ -142,7 +155,7 @@ def format_set(folder: Path, result: throw_set.SetReport) -> str:
 
     label_width = max([len("label")] + [len(throw.label) for throw in result.throws])
     name_width = max([len("file")] + [len(throw.name) for throw in estimated])
-    columns = ["speed", "peak", "launch", "direction", "heading", "bank"]
+    columns = ["speed", "peak", "launch", "direction", "heading", "bank", "dir/aim", "bank/grip"]
     if estimated:
         lines.append(
             f"  {'label':<{label_width}}  {'file':<{name_width}}  "
@@ -200,6 +213,9 @@ def format_gate(result: throw_set.SetReport, thresholds: gate.Thresholds = gate.
             f"    direction from {quantity}: sign {number(sign)}, "
             f"spread {number(gate.spread(values[quantity]))} deg"
         )
+    for quantity in gate.BANK_QUANTITIES:
+        sign = gate.bank_sign_fraction(values[quantity].get("hyzer", []), values[quantity].get("anhyzer", []))
+        lines.append(f"    bank from {quantity}: sign {number(sign)}")
     lines.append(
         f"  gate, with the power from {thresholds.power_quantity} and the direction from "
         f"{thresholds.direction_quantity}:"
@@ -257,9 +273,9 @@ def plot_set(result: throw_set.SetReport, png_path: Path, title: str) -> None:
     import matplotlib.pyplot as plt
 
     labels = [summary.label for summary in result.labels if summary.count]
-    fig, axes = plt.subplots(2, 3, figsize=(13, 7.5), layout="constrained")
+    fig, axes = plt.subplots(2, 4, figsize=(17, 7.5), layout="constrained")
     fig.patch.set_facecolor(_SURFACE)
-    for ax, (quantity, name, is_angle) in zip(axes.flat, _PANELS):
+    for ax, (quantity, name, is_angle, empty_text) in zip(axes.flat, _PANELS):
         ax.set_facecolor(_SURFACE)
         ax.set_title(name, loc="left", fontsize=9, color=_INK)
         ax.grid(True, axis="y", color=_GRID, linewidth=0.6)
@@ -290,7 +306,7 @@ def plot_set(result: throw_set.SetReport, png_path: Path, title: str) -> None:
         ax.set_xticks(range(len(labels)), ticks)
         ax.set_xlim(-0.6, len(labels) - 0.4)
         if not drawn:
-            ax.text(0.5, 0.5, "no neutral throw to compare with", transform=ax.transAxes,
+            ax.text(0.5, 0.5, empty_text, transform=ax.transAxes,
                     ha="center", va="center", color=_INK_SECONDARY, fontsize=9)
             continue
         # Keeps zero in view for an angle, and a least span, so equal values do not fill the panel.
@@ -327,7 +343,8 @@ def report_file(path: Path) -> bool:
     if not result.usable:
         return True
     try:
-        print(format_release(release.estimate(recording)))
+        plain = release.estimate(recording)
+        print(format_release(plain, release.calibrated(recording, plain)))
     except ValueError as error:
         print(f"  no estimate: {error}")
         return True

@@ -184,7 +184,7 @@ class ReportTest(unittest.TestCase):
         self.assertIn("clipped", out)
 
     def test_an_invalid_recording_gives_exit_code_1(self) -> None:
-        self.recording["formatVersion"] = 2
+        self.recording["formatVersion"] = 3
 
         code, out, err = self.run_report()
 

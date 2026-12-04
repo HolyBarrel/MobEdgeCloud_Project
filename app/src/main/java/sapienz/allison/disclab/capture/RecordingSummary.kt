@@ -50,6 +50,10 @@ data class RecordingSummary(
      * has its first timestamp at or before the press and its last at or after the release.
      */
     val pressAndReleaseInsideEveryStream: Boolean,
+    /** Whether the recording holds an aim. */
+    val hasAim: Boolean,
+    /** Whether the recording holds a grip. */
+    val hasGrip: Boolean,
     val streams: List<StreamSummary>,
 ) {
     companion object {
@@ -81,6 +85,8 @@ data class RecordingSummary(
                             times.first() <= recording.pressTimeNs &&
                             times.last() >= releaseNs
                     },
+                hasAim = recording.calibration.aim != null,
+                hasGrip = recording.calibration.grip != null,
                 streams = recording.streams.mapNotNull { stream ->
                     MotionStream.entries.firstOrNull { it.id == stream.stream }?.let { motionStream ->
                         summarize(

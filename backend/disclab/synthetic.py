@@ -1,4 +1,4 @@
-"""Makes synthetic recordings with a known release, in format version 1.
+"""Makes synthetic recordings with a known release, in format versions 1 and 2.
 
 The recordings are mocks: their motion comes from the formulas below, not from a phone. The phone
 rests in one pose, then swings for the last part of the hold. Frame, units and signs are those of
@@ -126,11 +126,24 @@ def _stream(name: str, unit: str, components: list[str], period_ns: int, maximum
     }
 
 
-def recording(gesture: Gesture = Gesture()) -> dict:
-    """Returns the mock recording of gesture."""
+def calibration(gesture: Gesture, aim_heading_deg: float, with_grip: bool = True) -> dict:
+    """Returns a version 2 calibration for gesture.
+
+    The aim at aim_heading_deg is level and taken 5 s before the press. The grip is the gesture's
+    neutral pose, taken 2 s before the press, or None without with_grip.
+    """
+    x, y, z, w = (float(v) for v in gesture.neutral_pose)
+    return {
+        "aim": {"headingDeg": aim_heading_deg, "elevationDeg": 0.0, "takenAtNs": PRESS_NS - 5_000 * MS},
+        "grip": {"x": x, "y": y, "z": z, "w": w, "takenAtNs": PRESS_NS - 2_000 * MS} if with_grip else None,
+    }
+
+
+def recording(gesture: Gesture = Gesture(), calibration: dict | None = None) -> dict:
+    """Returns the mock recording of gesture: version 2 with calibration, or version 1 without it."""
     release_ns = PRESS_NS + gesture.hold_ms * MS
     return {
-        "formatVersion": 1,
+        "formatVersion": 1 if calibration is None else 2,
         "recordingId": "00000000-0000-4000-8000-000000000001",
         "createdAtUtc": "1970-01-01T00:00:00Z",
         "app": {"versionName": "mock", "versionCode": 0},
@@ -159,5 +172,5 @@ def recording(gesture: Gesture = Gesture()) -> dict:
                     1.0, release_ns, lambda t: _orientation(gesture, t)),
         ],
         "missingStreams": [],
-        "calibration": None,
+        "calibration": calibration,
     }

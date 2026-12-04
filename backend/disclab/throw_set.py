@@ -25,6 +25,8 @@ QUANTITIES = {
     "directionVsNeutralDeg": "deg",
     "headingVsNeutralDeg": "deg",
     "bankVsNeutralDeg": "deg",
+    "directionVsAimDeg": "deg",
+    "bankVsGripDeg": "deg",
 }
 
 
@@ -36,7 +38,8 @@ class Throw:
     release without a reference. The direction and the heading against neutral are differences
     from the mean of the set's neutral throws, and the bank against neutral takes the mean neutral
     orientation at the release as the flat disc. The three are None when the set has no estimated
-    neutral throw or the release has no direction.
+    neutral throw or the release has no direction. calibrated is the release against the
+    recording's own calibration.
     """
 
     label: str
@@ -46,6 +49,7 @@ class Throw:
     direction_vs_neutral_deg: float | None = None
     heading_vs_neutral_deg: float | None = None
     bank_vs_neutral_deg: float | None = None
+    calibrated: release.Calibrated = release.Calibrated(None, None)
 
     def values(self) -> dict[str, float | None]:
         """Returns the summarized quantities of an estimated throw by name."""
@@ -56,6 +60,8 @@ class Throw:
             "directionVsNeutralDeg": self.direction_vs_neutral_deg,
             "headingVsNeutralDeg": self.heading_vs_neutral_deg,
             "bankVsNeutralDeg": self.bank_vs_neutral_deg,
+            "directionVsAimDeg": self.calibrated.direction_vs_aim_deg,
+            "bankVsGripDeg": self.calibrated.bank_vs_grip_deg,
         }
 
 
@@ -141,7 +147,8 @@ def analyze(recordings) -> SetReport:
             heading, bank = against_neutral.heading_deg, against_neutral.bank_deg
             if mean_direction is not None and estimate.direction_deg is not None:
                 direction = _wrap(estimate.direction_deg - mean_direction)
-        throws.append(Throw(label, name, problems, estimate, direction, heading, bank))
+        calibrated = release.calibrated(recording, estimate)
+        throws.append(Throw(label, name, problems, estimate, direction, heading, bank, calibrated))
 
     # Lists the neutral label first and the others in their order of appearance.
     names = list(dict.fromkeys(throw.label for throw in throws))

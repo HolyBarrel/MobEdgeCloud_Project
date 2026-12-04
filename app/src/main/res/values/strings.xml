@@ -72,6 +72,9 @@
     <string name="recording_id">Recording %1$s, format %2$d, JSON bytes: %3$d</string>
     <string name="held_for">Held for %1$d ms</string>
     <string name="recording_clock_offset">Sensor clock = key clock + %1$d ms</string>
+    <string name="recording_calibration_done">Calibration: aim and grip</string>
+    <string name="recording_calibration_aim">Calibration: aim only</string>
+    <string name="recording_calibration_none">Calibration: none</string>
     <string name="recording_press_release_inside">Press and release inside every stream: %1$s</string>
 
     <!-- One stream of a recording; the parts of a line are joined with ", " -->

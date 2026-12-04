@@ -59,6 +59,38 @@ class Release:
     integrated_ms: float
 
 
+@dataclass(frozen=True)
+class Calibrated:
+    """The release against the recording's calibration.
+
+    direction_vs_aim_deg is the velocity direction minus the aim's heading, in degrees in
+    [-180, 180) and positive to the left; it is None without an aim or a direction.
+    bank_vs_grip_deg is the bank with the grip as the flat disc; it is None without a grip or a
+    direction.
+    """
+
+    direction_vs_aim_deg: float | None
+    bank_vs_grip_deg: float | None
+
+
+def calibrated(recording: dict, plain: Release | None = None) -> Calibrated:
+    """Returns the release of a valid, usable recording against its calibration.
+
+    plain is the recording's estimate without a reference when it is already known. A version 1
+    recording has no calibration. Raises ValueError when the motion cannot be analyzed.
+    """
+    calibration = recording.get("calibration") or {}
+    aim, grip = calibration.get("aim"), calibration.get("grip")
+    direction = bank = None
+    if aim is not None:
+        plain = plain or estimate(recording)
+        if plain.direction_deg is not None:
+            direction = (plain.direction_deg - aim["headingDeg"] + 180.0) % 360.0 - 180.0
+    if grip is not None:
+        bank = estimate(recording, reference=(grip["x"], grip["y"], grip["z"], grip["w"])).bank_deg
+    return Calibrated(direction, bank)
+
+
 def estimate(
     recording: dict,
     reference=None,

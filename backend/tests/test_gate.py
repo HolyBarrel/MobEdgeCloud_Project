@@ -184,6 +184,14 @@ class GateTest(unittest.TestCase):
         self.assertIn("direction from headingVsNeutralDeg: sign 1.00, spread 2.00 deg", text)
         self.assertIn("PASS  power variation: 0.05 (at most 0.20)", text)
         self.assertIn("FAIL  bank sign: 0.00 (at least 0.90)", text)
+        self.assertIn("bank from bankVsNeutralDeg: sign 0.00", text)
+        self.assertIn("direction from directionVsAimDeg: sign -, spread - deg", text)
+
+    def test_the_thresholds_choose_the_judged_bank(self) -> None:
+        self.set["hyzer"] = [throw("hyzer", bank=bank) for bank in (5.0, 6.0, 4.0)]
+        against_grip = gate.Thresholds(bank_quantity="bankVsGripDeg")
+
+        self.assertIsNone(self.checks(against_grip)["bank sign"].value)
 
     def test_the_report_with_the_gate_fails_for_a_set_that_lacks_labels(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

@@ -222,8 +222,9 @@ private fun Export(
 }
 
 /**
- * Shows the ID, format version, JSON size, hold time and clock offset of [summary], the figures of
- * each of its streams, and whether the press and the release lie inside every stream.
+ * Shows the ID, format version, JSON size, hold time, clock offset and calibration of [summary],
+ * the figures of each of its streams, and whether the press and the release lie inside every
+ * stream.
  */
 @Composable
 private fun Recording(summary: RecordingSummary) {
@@ -239,6 +240,16 @@ private fun Recording(summary: RecordingSummary) {
     )
     Text(text = stringResource(R.string.held_for, summary.heldMs), style = small)
     Text(text = stringResource(R.string.recording_clock_offset, summary.keyClockOffsetMs), style = small)
+    Text(
+        text = stringResource(
+            when {
+                summary.hasAim && summary.hasGrip -> R.string.recording_calibration_done
+                summary.hasAim -> R.string.recording_calibration_aim
+                else -> R.string.recording_calibration_none
+            },
+        ),
+        style = small,
+    )
     for (stream in summary.streams) {
         Spacer(Modifier.height(8.dp))
         Text(text = samplingLine(stream), style = small)

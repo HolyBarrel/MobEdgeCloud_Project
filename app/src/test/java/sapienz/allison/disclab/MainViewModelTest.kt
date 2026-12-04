@@ -31,6 +31,7 @@ import sapienz.allison.disclab.capture.MOCK_PRESS_NS
 import sapienz.allison.disclab.capture.MOCK_RELEASE_MS
 import sapienz.allison.disclab.capture.MOCK_RELEASE_NS
 import sapienz.allison.disclab.capture.MotionStream
+import sapienz.allison.disclab.capture.RecordingCalibration
 import sapienz.allison.disclab.capture.RecordingJson
 import sapienz.allison.disclab.capture.RotationSample
 import sapienz.allison.disclab.capture.ThrowKey
@@ -423,6 +424,32 @@ class MainViewModelTest {
         // 500 ms of pre-roll, 600 ms of hold and 200 ms of tail at 100 Hz, both ends included.
         assertEquals(131, recording.streams.single().timestampsNs.size)
         assertEquals(listOf("gyroscope", "game_rotation_vector"), recording.missingStreams)
+    }
+
+    @Test
+    fun aCapturedThrowRecordsTheCalibrationInEffect() = runTest {
+        val recorder = FakeRecorder(MotionStream.ACCELEROMETER, MotionStream.GAME_ROTATION_VECTOR).apply {
+            offsetNs = MOCK_OFFSET_NS
+            samples = recorderWithSamples().samples
+        }
+        val viewModel = viewModel(recorder)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        assertEquals(RecordingCalibration(aim = null, grip = null), viewModel.lastRecording!!.calibration)
+        assertFalse(viewModel.uiState.value.lastRecording!!.hasAim)
+
+        viewModel.calibrate(recorder)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+
+        val calibration = viewModel.lastRecording!!.calibration
+        val state = viewModel.uiState.value
+        assertEquals(state.aim!!.headingDeg, calibration.aim!!.headingDeg, 0.0)
+        assertEquals(state.aim!!.takenAtNs, calibration.aim!!.takenAtNs)
+        assertEquals(state.grip!!.w, calibration.grip!!.w, 0.0)
+        assertEquals(state.grip!!.takenAtNs, calibration.grip!!.takenAtNs)
+        assertTrue(state.lastRecording!!.hasAim)
+        assertTrue(state.lastRecording!!.hasGrip)
     }
 
     @Test

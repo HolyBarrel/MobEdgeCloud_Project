@@ -212,6 +212,49 @@ class ReleaseTest(unittest.TestCase):
             release.estimate(recording)
 
 
+class CalibratedTest(unittest.TestCase):
+    def calibrated(self, aim_heading_deg: float = 30.0, with_grip: bool = True, **changes) -> release.Calibrated:
+        """Returns the calibrated release of the gesture with changes, with an aim at aim_heading_deg."""
+        gesture = synthetic.Gesture(neutral_pose=TILTED, **changes)
+        recording = synthetic.recording(gesture, synthetic.calibration(gesture, aim_heading_deg, with_grip))
+        self.assertEqual([], validate(recording))
+        return release.calibrated(recording)
+
+    def test_a_throw_left_of_the_aim_has_a_positive_direction(self) -> None:
+        result = self.calibrated(direction_deg=50.0)
+
+        self.assertAlmostEqual(20.0, result.direction_vs_aim_deg, delta=ANGLE_TOLERANCE_DEG)
+
+    def test_a_throw_right_of_the_aim_has_a_negative_direction(self) -> None:
+        result = self.calibrated(direction_deg=5.0)
+
+        self.assertAlmostEqual(-25.0, result.direction_vs_aim_deg, delta=ANGLE_TOLERANCE_DEG)
+
+    def test_the_direction_against_the_aim_wraps_across_the_half_turn(self) -> None:
+        result = self.calibrated(aim_heading_deg=170.0, direction_deg=-170.0)
+
+        self.assertAlmostEqual(20.0, result.direction_vs_aim_deg, delta=ANGLE_TOLERANCE_DEG)
+
+    def test_the_bank_is_measured_against_the_grip(self) -> None:
+        self.assertAlmostEqual(15.0, self.calibrated(bank_deg=15.0).bank_vs_grip_deg, delta=ANGLE_TOLERANCE_DEG)
+        self.assertAlmostEqual(-20.0, self.calibrated(bank_deg=-20.0).bank_vs_grip_deg, delta=ANGLE_TOLERANCE_DEG)
+
+    def test_an_aim_without_a_grip_gives_a_direction_and_no_bank(self) -> None:
+        result = self.calibrated(with_grip=False, direction_deg=50.0, bank_deg=15.0)
+
+        self.assertAlmostEqual(20.0, result.direction_vs_aim_deg, delta=ANGLE_TOLERANCE_DEG)
+        self.assertIsNone(result.bank_vs_grip_deg)
+
+    def test_a_recording_without_a_calibration_gives_neither(self) -> None:
+        gesture = synthetic.Gesture(direction_deg=50.0)
+        version_1 = synthetic.recording(gesture)
+        empty = synthetic.recording(gesture, {"aim": None, "grip": None})
+
+        self.assertEqual([], validate(empty))
+        self.assertEqual(release.Calibrated(None, None), release.calibrated(version_1))
+        self.assertEqual(release.Calibrated(None, None), release.calibrated(empty))
+
+
 class ReleaseReportTest(unittest.TestCase):
     def run_report(self, recording: dict) -> tuple[int, str]:
         """Returns the exit code and the output of the report on recording."""
@@ -232,6 +275,14 @@ class ReleaseReportTest(unittest.TestCase):
         self.assertIn("release: 5.00 m/s", out)
         self.assertIn("direction: +30.0 deg from the velocity", out)
         self.assertIn("launch angle: +10.0 deg", out)
+
+    def test_the_report_prints_the_release_against_the_calibration(self) -> None:
+        gesture = synthetic.Gesture(direction_deg=50.0, bank_deg=15.0, neutral_pose=TILTED)
+
+        code, out = self.run_report(synthetic.recording(gesture, synthetic.calibration(gesture, 30.0)))
+
+        self.assertEqual(0, code)
+        self.assertIn("against the calibration: direction +20.0 deg from the aim, bank +15.0 deg against the grip", out)
 
     def test_a_recording_without_the_rotation_vector_gets_no_estimate(self) -> None:
         recording = synthetic.recording(synthetic.Gesture())

@@ -16,7 +16,8 @@ object RecordingBuilder {
      * clock.
      *
      * Keeps the samples of [samples] timestamped from [PRE_ROLL_MS] before the press to [TAIL_MS]
-     * after the release, and lists the streams that [sensors] marks as missing.
+     * after the release, lists the streams that [sensors] marks as missing, and records
+     * [calibration].
      */
     fun build(
         recordingId: String,
@@ -28,6 +29,7 @@ object RecordingBuilder {
         keyClockOffsetNs: Long,
         sensors: List<SensorInfo>,
         samples: List<StreamSamples>,
+        calibration: RecordingCalibration,
     ): ThrowRecording {
         val pressTimeNs = KeyClock.toSampleClockNs(pressTimeMs, keyClockOffsetNs)
         val releaseTimeNs = KeyClock.toSampleClockNs(releaseTimeMs, keyClockOffsetNs)
@@ -49,7 +51,7 @@ object RecordingBuilder {
                 details?.let { stream.record(it, samples.firstOrNull { s -> s.stream == stream }, window) }
             },
             missingStreams = sensors.filter { it.details == null }.map { it.stream.id },
-            calibration = null,
+            calibration = calibration,
         )
     }
 

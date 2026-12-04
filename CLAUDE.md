@@ -28,8 +28,8 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
 - **Stage 2 (Controller feasibility)** is in progress on `feature/stage2-controller-feasibility`. Its milestone, "Stage 2: Controller feasibility", holds #44–#51: batch 1 is #44–#47 (motion estimation and the feasibility gate), and batch 2 is #48–#51 (calibration).
   - #44 is done: the backend package with the recording loader and the quality check.
   - #45 is done: the release estimate and the synthetic gestures.
-  - #46 is implemented: the report per labeled set. It stays open until it has run on a real set, which needs the pilot captures of #47.
-  - #47 is prepared: the capture protocol, the label helper and the gate's checks. It waits for the developer's pilot set and held-out set.
+  - #46 is done: the report per labeled set.
+  - #47 is open: the pilot set is analyzed, and no held-out set exists. With the release at the key-up, the power separates, and the direction spread and the bank sign fail.
 - Don't start a later stage unless asked. Implement one issue at a time, and only when asked.
 - The backend is in `backend/`: the Python package `disclab` of pure functions, and `backend/report.py`. It has no HTTP API yet.
 - Tests (JVM unless noted):
@@ -46,6 +46,7 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
   - `backend/tests/test_release.py` (Python `unittest`): the quaternion helpers, and the release estimate on synthetic gestures with a known speed, peak speed, direction, launch angle, bank and heading, recovered within 0.2% and 0.1°.
   - `backend/tests/test_throw_set.py` (Python `unittest`): the report of a mock set: the values against the neutral throws, each label's mean and spread, the recordings that are left out, the JSON file and the plot.
   - `backend/tests/test_gate.py` (Python `unittest`): the gate's metrics and checks on made-up sets, and the sorting of a session's files into label folders.
+  - `backend/tests/test_power.py` (Python `unittest`): the mapping from the phone's peak speed onto the virtual disc's speed.
 - Known test gaps:
   - `MainActivity`'s key, lifecycle and focus wiring has no automated test that fails when it breaks; it's checked by hand. `MainActivityTest` checks the labels on screen, not their values.
   - The app has run only on API 37 (the emulator) and Android 10 (the phone), both with all three sensors. Android 8.0–9 (API 26–28), which `minSdk` allows, and devices without a gyroscope are untested.
@@ -272,11 +273,19 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - Direction sign: the fraction of left throws above zero and right throws below it, at least 0.90.
   - Direction spread: the largest sample deviation among neutral, left and right, at most 10°.
   - Bank sign: the fraction of hyzer and anhyzer throws on their label's side, at least 0.90. Which label is positive is read from the means, because it depends on the technique and the hand.
-  - The power is judged on the peak speed and the direction on the velocity direction. These choices and all limits are provisional: the pilot set fixes them, in a commit that comes before the held-out set is analyzed.
+  - The power is judged on the peak speed and the direction on the velocity direction; the pilot set of 4 Dec 2026 fixed both. The limits stay at the plan's targets, because two throws per label are too few to tune them.
+- `power.py` maps the phone's peak speed onto the virtual disc's release speed: 2.0–7.0 m/s onto 8–24 m/s, linear and held at the ends, and a peak below 1.5 m/s is too small to be a throw. The phone's range comes from the pilot set. The virtual range is a first guess that Stage 3b tunes.
 - `docs/capture-protocol.md` defines a set: 2 rounds of the 7 kinds neutral, gentle, strong, left, right, hyzer and anhyzer, in that order, in one sensor session, so 14 throws. The developer set 14 throws as the most for one session, so each label's spread comes from two throws. Neutral is also the medium power. Rounds spread every label over the session, so drift affects all labels alike. `backend/label_set.py` sorts the session's files into label folders.
 - `backend/report.py` prints the quality figures and the estimate of a recording file. For a set's folder it prints the set's report and writes `report.json` and `report.png` there; the plot needs matplotlib from `tools/requirements.txt`.
 - In the real throw the hand isn't at rest during the hold: the angular speed is 0.2–0.7 rad/s, and the still window (1144 ms, ending 401 ms before the release) has a gyroscope mean of 0.32 rad/s on one axis. The sensors' own noise needs a capture with the phone lying on a table.
 - The estimate of that throw: 2.61 m/s at the release after a peak of 4.26 m/s, a launch angle of +6°, and gravity measured as (+0.06, −0.08, +9.66) m/s², which confirms the frame's convention on the phone. The player released while braking: 10 ms of release timing changes the speed by about 11%, the launch angle by about 3° and the phone's heading by up to 5°, but the velocity direction by under 1°. The peak speed doesn't depend on the release time.
+- The pilot set of 4 Dec 2026 (`recordings/pilot1/`, 14 throws, two per label):
+  - All 14 are usable. The first strong throw peaked at 76% of the accelerometer's range.
+  - The peak speed separates the powers: gentle 2.5–2.9 m/s, neutral 3.7–4.3 m/s and strong 5.1–6.9 m/s.
+  - The key-up comes 30–200 ms after the speed peak, when the phone moves at 0.5–4.8 m/s. At the key-up the velocity direction has a spread of 40°, and the two anhyzer throws have banks of opposite signs.
+  - Evaluated at each throw's speed peak instead: left is at +14° and +17°, right at −8° and −41°, and the straight throws lie within 12° of the neutral mean. Hyzer is at −32° and −44°, and anhyzer stays unclear at −18° and +11°.
+  - The developer wants this remembered but isn't sure that the speed peak is a realistic release moment (4 Dec 2026). The release stays the key-up, and whether the speed peak replaces it is an open decision. Don't change it without the developer's word.
+  - The launch angle comes out at +11° to +32° at the speed peak. That is unverified: the technique and the hand of the set aren't recorded yet.
 
 ### Motion processing (backend, pure functions)
 

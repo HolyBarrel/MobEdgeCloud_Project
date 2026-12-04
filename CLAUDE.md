@@ -25,6 +25,7 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
 - **Stage 0 (Skeleton)** is done (26 Nov 2026, emulator only). `MainActivity` hosts `MainScreen`, a stateless composable that renders `MainUiState` from `MainViewModel` (a `StateFlow`, collected with `collectAsStateWithLifecycle`).
 - **Stage 1 (Capture)** is done and released as **v0.1.0** (2 Dec 2026), through issues #2–#7 and #9–#12 of the "Stage 1: Capture" milestone and pull request #8. #13 was closed as not planned. The closed issues hold the per-issue verification details.
   - A real gesture was exported and inspected. Repeated keys, release timing and interruptions were checked on the user's phone, except the notification shade (see "Controller and calibration").
+- Stage 2 is planned as the milestone "Stage 2: Controller feasibility", issues #44–#51: batch 1 is #44–#47 (motion estimation and the feasibility gate), batch 2 is #48–#51 (calibration). No Stage 2 code exists yet.
 - Don't start a later stage unless asked. Implement one issue at a time, and only when asked.
 - There is no backend code in the repo yet. When it's added, record its location and commands here.
 - Tests (JVM unless noted):
@@ -46,10 +47,10 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
 When sources conflict, higher entries win:
 
 1. The user's latest instructions.
-2. `brainstorm-v2.md` (repo root) is the current incremental plan (v2, 26 Nov 2026). Read its relevant section before starting a stage.
-3. This file, which digests brainstorm-v2 plus the decision history from the original ChatGPT design conversation.
+2. `brainstorming/brainstorm-v3.md` is the current incremental plan (v3, 4 Dec 2026). Read its relevant section before starting a stage.
+3. This file, which digests brainstorm-v3 plus the decision history from the original ChatGPT design conversation.
 
-The original `brainstorm.md` (v1) and the course slides (`01_INTRODUCTION_27.pdf`) are referenced by brainstorm-v2 but are **not** in this repo.
+`brainstorming/brainstorm-v2.md` (v2, 26 Nov 2026) is kept as the previous plan. The original `brainstorm.md` (v1) and the course slides (`01_INTRODUCTION_27.pdf`) are referenced by the brainstorm files but are **not** in this repo.
 
 ## Build and run
 
@@ -132,7 +133,10 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - Define only the fields the current stage needs, and keep Android-specific types out of the wire format.
   - Include throw IDs and timings from the first API call.
   - Document units, the clock basis and rotation conventions.
-- These are candidates, not commitments: Python + FastAPI, Docker (one image on edge and cloud), Cloud Run, Firebase Anonymous Auth + Firestore, CameraX for the aim preview, and a conventional HTTP client.
+  - The app owns the course data and sends the geometry a simulation needs in each request. The backend keeps none, so the edge and the cloud can't disagree.
+- The phone reaches the PC over plain HTTP on the local network. The app needs a cleartext exception for it (Android blocks cleartext HTTP from API 28), the PC's firewall must allow the port, and a network that isolates its clients needs a phone hotspot or a private router.
+- The cloud stack is Google Cloud with Firebase, confirmed by the user on 4 Dec 2026. Cloud Run, Firebase Anonymous Auth and Firestore are the candidate services within it.
+- These are candidates, not commitments: Python + FastAPI, Docker (one image on edge and cloud), CameraX for the aim preview, and a conventional HTTP client.
 - **Get approval before provisioning anything billable.**
 
 ### Routing, idempotency and persistence
@@ -148,6 +152,8 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - Retry saves without re-simulating.
 - Cloud writes deduplicate on owner, session and throw identity, and reject conflicting records instead of overwriting them.
 - Authentication arrives together with cloud storage, as an anonymous but *authenticated* identity with server-side ownership checks. A random player ID alone is not authentication. Never fingerprint the device hardware.
+- Every save and read goes through the cloud API: the phone calls it in two-tier mode, and the PC calls it in three-tier mode with the player's sign-in passed on. The phone never writes to the database itself, and it needs internet to sign in even when its throws go through the PC.
+- A notification reports a change of the available route between the edge and cloud-only (Stage 5c), not every reachability check. The tier that computed a throw is shown with its result.
 
 ## Domain rules
 
@@ -163,12 +169,15 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - Volume-down is consumed in every phase but Idle (`consumesThrowKey`), in `MainActivity.onKeyDown`/`onKeyUp`. Don't override `dispatchKeyEvent`: androidx's `ComponentActivity` marks it library-internal, and lint fails with `RestrictedApi`.
   - Disarming is ignored while recording or finalizing. While capture is armed, the screen stays on and the orientation is locked, so a timeout or a rotation can't cancel a throw.
   - Key times are `KeyEvent.getEventTime()` values: whole milliseconds in the `SystemClock.uptimeMillis()` base. On the user's phone, Android holds a volume-down key-down about 150 ms before dispatching it, for the screenshot chord (inferred from sample counts); key-ups aren't held.
-- **Grip:** any comfortable, secure grip. The screen doesn't need to match the disc plane. A captured **neutral grip offset** maps phone orientation to disc orientation.
-- **Aim:** a camera preview with a crosshair maps the direction of a stationary physical landmark, such as a door or tree, onto the chosen virtual aim direction.
-  - No AR tracking and no stored image.
-  - The landmark's distance is irrelevant.
+- **Grip:** any comfortable, secure grip. The screen doesn't need to match the disc plane. A captured **neutral grip offset** maps phone orientation to disc orientation, one per technique and kept for the session only.
+- **Aim:** a camera preview with a crosshair takes the direction of a stationary physical landmark, such as a door or tree, as "forward": toward the basket in disc golf, and the fixed forward direction on the driving range.
+  - `virtual launch heading = heading from the lie to the basket + physical release deviation`. After each accepted throw the same physical direction maps to the line from the new lie to the basket, and the player doesn't aim again.
+  - No AR tracking and no stored image; the camera closes after the calibration.
+  - The landmark's distance doesn't enter the mapping, but a near landmark adds parallax, because the phone aims from in front of the face and is released to the side. Recommend a landmark as far away as the space allows, and throwing from where the aim was taken.
   - Calibration only defines a coordinate frame. It must never snap the flight toward the landmark or the basket.
-- Track relative orientation from the aiming pose to the throwing grip. Recalibrate when the sensor session restarts or the reference is lost. The game rotation vector drifts, so don't assume a calibration can be reused indefinitely.
+- Track relative orientation from the aiming pose to the throwing grip. Recalibrate when the sensor session restarts or the reference is lost. The game rotation vector drifts and the app can't detect it, so the app shows the time since the aim was taken and asks for a new one after a time set from the measured drift rate.
+- Calibration (Stage 2c) comes after the feasibility gate. It is stored in each recording, which takes a new recording format version, and a live readout of the heading against the aim checks it.
+- **Haptics (Stage 3b):** the release confirmation vibrates only after the recording's tail has ended, so it isn't in the samples. A different pattern says the result is ready, and a setting switches both off.
 
 ### Sensor recording
 
@@ -231,9 +240,9 @@ Build this against exported recordings before wiring it into gameplay.
   1. Validate and align the streams, then filter noise.
   2. Rotate the samples into the calibrated game frame.
   3. Remove gravity **exactly once**.
-  4. Estimate release velocity over the short gesture, with an explicit initial-velocity assumption and bias/drift mitigation.
-  5. Take direction and launch angle from the motion, and bank from orientation plus the grip offset.
-  6. Bound the inputs, and reject invalid or too-small gestures.
+  4. Estimate release velocity over the short gesture, integrating from a still window inside the hold, with bias/drift mitigation. A gesture without a still window is rejected.
+  5. Take direction and launch angle from the motion, and bank from orientation plus the grip offset. The direction is averaged over a short window that ends at the release (30–50 ms is the candidate), because 10 ms of button timing turns it by roughly 6° at 10 rad/s.
+  6. Bound the inputs, and reject invalid, clipped or too-small gestures. Samples at a sensor's range limit count as clipped.
 - Start with a fixed release height. Nose angle comes later.
 - Don't double-integrate position. Spin comes from the technique and disc profile, because a phone held in the hand can't measure a released disc's spin.
 - Samples before or after the release may help filtering, but they never move the release event.
@@ -241,44 +250,52 @@ Build this against exported recordings before wiring it into gameplay.
   - repeatable power and direction, with the spread reported,
   - gentle and strong throws that can be told apart,
   - correct responses to deliberate left/right gestures and to opposite bank angles.
+- The gate comes before the calibration screens. Each set of captures is taken in one sensor session, with the app kept open, in the current export format, and compared with its own neutral throws.
 - Fix the tolerances after a pilot run and before evaluating a separate capture set.
 - **Fallback if velocity is unstable:** a documented, bounded mapping from motion features to power, keeping motion-derived direction.
+- **Fallback if the integrated direction is unstable:** the phone's heading at the release, taken from its orientation, with no integration. The gate compares both methods on the same captures.
+- Each technique added later passes a small version of the gate before it is enabled.
+- Still to characterize after Stage 1: clipping on strong gestures (the recorded throw reached 45% of the accelerometer's range), stationary noise, and heading drift over minutes.
 
 ### Flight physics
 
 - One engine, with versioned models and configurable disc profiles.
 - Test known launch inputs first, so sensing errors and physics errors stay separate.
 - Increments, in order:
-  1. **Ballistic.** Check it against the analytical solution. It's enough for the first playable and stays as the regression baseline.
-  2. **Bank-responsive.** Simplified lift and drag, plus orientation-dependent curvature.
-  3. **Disc behavior.** Driver, midrange and putter profiles, simplified spin and stability, turn and fade, and wind.
-  4. **Obstacles** with simple deflection.
+  1. **Ballistic** (Stage 3a). Check it against the analytical solution. It stays as the regression baseline. Its flights are short, so distances and the power mapping are tuned on the next increment.
+  2. **Bank-responsive** (Stage 3b). Simplified lift and drag, plus orientation-dependent curvature, for one disc profile.
+  3. **Disc behavior** (Stage 6). Wind, then driver, midrange and putter profiles, simplified spin and stability, turn and fade.
+  4. **Obstacles and terrain** (Stage 6). An obstacle ends the flight and drops the disc below the contact point, with no bounce.
 - Choose coefficients, the integrator and the timestep within the increment that needs them.
 - Never build advanced rotational physics to compensate for weak sensor input.
 
 ### Course, coordinates and rules
 
-- The first course is bundled locally: ID, tee, target cylinder, par, flat ground and rectangular bounds. Courses are single-hole only.
+- The driving range (Stage 3b) is a permanent mode: free throws from a fixed tee toward a fixed forward direction on a distance grid, with no scoring, obstacles or penalties. It keeps the session's attempts, last distance and best distance in memory.
+- The first course (Stage 4) is bundled locally: ID, tee, target cylinder, par, flat ground and rectangular bounds. Courses are single-hole only. Further holes, with obstacles and then terrain height, come in Stage 6.
 - Work in meters in a local Cartesian frame. Define axis handedness, the forward and up axes and the quaternion conventions before writing transforms; Y-up is the candidate. GPS is separate metadata.
-- The hole is complete when the trajectory intersects the target volume. Check for crossings *between* samples, so a fast disc can't tunnel through the target.
+- The hole is complete when the trajectory intersects the target volume. Check for crossings *between* samples, so a fast disc can't tunnel through the target. If the pilot shows that holes rarely finish, a landing within a tap-in radius also completes the hole and adds one throw.
 - Initially, ground contact stops the disc.
 - Score is throws plus penalties, shown relative to par.
 - A landing out of bounds costs one penalty throw and a rethrow from the previous lie. This is a documented simplification, not the official rules. Keep landing position and next lie as separate values.
 - One pure client-side rules function updates score and lie once per accepted throw. Persist the accepted result together with its score change, and never compute scores separately per tier.
 
-## Delivery stages (brainstorm-v2 §6)
+## Delivery stages (brainstorm-v3 §7)
 
-Work one stage at a time, or a smaller slice of one. Keep the app buildable and record what was actually verified. Stages 2 and 3 can proceed independently using recordings and synthetic inputs, but real-gesture gameplay needs both.
+Work one stage at a time, or a smaller slice of one. Keep the app buildable and record what was actually verified. Stages 2a–2b and Stage 3a's synthetic physics can proceed independently, but real-gesture play needs both. Stage 5 builds on Stage 3's API and results, not on Stage 4's rules.
 
 | Stage | Deliverable | Acceptance |
 |---|---|---|
-| **0 — Skeleton** (done; emulator only) | One screen, a ViewModel and observable state on the existing project; documented build and run commands | Build succeeds and the screen launches. Report separately if the launch couldn't be tested on a device |
-| **1 — Capture** (done, v0.1.0) | Lifecycle-aware sensor recording, volume-key release and cancel, diagnostics, local export | A real gesture is exported and inspected; repeated keys, interruptions and release timing are checked on the phone |
-| 2 — Controller feasibility | Aim reference, then grip offset, then recordings analyzed by pure backend functions | Passes the feasibility gate above |
-| 3 — Simulation integration | PC API, ballistic engine, synthetic and recorded inputs, timed top-down playback, IDs, timing logs, replay script | Known inputs match the expected physics, and the phone shows the returned trajectory |
-| 4 — First playable | Real gestures sent to the PC; one course, target/ground/OB rules, score, next lie, manual playback | A hole is finished on the device, and cancel, error or retry can't corrupt the active throw |
-| 5a–5d | Cloud computation with forced tiers, then durable protected saves, then automatic routing with fallback, then the academic baseline | Identical replays run on both routes, saves survive restarts without duplication, and measured comparisons are documented |
-| 6 — Refinements | Bank-responsive flight first, then one backlog feature at a time | Each feature gets its own check first |
+| **0 — Skeleton** (done; emulator only) | One screen, a ViewModel and observable state on the existing project; documented build and run commands | Done |
+| **1 — Capture** (done, v0.1.0) | Lifecycle-aware sensor recording, volume-key release and cancel, diagnostics, local export | Done |
+| 2a — Motion estimation | Pure backend functions over exported recordings, with a plot or report; clipping and noise characterized | Fixtures with known answers pass, and real recordings give plausible speed, direction, launch angle and bank |
+| 2b — Feasibility gate | A labeled pilot measured against neutral throws; the direction method and power mapping chosen; tolerances fixed; a held-out set | Tolerances and pass/fail evidence are recorded |
+| 2c — Calibration | CameraX aim, neutral grip, the calibration in a new recording format version, a live heading readout, a timed re-aim prompt | Throws left and right of the landmark get the right sign, and drift over five minutes is measured |
+| 3a — PC simulation | PC API and contract, ballistic engine, the phone sending a stored recording, timing logs, top-down animation, the edge address setting | Known inputs match the analytical physics, and the phone shows the returned trajectory |
+| 3b — Driving range | In slices: real gestures with ballistic flight and manual playback; lift, drag and bank; the height-colored trail, replay and result sheet; haptics and their setting | Repeated real throws behave meaningfully, and replay, cancel and retry are safe |
+| 4 — First playable | One flat hole: target/ground/OB rules, score, next lie, forward remapped per lie | The hole is finished on the device, and cancel, error or retry can't corrupt the active throw |
+| 5a–5d | Cloud computation with forced tiers, Terraform and logging; then durable protected saves; then automatic routing with fallback and the route-change notification; then the academic baseline | Identical replays run on both routes, saves survive restarts without duplication, and measured comparisons are documented |
+| 6 — Refinements | One at a time, in this order: wind (custom, then GPS weather), disc profiles, a second hole with obstacles, more techniques, putting practice, a third hole with terrain, presentation extras | Each feature gets its own check first |
 
 The completion levels are:
 
@@ -287,11 +304,9 @@ The completion levels are:
 3. Virtual refinements.
 4. Later extensions such as AR, ML and coaching.
 
-A demo presented as convincing disc golf should also include tested bank-responsive flight.
-
 ## Evaluation (measure from the first backend call)
 
-- Replay identical recordings through both edge and cloud. Record the hardware, network, versions, trial order, cold or warm state and retries.
+- Replay identical recordings through both edge and cloud, from the phone: a developer tool resends a stored recording a set number of times through the forced route. Record the hardware, network, versions, trial order, cold or warm state and retries.
 - Measure these separately:
   - the phone's request-to-result round trip,
   - release-to-result time,
@@ -299,31 +314,43 @@ A demo presented as convincing disc golf should also include tested bank-respons
 - Never subtract unsynchronized device and server timestamps.
 - Also record payload sizes, the tier used, fallback attempts and the success rate. Report median and tail latency with sample counts, and keep persistence timing separate.
 - Offloading may bring little benefit for this workload. Report that honestly, and don't inflate the physics to make the computation look expensive.
-- Tests should protect deterministic behavior: transforms and calibration, release-time handling, analytical ballistics, target crossings, scoring and OB, duplicate and stale results, and persistence retries.
+- Tests should protect deterministic behavior: transforms and calibration, release-time handling, analytical ballistics, the bank response, target crossings, scoring and OB, duplicate and stale results, and persistence retries.
 - Label mock fixtures as mocks. The final demo uses real capture and offloaded computation.
 
 ## Scope guardrails
 
 - **Baseline:**
-  - MEMS sensors, 2D graphics, camera calibration, async state, REST, signal and numerical processing, local files, MVVM and unit tests
-  - a cloud API and database, edge–cloud communication, authentication, container deployment, logging and durable pending saves
-- **Later or optional:**
+  - MEMS sensors, 2D graphics, camera calibration, async state, REST, signal and numerical processing, local files, a key-value settings store, haptics, MVVM and unit tests
+  - the driving range, bank-responsive flight, a height-colored trail with replay, a result sheet and one flat hole
+  - a cloud API and database, edge–cloud communication, authentication, container deployment, Terraform, logging, durable pending saves and a route-change notification
+- **Stage 6, one at a time and in this order:**
+  - wind: custom first, then GPS-based weather, frozen per session; only the wind's speed is real, and its bearing is applied with the course's forward axis as north
+  - driver, midrange and putter profiles
+  - a second hole with cylinder obstacles
+  - forehand and putting, with a dominant-hand setting; each technique passes its own small gate
   - putting practice, both fixed and progressive distance, using only the putter
-  - backhand, forehand and putting selection, plus a persistent handedness setting
-  - a toggleable trail, replay, playback that starts at a stable viewing orientation, and a first-person/3D view
-  - wind: none first, then custom, then GPS-based weather, frozen per session
-  - obstacles
-  - haptics, notifications, object storage, Terraform and autoscaling
+  - a third hole with out-of-bounds regions and terrain elevation
+  - a range target, an overlay of earlier trajectories, drawn release figures, playback that starts at a stable viewing orientation, historical statistics and an optional player profile
+- **Later or optional:**
+  - a first-person/3D view, object storage and autoscaling
   - AR with manually anchored targets
   - ML Kit, OpenCV and an on-device technique classifier
   - an asynchronous cloud LLM "throw coach", parked as a nice-to-have that never affects physics or scoring
 - **Out of scope:** multiplayer, public leaderboards, account recovery, a course editor or generated courses, multi-hole rounds, automatic environment reconstruction, offline on-device simulation and microservices.
-- The professor's provisional 28-entry checklist is a priority map, not a requirement list. The user wants as many points as possible without diverging from the concept or complicating the implementation. Never add a feature just to tick a box. Whether overlapping entries earn separate credit needs the professor's confirmation. The entries, by group:
-  - **Mobile:** GPS, MEMS sensors, 2D graphics, CameraX, notifications, Coroutines/Flow, REST, other.
-  - **Processing:** OpenCV or image processing, ML Kit, on-device LLM/NN, other libraries, other.
-  - **Storage:** local DB or files, external cloud storage, other.
-  - **Architecture and quality:** MVVM, unit tests, other.
-  - **Cloud:** Firebase, authentication, VM/container, serverless, autoscaling, load balancer, database, Terraform, other.
+- The professor's provisional 28-entry checklist is a priority map, not a requirement list. The user wants as many points as possible without diverging from the concept or complicating the implementation. Never add a feature just to tick a box. Whether overlapping entries earn separate credit needs the professor's confirmation. The entries, by group, each with its goal issue:
+  - **Mobile:** GPS (#15), MEMS sensors (#16), 2D graphics (#17), CameraX (#18), notifications (#19), Coroutines/Flow (#20), REST (#21), other (#22).
+  - **Processing:** OpenCV or image processing (#23), ML Kit (#24), on-device LLM/NN (#25), other libraries (#26), other (no issue).
+  - **Storage:** local DB or files (#28), external cloud storage (#29), other (#27).
+  - **Architecture and quality:** MVVM (#30), unit tests (#31), other (#32).
+  - **Cloud:** Firebase (#33), authentication (#34), VM/container (#35), serverless (#36), autoscaling (#37), load balancer (#38), database (#39), Terraform (#40), other (#41).
+- **Goal issues:** the issues labeled `Goal Functionality` are the user's reference list of the requested functionality. List them with `gh issue list --label "Goal Functionality" --state all --limit 50`, or open https://github.com/HolyBarrel/MobEdgeCloud_Project/issues?q=is%3Aissue+label%3A%22Goal+Functionality%22.
+  - There is one per entry of the checklist as the user pasted it on 4 Dec 2026, which has 27 entries (no "other" under Processing), and #42 for the three-tier app.
+  - Each one states what the entry means for DiscLab and its status: done, planned with its stage, candidate, optional, under consideration or not planned.
+  - Each one also has the label `Planned` or `Not Planned`. A delivered entry keeps `Planned`, and its issue is closed as completed.
+  - Goal issues stay open during a stage. A stage's own issues are GitHub sub-issues of the goal issues they serve, and those are the ones closed within the stage. The delivered goal issues are closed in the after-stage steps; one that a stage delivers only in part stays open.
+  - Attach a sub-issue with `gh api repos/HolyBarrel/MobEdgeCloud_Project/issues/<goal>/sub_issues -X POST -F sub_issue_id=<id>`, where `<id>` is the stage issue's `id` from the API, not its number.
+  - When a stage plans, delivers or drops an entry, update the goal issue's status line and label.
+  - Where a status differs from the lists above, the issue is newer.
 
 ## Decision history
 
@@ -335,32 +362,32 @@ These come from the design conversation. Don't re-propose a rejected option with
 - **Release is a physical button (volume-down), as the user proposed.** This replaced backend automatic release detection, which was rejected as ambiguous and harder to build.
 - A flat, disc-like grip was rejected because a phone can't be held like a disc. Instead the player uses a comfortable grip and the app calibrates the neutral offset.
 - Spin is approximated: from the profile first, with a wrist-gyroscope contribution possibly added later. Hyzer/anhyzer, direction and power matter more.
-- The user wanted physics that grows incrementally toward a simplified advanced model; the stage list above sequences it. The user also leaned toward playback triggered by the viewing orientation, but brainstorm-v2 starts with manual playback and adds the orientation trigger as a refinement.
+- The user wanted physics that grows incrementally toward a simplified advanced model; the stage list above sequences it. The user also leaned toward playback triggered by the viewing orientation, but the plan starts with manual playback and adds the orientation trigger as a refinement.
 - Rejected for throw mechanics: GPS (it's only for weather and hole metadata), magnetometer or compass headings, and continuous ARCore tracking during the throw.
 - Device identity uses an app-scoped identifier with real anonymous auth, not a hardware fingerprint. Raw sensor recording is a developer setting, off by default.
 - The MVP is virtual-only, and AR is a later extension; the intro slides reportedly don't require AR. Courses are single-hole only.
+- Brainstorm v3 (4 Dec 2026) added the driving range as the first usable mode, moved bank-responsive flight into Stage 3 and chose basket-relative aiming over a manually adjustable virtual heading, which is deferred. After a review the same day the user adopted: the feasibility gate before the calibration screens, an orientation-based fallback for direction, one flat hole as Stage 4, and further holes, obstacles, elevation, disc profiles and extra techniques in Stage 6.
 - The project was first called Discscape, then renamed to **DiscLab**.
 - MVVM was chosen over MVC, MVP, MVI and full Clean Architecture, and the backend is a layered modular monolith. Use the Strategy pattern only where implementations really differ; identical edge and cloud APIs just need a configurable endpoint.
 
 ## Development workflow
 
-As the user described it (30 Nov 2026, updated 2 Dec 2026). The diagram is `docs/diagrams/dev-workflow.puml`.
+As the user described it (30 Nov 2026, updated 2 and 4 Dec 2026). The diagram is `docs/diagrams/dev-workflow.puml`.
 
 - **Start of the project:** the user's ideas, then brainstorming them with ChatGPT, which produces very intuitive graphical showcases of the ideas.
-- **Plan the stage:** Claude turns it into issues grouped into a milestone.
-- **The loop, once per issue:**
-  1. **Implement:** Claude.
-  2. **Test on the emulator:** Claude.
-  3. **Commit, push and publish the test build:** Claude. This comes before the phone test, so the work is saved to the remote repo early, and the phone downloads the build from the `dev-build` pre-release.
-  4. **Test on the physical phone:** the user. The phone checks of several issues can share one session.
-  5. **Fix or confirm.**
-  6. **Commit, push and publish the fixes:** Claude.
+- **Plan the stage:** Claude turns it into issues grouped into a milestone, and groups the issues into batches that each end in one phone session.
+- **The loop, once per batch of issues:**
+  1. **Implement, test on the emulator, commit and push:** Claude, one issue after the other, so each issue is saved to the remote repo early.
+  2. **Publish the test build:** Claude, once the batch is pushed. The phone downloads the build from the `dev-build` pre-release.
+  3. **Test the batch on the physical phone:** the user, in one session.
+  4. **Fix or confirm.**
+  5. **Commit, push and publish the fixes:** Claude.
 - An issue stays open until the phone has confirmed it, even though its code is already committed.
 - **After each stage:**
   1. **Impartial review:** at most two separate review agents with fresh context. They are read-only and bounded: one pass each and a capped list of findings. Between them they look for quick optimizations, check that the tests really verify the behaviour (negative tests included) and cross-check the intended features against the issues.
   2. **Evaluate the feedback:** Claude checks each finding against the code and creates GitHub issues only for those that are needed. The agents never write to GitHub.
   3. **Work the new issues** through the loop above.
-  4. **Tag the version** once every check has passed in the app (rule 7).
+  4. **Tag the version** once every check has passed in the app (rule 7), then close the goal issues that the stage delivered.
   5. **Compress this file:** Claude, on its own branch as a pull request. Cut what the closed issues keep, such as per-issue verification logs, and keep what an agent needs.
   6. **Review:** the user reviews the pull request and merges it.
 

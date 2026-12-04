@@ -19,16 +19,20 @@ partition "Start of the project" {
 }
 repeat
   :**Plan the stage** (Claude)
-  issues grouped into a milestone; <<$claude>>
-  partition "Development loop, once per issue" {
+  issues grouped into a milestone, in batches; <<$claude>>
+  partition "Development loop, once per batch of issues" {
     repeat
-      :**Implement** (Claude); <<$claude>>
-      :**Test on the emulator** (Claude); <<$claude>>
-      :**Commit, push and publish the test build** (Claude); <<$claude>>
-      :**Test on the physical phone** (developer); <<$developer>>
+      repeat
+        :**Implement** (Claude); <<$claude>>
+        :**Test on the emulator** (Claude); <<$claude>>
+        :**Commit and push** (Claude); <<$claude>>
+      backward :**Next issue**;
+      repeat while (More issues in the batch?) is (yes) not (no)
+      :**Publish the test build** (Claude); <<$claude>>
+      :**Test the batch on the physical phone** (developer); <<$developer>>
       :**Fix or confirm**;
       :**Commit, push and publish the fixes** (Claude); <<$claude>>
-    backward :**Next issue**;
+    backward :**Next batch**;
     repeat while (More issues in the stage?) is (yes) not (no)
   }
   partition "After each stage" {

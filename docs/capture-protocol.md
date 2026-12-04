@@ -5,6 +5,7 @@ A labeled set is the input of the feasibility gate. It is 35 throws from one sen
 ## Before the first throw
 
 - Stand on a fixed spot in clear space, with a landmark straight ahead that is as far away as the space allows. Pick two more marks, about 30° to the left and to the right of it.
+- The landmark and the marks are targets for the eye only. Nothing is aimed or confirmed in the app, which has no aim step yet.
 - Use one technique, one hand and one grip for the whole set, and note them.
 - Open DiscLab, switch on "Developer export" and arm capture.
 - Keep DiscLab open until the last export of the set. Leaving the app or switching the screen off restarts the sensors, and the directions of the throws can then no longer be compared. If that happens, start the set again.

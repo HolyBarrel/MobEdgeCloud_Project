@@ -25,9 +25,10 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
 - **Stage 0 (Skeleton)** is done (26 Nov 2026, emulator only). `MainActivity` hosts `MainScreen`, a stateless composable that renders `MainUiState` from `MainViewModel` (a `StateFlow`, collected with `collectAsStateWithLifecycle`).
 - **Stage 1 (Capture)** is done and released as **v0.1.0** (2 Dec 2026), through issues #2–#7 and #9–#12 of the "Stage 1: Capture" milestone and pull request #8. #13 was closed as not planned. The closed issues hold the per-issue verification details.
   - A real gesture was exported and inspected. Repeated keys, release timing and interruptions were checked on the user's phone, except the notification shade (see "Controller and calibration").
-- Stage 2 is planned as the milestone "Stage 2: Controller feasibility", issues #44–#51: batch 1 is #44–#47 (motion estimation and the feasibility gate), batch 2 is #48–#51 (calibration). No Stage 2 code exists yet.
+- **Stage 2 (Controller feasibility)** is in progress on `feature/stage2-controller-feasibility`. Its milestone, "Stage 2: Controller feasibility", holds #44–#51: batch 1 is #44–#47 (motion estimation and the feasibility gate), and batch 2 is #48–#51 (calibration).
+  - #44 is done: the backend package with the recording loader and the quality check.
 - Don't start a later stage unless asked. Implement one issue at a time, and only when asked.
-- There is no backend code in the repo yet. When it's added, record its location and commands here.
+- The backend is in `backend/`: the Python package `disclab` of pure functions, and `backend/report.py`. It has no HTTP API yet.
 - Tests (JVM unless noted):
   - `CaptureMachineTest`: the throw button's rules and the tail phase.
   - `SampleBufferTest` and `SampleRouterTest`: the buffers, the cut 500 ms before the press, a press handled late, the pre-roll kept across gestures, the clears, stray events and delivery lags.
@@ -38,6 +39,7 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
   - `MockFixtureTest`: the Python mock fixture decodes with `RecordingJson` and has the app's units, components, clocks and limits.
   - `MainActivityTest` (instrumented): arms capture, injects a volume-down press, checks the summary and exports the recording.
   - `tools/test_inspect_recording.py` (Python `unittest`): the inspection script on the mock fixture and on broken copies of it.
+  - `backend/tests/test_quality.py` (Python `unittest`): clipping, the still window, the noise and the report's exit codes, on the mock fixture and on changed copies of it.
 - Known test gaps:
   - `MainActivity`'s key, lifecycle and focus wiring has no automated test that fails when it breaks; it's checked by hand. `MainActivityTest` checks the labels on screen, not their values.
   - The app has run only on API 37 (the emulator) and Android 10 (the phone), both with all three sensors. Android 8.0–9 (API 26–28), which `minSdk` allows, and devices without a gyroscope are untested.
@@ -71,9 +73,10 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
 | Export a recording | On the capture screen: switch on "Developer export", capture a throw, tap "Export last recording". The screen shows the file's path |
 | Copy recordings to the PC (phone) | In the phone's file manager, open `Android/data/sapienz.allison.disclab/files/recordings/` and send the files to `recordings/` in the repo root, which git ignores |
 | Copy recordings to the PC (`adb`) | `adb pull /sdcard/Android/data/sapienz.allison.disclab/files/recordings .` from the repo root |
-| Set up Python for the tools (once) | `python -m venv tools/.venv`, then `tools/.venv/Scripts/python -m pip install -r tools/requirements.txt` |
+| Set up Python for the tools and the backend (once) | `python -m venv tools/.venv`, then `tools/.venv/Scripts/python -m pip install -r tools/requirements.txt -r backend/requirements.txt` |
 | Inspect recordings on the PC | `tools/.venv/Scripts/python tools/inspect_recording.py recordings/*.json` validates each file, prints a summary and saves a PNG plot next to it. `--no-plot` needs no matplotlib |
-| Python tests | `tools/.venv/Scripts/python tools/test_inspect_recording.py` |
+| Python tests | `tools/.venv/Scripts/python tools/test_inspect_recording.py` and `tools/.venv/Scripts/python -m unittest discover -s backend` |
+| Check recordings with the backend | `tools/.venv/Scripts/python backend/report.py recordings/*.json` prints each recording's clipping figures, still window and noise. The exit code is 1 when a recording is invalid or unusable |
 
 - `connectedAndroidTest` **uninstalls the app** when it finishes, and with it the exported recordings. Pull them first, and run `installDebug` again before launching by hand.
 - In Git Bash, put `MSYS_NO_PATHCONV=1` in front of `adb` commands with device paths such as `/sdcard/…`.
@@ -90,7 +93,7 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
 
 - `.github/workflows/ci.yml` runs on GitHub Actions for every push to `main`, `feature/**` and `setup/**`, and for pull requests into `main`.
   - **Android job:** JDK 25 (Temurin), then `./gradlew test lint assembleDebug`, with the debug APK and the test and lint reports uploaded as artifacts. About 3.5 minutes.
-  - **Python job:** Python 3.14 with `tools/requirements.txt`, then the Python tests and the inspection script on the mock fixture. About 20 seconds.
+  - **Python job:** Python 3.14 with `tools/requirements.txt` and `backend/requirements.txt`, then the backend tests, the inspection script's tests and the inspection script on the mock fixture. About 20 seconds.
 - Left out: instrumented tests, signed releases, deployment and branch protection. The workflow uses no secrets, and its token can only read the repo.
 - A CI-built APK is signed with the runner's own debug key, so Android won't install it over a local build. Phone builds come from `tools/publish_test_apk.sh` instead.
 - `gradlew` is executable in git (`100755`), and `.gitattributes` keeps `*.sh` at LF line endings, so both run in bash.
@@ -224,11 +227,24 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
 
 ### Recording inspection
 
-- `tools/inspect_recording.py` is plain Python functions: `load`, `validate`, `summarize`, `plot` and `main`. It runs on Python 3.14.7, with matplotlib 3.11.2 pinned in `tools/requirements.txt` and installed in `tools/.venv/`, which git ignores.
+- `tools/inspect_recording.py` is plain Python functions: `summarize`, `plot` and `main`, with `load` and `validate` imported from the backend's `disclab/recording.py`. It runs on Python 3.14.7, with matplotlib 3.11.2 pinned in `tools/requirements.txt` and installed in `tools/.venv/`, which git ignores.
 - `validate` mirrors the app's strict decoder and adds the checks a reader needs: units and components, one value list per timestamp, no null sample value, increasing timestamps, samples inside the pre-roll and tail limits, the press and the release inside each stream, and every stream either recorded or listed as missing. A sensor's `resolution` and `maximumRange` may be `null`.
 - Each problem prints with its location, and the exit code is 1. A recording without streams is valid but gets no plot; it and any other plot error print "no plot: …" with exit code 1.
 - The plot has three panels on one time axis in ms relative to the release: the accelerometer and the gyroscope (axes and magnitude) and the quaternion, with the hold shaded and markers at the press, the release and the tail limit. The PNG is saved next to the input.
 - `tools/fixtures/mock_recording.json` is a synthetic mock, written by `tools/make_mock_recording.py`; a test keeps the two in step.
+
+### Backend package
+
+- `backend/disclab/` holds pure Python functions. `backend/requirements.txt` pins NumPy 2.5.5, the version that matplotlib already resolves in `tools/.venv/`, and the backend shares that environment.
+- `recording.py` loads and validates format version 1 with the standard library only. It is the one validator: the inspection script imports it.
+- `quality.py` decides whether a valid recording's motion can be analyzed; `check` returns a `Quality` with the problems, or none for a usable recording:
+  - The accelerometer and the gyroscope must both be recorded.
+  - A sample is clipped when a component reaches 98% of the sensor's `maximumRange`, which is a per-axis limit. Clipping between the press and the release makes the recording unusable. Clipping after the release doesn't count, and a sensor without a maximum range has unknown clipping.
+  - The still window is the last run of accelerometer samples between the press and the release, at least 100 ms long, in which the acceleration's magnitude stays within 1.5 m/s² of standard gravity and the angular speed stays at or below 1.0 rad/s. A recording without one is unusable.
+  - The noise is the mean and the population standard deviation per axis inside the still window.
+  - The stillness limits come from the one real throw recorded so far and are provisional until the pilot (#47).
+- `backend/report.py` prints these figures per recording.
+- In the real throw the hand isn't at rest during the hold: the angular speed is 0.2–0.7 rad/s, and the still window (1144 ms, ending 401 ms before the release) has a gyroscope mean of 0.32 rad/s on one axis. The sensors' own noise needs a capture with the phone lying on a table.
 
 ### Motion processing (backend, pure functions)
 
@@ -255,7 +271,7 @@ Build this against exported recordings before wiring it into gameplay.
 - **Fallback if velocity is unstable:** a documented, bounded mapping from motion features to power, keeping motion-derived direction.
 - **Fallback if the integrated direction is unstable:** the phone's heading at the release, taken from its orientation, with no integration. The gate compares both methods on the same captures.
 - Each technique added later passes a small version of the gate before it is enabled.
-- Still to characterize after Stage 1: clipping on strong gestures (the recorded throw reached 45% of the accelerometer's range), stationary noise, and heading drift over minutes.
+- Still to characterize: clipping on strong gestures (the one recorded throw peaked at 33% of the accelerometer's range and 22% of the gyroscope's, per axis), the sensors' noise at rest, and heading drift over minutes.
 
 ### Flight physics
 

@@ -108,7 +108,7 @@ Measured in Stage 1:
 
 Still to characterize:
 
-- **Clipping (2a).** The recorded throw reached 45% of the accelerometer's range; by estimate, a swing about 1.5 times faster reaches the limit. Samples at the range limit make the gesture invalid, with a "throw softer" message.
+- **Clipping (2a).** The recorded throw peaked at 33% of the accelerometer's range on its strongest axis; by estimate, a swing 1.5 to 1.7 times faster reaches the limit. Samples at the range limit make the gesture invalid, with a "throw softer" message.
 - **Stationary noise and bias (2a),** from the still part of each hold.
 - **Heading drift over minutes (2c),** with the live heading readout.
 

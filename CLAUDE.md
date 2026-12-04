@@ -327,7 +327,8 @@ A demo presented as convincing disc golf should also include tested bank-respons
 - **Goal issues:** the issues labeled `Goal Functionality` are the user's reference list of the requested functionality. List them with `gh issue list --label "Goal Functionality" --state all --limit 50`, or open https://github.com/HolyBarrel/MobEdgeCloud_Project/issues?q=is%3Aissue+label%3A%22Goal+Functionality%22.
   - There is one per entry of the checklist as the user pasted it on 4 Dec 2026, which has 27 entries (no "other" under Processing), and #42 for the three-tier app.
   - Each one states what the entry means for DiscLab and its status: done, planned with its stage, candidate, optional, under consideration or not planned.
-  - When a stage plans, delivers or drops an entry, mention its goal issue in the stage's issue and update the goal issue's status line.
+  - Each one also has the label `Planned` or `Not Planned`. Done and candidate entries are `Planned`; optional and undecided ones are `Not Planned`.
+  - When a stage plans, delivers or drops an entry, mention its goal issue in the stage's issue and update the goal issue's status line and label.
   - Where a status differs from the lists above, the issue is newer: haptics is planned (#22), and image processing is under consideration (#23).
 
 ## Decision history

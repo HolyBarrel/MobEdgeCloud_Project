@@ -55,6 +55,17 @@ def interpolate(times, quaternions, at) -> np.ndarray:
     return result / np.linalg.norm(result, axis=-1, keepdims=True)
 
 
+def mean(quaternions) -> np.ndarray:
+    """Returns the mean rotation of unit quaternions that lie close together.
+
+    A quaternion with the opposite sign of the first one counts as the same rotation.
+    """
+    q = np.asarray(quaternions, dtype=float)
+    q = q * np.where(q @ q[0] < 0.0, -1.0, 1.0)[:, None]
+    total = q.sum(axis=0)
+    return total / np.linalg.norm(total)
+
+
 def twist_angle(q) -> float:
     """Returns the part of the rotation q that turns about the Z axis, in rad in [-pi, pi).
 

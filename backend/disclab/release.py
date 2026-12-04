@@ -42,9 +42,9 @@ class Release:
     vertical at the release, against the reference orientation or the orientation frame.
     bank_deg is the tilt of the disc about the launch direction at the release. The three angles
     that need a direction are None below the minimum speed, and heading_deg is None when the
-    rotation has no part about the vertical. gravity is the mean specific force of the still
-    window in m/s^2, and integrated_ms is the time from the start of the integration to the
-    release.
+    rotation has no part about the vertical. orientation is the phone's orientation at the
+    release as a quaternion. gravity is the mean specific force of the still window in m/s^2, and
+    integrated_ms is the time from the start of the integration to the release.
     """
 
     velocity: tuple[float, float, float]
@@ -54,6 +54,7 @@ class Release:
     launch_angle_deg: float | None
     heading_deg: float | None
     bank_deg: float | None
+    orientation: tuple[float, float, float, float]
     gravity: tuple[float, float, float]
     integrated_ms: float
 
@@ -141,6 +142,7 @@ def estimate(
         launch_angle_deg=launch_angle,
         heading_deg=None if np.isnan(heading) else float(np.degrees(heading)),
         bank_deg=bank,
+        orientation=tuple(float(v) for v in at_release),
         gravity=tuple(float(v) for v in gravity),
         integrated_ms=float(-start * 1000.0),
     )

@@ -1,23 +1,50 @@
 """Reports the quality and the estimated release of DiscLab throw recordings.
 
-Validates each recording and prints its clipping figures, its still window and the noise inside
-that window. For a usable recording it also prints the estimated release, with the angles in the
-frame and with the signs of disclab.release.
+For a recording file it validates the recording and prints its clipping figures, its still window,
+the noise inside that window and the estimated release.
+
+For a folder it reports a labeled set. Every subfolder is a label and holds the recordings with
+that label, all captured in one sensor session. It prints each throw and the mean and spread of
+each label, with the direction, the heading and the bank against the mean of the throws labeled
+neutral. It writes the figures to report.json and a plot to report.png in the folder.
+
+Angles use the frame and the signs of disclab.release. The plot needs matplotlib
+(tools/requirements.txt).
 
 Usage:
-    python backend/report.py RECORDING.json [RECORDING.json ...]
+    python backend/report.py RECORDING.json|SET_FOLDER [...] [--no-plot]
 
-The exit code is 0 when every recording is valid, usable and estimated, and 1 otherwise.
+The exit code is 0 when every recording file is valid, usable and estimated, and every set has an
+estimated throw and, without --no-plot, a plot. It is 1 otherwise.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
-from disclab import quality, release
+import numpy as np
+
+from disclab import quality, release, throw_set
 from disclab.recording import STREAM_UNITS, load, validate
+
+# The panels of a set's plot: the quantity, its title and whether it is an angle around zero.
+_PANELS = [
+    ("speed", "Speed at the release (m/s)", False),
+    ("peakSpeed", "Peak speed before the release (m/s)", False),
+    ("launchAngleDeg", "Launch angle (deg)", True),
+    ("directionVsNeutralDeg", "Direction against neutral (deg, left is positive)", True),
+    ("headingVsNeutralDeg", "Phone heading against neutral (deg, left is positive)", True),
+    ("bankVsNeutralDeg", "Bank against neutral (deg, right edge down is positive)", True),
+]
+# Plot colors: one for the throws, and inks for everything else.
+_SERIES = "#257de0"
+_INK = "#191919"
+_INK_SECONDARY = "#666666"
+_GRID = "#e6e6e6"
+_SURFACE = "#ffffff"
 
 
 def format_quality(path: Path, recording: dict, result: quality.Quality) -> str:
@@ -73,39 +100,248 @@ def format_release(result: release.Release) -> str:
     )
 
 
+def load_set(folder: Path) -> list[tuple[str, str, object]]:
+    """Returns the label, the file name and the JSON value of each recording of the set in folder.
+
+    The labels are the subfolders of folder. A file that cannot be read as JSON has the value None.
+    """
+    recordings = []
+    for label_folder in sorted(path for path in folder.iterdir() if path.is_dir()):
+        for path in sorted(label_folder.glob("*.json")):
+            try:
+                value = load(path)
+            except (OSError, ValueError):
+                value = None
+            recordings.append((label_folder.name, path.name, value))
+    return recordings
+
+
+def _speed(value: float | None) -> str:
+    return "-" if value is None else f"{value:.2f}"
+
+
+def _angle(value: float | None) -> str:
+    # Adds 0.0 so that a value that rounds to zero is not written as -0.0.
+    return "-" if value is None else f"{round(value, 1) + 0.0:+.1f}"
+
+
+def format_set(folder: Path, result: throw_set.SetReport) -> str:
+    """Returns the report of a set as text, with speeds in m/s and angles in degrees."""
+    estimated = [throw for throw in result.throws if throw.estimate is not None]
+    left_out = [throw for throw in result.throws if throw.estimate is None]
+    lines = [
+        f"{folder}: {len(result.throws)} recordings in {len(result.labels)} labels, "
+        f"{len(estimated)} estimated, {len(left_out)} left out, {result.neutral_count} neutral",
+    ]
+    if result.neutral_count:
+        lines.append("  direction, heading and bank are against the mean of the neutral throws")
+    else:
+        lines.append("  no estimated throw is labeled neutral, so nothing is measured against neutral")
+
+    label_width = max([len("label")] + [len(throw.label) for throw in result.throws])
+    name_width = max([len("file")] + [len(throw.name) for throw in estimated])
+    columns = ["speed", "peak", "launch", "direction", "heading", "bank"]
+    if estimated:
+        lines.append(
+            f"  {'label':<{label_width}}  {'file':<{name_width}}  "
+            + "  ".join(f"{column:>9}" for column in columns)
+        )
+    for throw in estimated:
+        values = throw.values()
+        cells = [_speed(values["speed"]), _speed(values["peakSpeed"])]
+        cells += [_angle(values[quantity]) for quantity in list(throw_set.QUANTITIES)[2:]]
+        lines.append(
+            f"  {throw.label:<{label_width}}  {throw.name:<{name_width}}  "
+            + "  ".join(f"{cell:>9}" for cell in cells)
+        )
+    if left_out:
+        lines.append("  left out:")
+        lines.extend(f"    {t.label}/{t.name}: {'; '.join(t.problems)}" for t in left_out)
+
+    lines.append("  per label, mean (std):")
+    lines.append(
+        f"  {'label':<{label_width}}  {'n':>2}  " + "  ".join(f"{column:>14}" for column in columns)
+    )
+    for summary in result.labels:
+        cells = []
+        for index, quantity in enumerate(throw_set.QUANTITIES):
+            entry = summary.stats[quantity]
+            number = _speed if index < 2 else _angle
+            if entry is None:
+                cells.append("-")
+            else:
+                deviation = "-" if entry[1] is None else f"{entry[1]:.2f}" if index < 2 else f"{entry[1]:.1f}"
+                cells.append(f"{number(entry[0])} ({deviation})")
+        lines.append(
+            f"  {summary.label:<{label_width}}  {summary.count:>2}  "
+            + "  ".join(f"{cell:>14}" for cell in cells)
+        )
+    return "\n".join(lines)
+
+
+def set_figures(result: throw_set.SetReport) -> dict:
+    """Returns the report of a set as plain values, with speeds in m/s and angles in degrees."""
+    recordings = []
+    for throw in result.throws:
+        entry = {"label": throw.label, "file": f"{throw.label}/{throw.name}", "problems": list(throw.problems)}
+        if throw.estimate is not None:
+            entry.update(throw.values())
+            entry["directionDeg"] = throw.estimate.direction_deg
+            entry["headingDeg"] = throw.estimate.heading_deg
+        recordings.append(entry)
+    labels = [
+        {
+            "label": summary.label,
+            "count": summary.count,
+            "stats": {
+                quantity: None if entry is None else {"mean": entry[0], "std": entry[1]}
+                for quantity, entry in summary.stats.items()
+            },
+        }
+        for summary in result.labels
+    ]
+    return {
+        "neutralThrows": result.neutral_count,
+        "units": throw_set.QUANTITIES,
+        "recordings": recordings,
+        "labels": labels,
+    }
+
+
+def plot_set(result: throw_set.SetReport, png_path: Path, title: str) -> None:
+    """Saves the plot of a set at png_path: one panel per quantity, with the labels side by side.
+
+    Each dot is a throw, and each line is the mean of a label, which is also written under the
+    label. Raises ValueError for a set without an estimated throw.
+    """
+    estimated = [throw for throw in result.throws if throw.estimate is not None]
+    if not estimated:
+        raise ValueError("the set has no estimated throw")
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    labels = [summary.label for summary in result.labels if summary.count]
+    fig, axes = plt.subplots(2, 3, figsize=(13, 7.5), layout="constrained")
+    fig.patch.set_facecolor(_SURFACE)
+    for ax, (quantity, name, is_angle) in zip(axes.flat, _PANELS):
+        ax.set_facecolor(_SURFACE)
+        ax.set_title(name, loc="left", fontsize=9, color=_INK)
+        ax.grid(True, axis="y", color=_GRID, linewidth=0.6)
+        ax.set_axisbelow(True)
+        ax.tick_params(axis="y", colors=_INK_SECONDARY, labelsize=8, length=0)
+        ax.tick_params(axis="x", colors=_INK, labelsize=8 if len(labels) <= 6 else 7, length=0)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+        for side in ("left", "bottom"):
+            ax.spines[side].set_color(_GRID)
+        if is_angle:
+            ax.axhline(0, color=_INK_SECONDARY, linewidth=0.8)
+        ticks, drawn = [], []
+        for position, label in enumerate(labels):
+            values = [t.values()[quantity] for t in estimated if t.label == label]
+            values = [value for value in values if value is not None]
+            if not values:
+                ticks.append(f"{label}\n-")
+                continue
+            drawn.extend(values)
+            # Spreads the throws of one label sideways, so equal values stay visible.
+            offsets = np.linspace(-0.18, 0.18, len(values)) if len(values) > 1 else np.zeros(1)
+            ax.scatter(position + offsets, values, s=42, color=_SERIES, edgecolor=_SURFACE,
+                       linewidth=1.0, zorder=3)
+            mean = float(np.mean(values))
+            ax.hlines(mean, position - 0.3, position + 0.3, color=_INK, linewidth=1.6, zorder=4)
+            ticks.append(f"{label}\n{_angle(mean) if is_angle else _speed(mean)}")
+        ax.set_xticks(range(len(labels)), ticks)
+        ax.set_xlim(-0.6, len(labels) - 0.4)
+        if not drawn:
+            ax.text(0.5, 0.5, "no neutral throw to compare with", transform=ax.transAxes,
+                    ha="center", va="center", color=_INK_SECONDARY, fontsize=9)
+            continue
+        # Keeps zero in view for an angle, and a least span, so equal values do not fill the panel.
+        low, high = (min(drawn + [0.0]), max(drawn + [0.0])) if is_angle else (min(drawn), max(drawn))
+        least = 4.0 if is_angle else 1.0
+        if high - low < least:
+            low, high = (low + high - least) / 2.0, (low + high + least) / 2.0
+        ax.set_ylim(low - 0.12 * (high - low), high + 0.12 * (high - low))
+        ax.ticklabel_format(axis="y", style="plain", useOffset=False)
+    fig.suptitle(
+        f"{title}: {len(estimated)} throws. Each dot is a throw; each line is a label's mean, "
+        "written under the label.",
+        x=0.01, ha="left", fontsize=10, color=_INK,
+    )
+    fig.savefig(png_path, dpi=150, facecolor=_SURFACE)
+    plt.close(fig)
+
+
+def report_file(path: Path) -> bool:
+    """Prints the report of the recording at path; returns True when it has a problem."""
+    try:
+        recording = load(path)
+    except (OSError, ValueError) as error:
+        print(f"{path}: cannot be read as JSON: {error}", file=sys.stderr)
+        return True
+    problems = validate(recording)
+    if problems:
+        print(f"{path}: INVALID", file=sys.stderr)
+        for problem in problems:
+            print(f"  - {problem}", file=sys.stderr)
+        return True
+    result = quality.check(recording)
+    print(format_quality(path, recording, result))
+    if not result.usable:
+        return True
+    try:
+        print(format_release(release.estimate(recording)))
+    except ValueError as error:
+        print(f"  no estimate: {error}")
+        return True
+    return False
+
+
+def report_set(folder: Path, no_plot: bool) -> bool:
+    """Prints the report of the set in folder and writes its files; returns True for a problem."""
+    recordings = load_set(folder)
+    if not recordings:
+        print(f"{folder}: no recordings in label subfolders", file=sys.stderr)
+        return True
+    result = throw_set.analyze(recordings)
+    print(format_set(folder, result))
+    json_path = folder / "report.json"
+    json_path.write_text(json.dumps(set_figures(result), indent=2), encoding="utf-8")
+    print(f"  figures: {json_path}")
+    if not any(throw.estimate is not None for throw in result.throws):
+        print("  no throw could be estimated", file=sys.stderr)
+        return True
+    if no_plot:
+        return False
+    png_path = folder / "report.png"
+    try:
+        plot_set(result, png_path, title=folder.name)
+    except ImportError:
+        print(
+            "  no plot: matplotlib is not installed; install tools/requirements.txt or pass --no-plot",
+            file=sys.stderr,
+        )
+        return True
+    print(f"  plot: {png_path}")
+    return False
+
+
 def main(argv: list[str] | None = None) -> int:
-    """Reports on the recordings named in argv; returns 0 when all are estimated, else 1."""
+    """Reports on the recordings and sets named in argv; returns 0 without problems, else 1."""
     parser = argparse.ArgumentParser(
         description="Reports the quality and the estimated release of DiscLab throw recordings.",
     )
-    parser.add_argument("recordings", nargs="+", type=Path, metavar="RECORDING.json")
+    parser.add_argument("paths", nargs="+", type=Path, metavar="RECORDING.json|SET_FOLDER")
+    parser.add_argument("--no-plot", action="store_true", help="skip the PNG plot of a set")
     args = parser.parse_args(argv)
 
     failed = False
-    for path in args.recordings:
-        try:
-            recording = load(path)
-        except (OSError, ValueError) as error:
-            print(f"{path}: cannot be read as JSON: {error}", file=sys.stderr)
-            failed = True
-            continue
-        problems = validate(recording)
-        if problems:
-            print(f"{path}: INVALID", file=sys.stderr)
-            for problem in problems:
-                print(f"  - {problem}", file=sys.stderr)
-            failed = True
-            continue
-        result = quality.check(recording)
-        print(format_quality(path, recording, result))
-        if not result.usable:
-            failed = True
-            continue
-        try:
-            print(format_release(release.estimate(recording)))
-        except ValueError as error:
-            print(f"  no estimate: {error}")
-            failed = True
+    for path in args.paths:
+        problem = report_set(path, args.no_plot) if path.is_dir() else report_file(path)
+        failed = failed or problem
     return 1 if failed else 0
 
 

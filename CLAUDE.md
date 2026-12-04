@@ -330,7 +330,7 @@ A demo presented as convincing disc golf should also include tested bank-respons
   - Each one states what the entry means for DiscLab and its status: done, planned with its stage, candidate, optional, under consideration or not planned.
   - Each one also has the label `Planned` or `Not Planned`. Done and candidate entries are `Planned`; optional and undecided ones are `Not Planned`.
   - When a stage plans, delivers or drops an entry, mention its goal issue in the stage's issue and update the goal issue's status line and label.
-  - Where a status differs from the lists above, the issue is newer: haptics is planned (#22), and image processing is under consideration (#23).
+  - Where a status differs from the lists above, the issue is newer.
 
 ## Decision history
 

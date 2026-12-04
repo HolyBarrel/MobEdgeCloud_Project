@@ -19,7 +19,7 @@ from pathlib import Path
 
 # The kinds of throw of one round, in the protocol's order.
 LABELS = ("neutral", "gentle", "strong", "left", "right", "hyzer", "anhyzer")
-ROUNDS = 5
+ROUNDS = 2
 
 
 def plan(names: list[str], labels: tuple[str, ...], rounds: int) -> list[tuple[str, str]]:

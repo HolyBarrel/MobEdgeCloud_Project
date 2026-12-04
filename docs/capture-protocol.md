@@ -1,6 +1,6 @@
 # Capture protocol for a labeled set
 
-A labeled set is the input of the feasibility gate. It is 35 throws from one sensor session: 5 rounds of 7 kinds of throw. The backend compares the throws of a set with each other, so no camera calibration is needed.
+A labeled set is the input of the feasibility gate. It is 14 throws from one sensor session: 2 rounds of 7 kinds of throw. The backend compares the throws of a set with each other, so no camera calibration is needed.
 
 ## Before the first throw
 
@@ -33,14 +33,16 @@ A throw that went wrong is not exported: throw it again, then export. A cancelle
 
 ## The order
 
-Throw 5 rounds. In each round, throw each kind once in the table's order: neutral, gentle, strong, left, right, hyzer, anhyzer.
+Throw 2 rounds. In each round, throw each kind once in the table's order: neutral, gentle, strong, left, right, hyzer, anhyzer.
 
-Every label is then spread over the whole session, so a slow drift of the orientation frame affects all labels alike. The session ends with exactly 35 exported files, in this order.
+Every label is then spread over the whole session, so a slow drift of the orientation frame affects all labels alike. The session ends with exactly 14 exported files, in this order.
+
+Two rounds are the least that give each label a spread. More rounds give steadier figures; pass their number to the label helper with `--rounds`.
 
 ## After the last throw
 
-1. Copy the 35 files of the session from the phone's `Android/data/sapienz.allison.disclab/files/recordings/` into a new folder `recordings/<set>/` in the repo. The file names start with the capture time, so older exports are easy to leave out.
-2. Sort them into label folders: `tools/.venv/Scripts/python backend/label_set.py recordings/<set>`. It moves nothing unless it finds exactly 35 recordings.
+1. Copy the 14 files of the session from the phone's `Android/data/sapienz.allison.disclab/files/recordings/` into a new folder `recordings/<set>/` in the repo. The file names start with the capture time, so older exports are easy to leave out.
+2. Sort them into label folders: `tools/.venv/Scripts/python backend/label_set.py recordings/<set>`. It moves nothing unless it finds exactly 14 recordings.
 3. Report the set and judge it: `tools/.venv/Scripts/python backend/report.py recordings/<set> --gate`.
 
 ## Pilot set and held-out set

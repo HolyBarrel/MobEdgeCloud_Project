@@ -284,7 +284,7 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - The peak speed separates the powers: gentle 2.5–2.9 m/s, neutral 3.7–4.3 m/s and strong 5.1–6.9 m/s.
   - The key-up comes 30–200 ms after the speed peak, when the phone moves at 0.5–4.8 m/s. At the key-up the velocity direction has a spread of 40°, and the two anhyzer throws have banks of opposite signs.
   - Evaluated at each throw's speed peak instead: left is at +14° and +17°, right at −8° and −41°, and the straight throws lie within 12° of the neutral mean. Hyzer is at −32° and −44°, and anhyzer stays unclear at −18° and +11°.
-  - The developer wants this remembered but isn't sure that the speed peak is a realistic release moment (4 Dec 2026). The release stays the key-up, and whether the speed peak replaces it is an open decision. Don't change it without the developer's word.
+  - The developer's direction (4 Dec 2026): the key-up and the speed peak are both data points of a throw, and the release that feels realistic probably lies between them. That point is chosen in the simulation stage (Stage 3), by how the flight feels. Until then the release stays the key-up; don't change it without the developer's word.
   - The launch angle comes out at +11° to +32° at the speed peak. That is unverified: the technique and the hand of the set aren't recorded yet.
 
 ### Motion processing (backend, pure functions)

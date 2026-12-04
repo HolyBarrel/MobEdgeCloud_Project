@@ -407,7 +407,7 @@ Later and optional: first-person 3D; AR with a manually anchored target; a techn
 
 ### 9.2 Open implementation decisions
 
-Settle these in the stage that needs them: the device and grip axis conventions; the direction window and method; whether the swing's speed peak replaces the button release as the release moment, because the pilot set shows the button released 30–200 ms after the peak; the power mapping and physics coefficients; the target radius, height interval and tap-in radius; the height palette and cap; the persisted trajectory detail; how the edge passes on the sign-in; deployment settings; the professor's grading clarifications.
+Settle these in the stage that needs them: the device and grip axis conventions; the direction window and method; where the release moment lies between the swing's speed peak and the button release, which the pilot set shows 30–200 ms apart, settled in Stage 3 by how the flight feels; the power mapping and physics coefficients; the target radius, height interval and tap-in radius; the height palette and cap; the persisted trajectory detail; how the edge passes on the sign-in; deployment settings; the professor's grading clarifications.
 
 ### 9.3 Working rules for implementation agents
 

@@ -346,7 +346,8 @@ The completion levels are:
   - There is one per entry of the checklist as the user pasted it on 4 Dec 2026, which has 27 entries (no "other" under Processing), and #42 for the three-tier app.
   - Each one states what the entry means for DiscLab and its status: done, planned with its stage, candidate, optional, under consideration or not planned.
   - Each one also has the label `Planned` or `Not Planned`. A delivered entry keeps `Planned`, and its issue is closed as completed.
-  - When a stage plans, delivers or drops an entry, mention its goal issue in the stage's issue and update the goal issue's status line and label.
+  - Goal issues stay open during a stage. A stage's own issues link to the goal issues they serve, and those are the ones closed within the stage. The delivered goal issues are closed in the after-stage steps; one that a stage delivers only in part stays open.
+  - When a stage plans, delivers or drops an entry, update the goal issue's status line and label.
   - Where a status differs from the lists above, the issue is newer.
 
 ## Decision history
@@ -384,7 +385,7 @@ As the user described it (30 Nov 2026, updated 2 and 4 Dec 2026). The diagram is
   1. **Impartial review:** at most two separate review agents with fresh context. They are read-only and bounded: one pass each and a capped list of findings. Between them they look for quick optimizations, check that the tests really verify the behaviour (negative tests included) and cross-check the intended features against the issues.
   2. **Evaluate the feedback:** Claude checks each finding against the code and creates GitHub issues only for those that are needed. The agents never write to GitHub.
   3. **Work the new issues** through the loop above.
-  4. **Tag the version** once every check has passed in the app (rule 7).
+  4. **Tag the version** once every check has passed in the app (rule 7), then close the goal issues that the stage delivered.
   5. **Compress this file:** Claude, on its own branch as a pull request. Cut what the closed issues keep, such as per-issue verification logs, and keep what an agent needs.
   6. **Review:** the user reviews the pull request and merges it.
 

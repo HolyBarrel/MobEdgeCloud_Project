@@ -318,12 +318,17 @@ A demo presented as convincing disc golf should also include tested bank-respons
   - ML Kit, OpenCV and an on-device technique classifier
   - an asynchronous cloud LLM "throw coach", parked as a nice-to-have that never affects physics or scoring
 - **Out of scope:** multiplayer, public leaderboards, account recovery, a course editor or generated courses, multi-hole rounds, automatic environment reconstruction, offline on-device simulation and microservices.
-- The professor's provisional 28-entry checklist is a priority map, not a requirement list. The user wants as many points as possible without diverging from the concept or complicating the implementation. Never add a feature just to tick a box. Whether overlapping entries earn separate credit needs the professor's confirmation. The entries, by group:
-  - **Mobile:** GPS, MEMS sensors, 2D graphics, CameraX, notifications, Coroutines/Flow, REST, other.
-  - **Processing:** OpenCV or image processing, ML Kit, on-device LLM/NN, other libraries, other.
-  - **Storage:** local DB or files, external cloud storage, other.
-  - **Architecture and quality:** MVVM, unit tests, other.
-  - **Cloud:** Firebase, authentication, VM/container, serverless, autoscaling, load balancer, database, Terraform, other.
+- The professor's provisional 28-entry checklist is a priority map, not a requirement list. The user wants as many points as possible without diverging from the concept or complicating the implementation. Never add a feature just to tick a box. Whether overlapping entries earn separate credit needs the professor's confirmation. The entries, by group, each with its goal issue:
+  - **Mobile:** GPS (#15), MEMS sensors (#16), 2D graphics (#17), CameraX (#18), notifications (#19), Coroutines/Flow (#20), REST (#21), other (#22).
+  - **Processing:** OpenCV or image processing (#23), ML Kit (#24), on-device LLM/NN (#25), other libraries (#26), other (no issue).
+  - **Storage:** local DB or files (#28), external cloud storage (#29), other (#27).
+  - **Architecture and quality:** MVVM (#30), unit tests (#31), other (#32).
+  - **Cloud:** Firebase (#33), authentication (#34), VM/container (#35), serverless (#36), autoscaling (#37), load balancer (#38), database (#39), Terraform (#40), other (#41).
+- **Goal issues:** the issues labeled `Goal Functionality` are the user's reference list of the requested functionality. List them with `gh issue list --label "Goal Functionality" --state all --limit 50`, or open https://github.com/HolyBarrel/MobEdgeCloud_Project/issues?q=is%3Aissue+label%3A%22Goal+Functionality%22.
+  - There is one per entry of the checklist as the user pasted it on 4 Dec 2026, which has 27 entries (no "other" under Processing), and #42 for the three-tier app.
+  - Each one states what the entry means for DiscLab and its status: done, planned with its stage, candidate, optional, under consideration or not planned.
+  - When a stage plans, delivers or drops an entry, mention its goal issue in the stage's issue and update the goal issue's status line.
+  - Where a status differs from the lists above, the issue is newer: haptics is planned (#22), and image processing is under consideration (#23).
 
 ## Decision history
 

@@ -468,9 +468,9 @@ As the user described it (30 Nov 2026, updated 2 and 4 Dec 2026). The diagram is
   1. **Impartial review:** at most two separate review agents with fresh context. They are read-only and bounded: one pass each and a capped list of findings. Between them they look for quick optimizations, check that the tests really verify the behaviour (negative tests included) and cross-check the intended features against the issues.
   2. **Evaluate the feedback:** Claude checks each finding against the code and creates GitHub issues only for those that are needed. The agents never write to GitHub.
   3. **Work the new issues** through the loop above.
-  4. **Tag the version** once every check has passed in the app (rule 7), then close the goal issues that the stage delivered.
+  4. **Tag the version** once every check has passed in the app (rule 7), then close the goal issues that the stage delivered. Before the user merges the stage's pull request, Claude posts a separate comment on it whose body is exactly `@codex review` (the user's request of 5 Dec 2026), and checks Codex's comments like other review feedback.
   5. **Compress this file:** Claude, on its own branch as a pull request. Cut what the closed issues keep, such as per-issue verification logs, and keep what an agent needs.
-  6. **Review:** the user reviews the pull request and merges it.
+  6. **Review:** Claude posts a separate comment `@codex review` on the pull request, then the user reviews it and merges it.
 
 ## Working rules for agents
 

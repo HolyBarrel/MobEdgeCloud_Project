@@ -40,10 +40,14 @@ repeat
     quick optimizations, tests, intended features; <<$reviewers>>
     :**Evaluate the feedback** (Claude)
     new issues only if needed, worked in the loop above; <<$claude>>
+    :**Codex review** (Claude posts ""@codex review"")
+    on the stage's pull request, before it is merged; <<$reviewers>>
     :**Tag the version** (Claude)
     below 1.0, once every check has passed in the app; <<$claude>>
     :**Compress CLAUDE.md** (Claude)
     on its own branch, as a pull request; <<$claude>>
+    :**Codex review** (Claude posts ""@codex review"")
+    on the CLAUDE.md pull request; <<$reviewers>>
     :**Review** (developer)
     the pull request, then merge it; <<$developer>>
   }
@@ -54,6 +58,6 @@ legend right
   |<$developer>      | Developer |
   |<$chatgpt>      | ChatGPT |
   |<$claude>      | Claude |
-  |<$reviewers>      | Review agents |
+  |<$reviewers>      | Review agents and Codex |
 endlegend
 @enduml

@@ -39,8 +39,10 @@ shows the API's description, which checks that the phone reaches the PC.
 | `launch.forwardHeadingDeg` | number | The heading that the aim stands for, in degrees. |
 | `launch.releaseHeightM` | number in [0, 10] | The disc's height above the ground at the release, in m. |
 
-Unknown fields are refused. `NaN` and `Infinity` are not JSON numbers and are refused anywhere in
-the body, the recording included.
+Unknown fields are refused, and a number must be a JSON number: a string or a boolean in its place is
+refused. `NaN` and `Infinity` are not JSON numbers and are refused anywhere in the body, the
+recording included; a number too large to be finite, such as `1e400`, and an integer that doesn't
+fit in 64 bits make the recording invalid.
 
 ## Answer
 
@@ -89,10 +91,10 @@ Status 200, with a JSON body. The trajectory is shortened to three samples and t
 | `release.peakTimeMs`, `release.effectiveTimeMs` | When the speed peaked and when the effective release lies, in ms relative to the recording's `releaseTimeNs` (the key-up), at most 0. |
 | `flight.model` | The name and version of the flight model. |
 | `flight.launchHeadingDeg` | `forwardHeadingDeg` plus `directionVsAimDeg`, in degrees in [−180, 180). |
-| `flight.samples` | The trajectory: `[t, x, y, z]` every `sampleIntervalMs` from the release, then the landing. `t` is in s from the release, rounded to 0.1 ms, and the positions in m, rounded to 1 mm. |
+| `flight.samples` | The trajectory: `[t, x, y, z]` every `sampleIntervalMs` from the release, then the landing, which is at least 1 ms after the sample before it; a regular sample closer to the landing is left out. `t` is in s from the release, rounded to 0.1 ms, and the positions in m, rounded to 1 mm. |
 | `flight.landingM` | Where the disc first touches the ground, [x, y] in m. |
 | `flight.distanceM`, `flight.flightTimeS`, `flight.maxHeightM` | The horizontal distance from the release point to the landing, the time to it, and the largest height. |
-| `timings` | The server's durations in ms, from its own monotonic clock: the motion analysis, the flight, and the total from reading the request to the finished answer. |
+| `timings` | The server's durations in ms, from its own monotonic clock: the motion analysis, the flight, and the total from the start of the request's handling to the end of the flight. |
 
 ## Frame and conventions
 
@@ -124,7 +126,7 @@ reason:
 | 413 | `badRequest` | The body is larger than 2 000 000 bytes. |
 | 422 | `invalidRecording` | The recording breaks its format. |
 | 422 | `uncalibrated` | The recording has no aim or no grip. |
-| 422 | `unusableMotion` | The motion can't be analyzed: a motion stream is missing or clipped before the key-up, the phone is never still before the swing, or the release has no horizontal direction. |
+| 422 | `unusableMotion` | The motion can't be analyzed: a motion stream is missing or clipped before the key-up, the phone is never still before the swing, the release has no horizontal direction, or the motion gives a speed or an angle that is not finite. |
 | 422 | `tooSmall` | The phone's peak speed is below 1.5 m/s. |
 
 The same request always gets the same answer, so a request with a 4xx answer is not sent again.

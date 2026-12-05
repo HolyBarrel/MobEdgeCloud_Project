@@ -112,7 +112,7 @@ Implemented in Stage 2:
 - Pure Python validation, clipping checks, pre-swing still-window detection and stationary-noise checks, world-frame rotation, gravity removal and velocity integration. Reports per labeled set and a feasibility pass/fail gate. No HTTP API yet.
 - Estimates of button-release speed, peak speed, direction, launch angle and bank. Synthetic gestures with known answers were recovered within 0.2% and 0.1° in the reported tests.
 - The initial power mapping is linear, mapping 2–7 m/s peak phone speed to 8–24 m/s virtual speed; it rejects a peak below 1.5 m/s as too small and holds 1.5–2 m/s at 8 m/s. Stage 3's first batch replaces it with §3.4.
-- `release.at_speed_peak` and `backend/report.py --at-peak` already move a recording's release to its speed peak, in a copy that is checked only after the original passed the quality check. The hybrid release (§3.3) doesn't move the release; it evaluates the original capture's estimate at the effective time.
+- `backend/report.py --at-peak` moved a recording's release to its speed peak in a copy, checked only after the original passed the quality check. Stage 3's first batch (#56) replaced the copy with `release.estimate(alpha=…)`, which reads the original capture's estimate at the effective time; `--at-peak` is now `--alpha 0`.
 
 Reported real-gesture evidence (right-hand backhand, one phone):
 

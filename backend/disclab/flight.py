@@ -27,6 +27,8 @@ STEP_S = 0.005
 STEPS_PER_SAMPLE = 4
 # The longest flight in s that is simulated.
 MAX_FLIGHT_S = 60.0
+# The shortest time in s between the landing and the trajectory sample before it.
+MIN_LANDING_GAP_S = 0.001
 
 Vector = tuple[float, float, float]
 
@@ -51,7 +53,7 @@ class Flight:
     """A simulated flight.
 
     times_s and positions hold the trajectory: one sample every 20 ms from the release, and the
-    landing point as the last sample. landing is the point of the first ground contact,
+    landing point as the last sample, at least 1 ms after the sample before it. landing is the point of the first ground contact,
     flight_time_s the time from the release to it, distance_m the horizontal distance from the
     release point to it, and max_height_m the largest height reached.
     """
@@ -168,6 +170,10 @@ def simulate(launch: Launch) -> Flight:
             positions.append(position)
     flight_time, landing = landed_at
     if flight_time > 0.0:
+        # Leaves out a regular sample that lies too close before the landing to tell them apart.
+        if len(times) > 1 and flight_time - times[-1] < MIN_LANDING_GAP_S:
+            times.pop()
+            positions.pop()
         times.append(float(flight_time))
         positions.append(landing)
     return Flight(

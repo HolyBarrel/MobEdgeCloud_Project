@@ -17,7 +17,7 @@ import json
 import logging
 import socket
 import time
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import FastAPI, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
@@ -40,9 +40,12 @@ log = logging.getLogger("disclab.server")
 
 
 class _Strict(BaseModel):
-    """A part of the request that forbids unknown fields and numbers that are not finite."""
+    """A part of the request that forbids unknown fields, other types and numbers that are not finite."""
 
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, strict=True)
+
+
+Pair = Annotated[list[float], Field(min_length=2, max_length=2)]
 
 
 class ReleaseConfig(_Strict):
@@ -54,11 +57,11 @@ class ReleaseConfig(_Strict):
 class PowerConfig(_Strict):
     """The knots that map the phone's peak speed onto the disc's release speed, in m/s."""
 
-    knots: list[tuple[float, float]]
+    knots: list[Pair]
 
     @field_validator("knots")
     @classmethod
-    def _usable(cls, knots: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    def _usable(cls, knots: list[list[float]]) -> list[list[float]]:
         """Returns usable knots and raises ValueError for unusable ones."""
         problems = power.knot_problems(knots)
         if not problems and any(speed > MAX_VIRTUAL_SPEED for _, speed in knots):
@@ -71,7 +74,7 @@ class PowerConfig(_Strict):
 class LaunchConfig(_Strict):
     """The tee (x, y) in m, the forward heading in degrees and the release height in m."""
 
-    teeM: tuple[float, float]
+    teeM: Pair
     forwardHeadingDeg: float
     releaseHeightM: float = Field(ge=0.0, le=10.0)
 
@@ -89,6 +92,12 @@ class ThrowRequest(_Strict):
 def _reject_constant(name: str) -> None:
     """Raises ValueError for NaN, Infinity and -Infinity, which JSON does not allow."""
     raise ValueError(f"{name} is not a JSON number")
+
+
+def _throw_id(payload: object) -> str | None:
+    """Returns the throw ID of a request body that breaks the format, when it has a usable one."""
+    throw_id = payload.get("throwId") if isinstance(payload, dict) else None
+    return throw_id if isinstance(throw_id, str) and 1 <= len(throw_id) <= 100 else None
 
 
 def _json(value: dict) -> bytes:
@@ -170,12 +179,14 @@ async def post_throw(request: Request) -> Response:
         chunks.append(chunk)
     body = b"".join(chunks)
     try:
-        parsed = ThrowRequest.model_validate(json.loads(body, parse_constant=_reject_constant))
+        payload = json.loads(body, parse_constant=_reject_constant)
+    except (ValueError, RecursionError) as error:
+        return _error(400, None, BAD_REQUEST, f"the body is not valid JSON: {error}")
+    try:
+        parsed = ThrowRequest.model_validate(payload)
     except ValidationError as error:
         reasons = "; ".join(f"{'.'.join(str(p) for p in e['loc']) or 'body'}: {e['msg']}" for e in error.errors())
-        return _error(400, None, BAD_REQUEST, reasons)
-    except ValueError as error:
-        return _error(400, None, BAD_REQUEST, f"the body is not valid JSON: {error}")
+        return _error(400, _throw_id(payload), BAD_REQUEST, reasons)
     if parsed.throwId != parsed.recording.get("recordingId"):
         return _error(400, parsed.throwId, BAD_REQUEST, "the throw ID is not the recording's recordingId")
 
@@ -207,12 +218,15 @@ async def post_throw(request: Request) -> Response:
 
 
 def addresses() -> list[str]:
-    """Returns this computer's IPv4 addresses other than the loopback ones."""
+    """Returns this computer's IPv4 addresses that a phone on the network can reach.
+
+    The loopback and the link-local (169.254.x.x) addresses are left out.
+    """
     try:
         found = socket.gethostbyname_ex(socket.gethostname())[2]
     except OSError:
         return []
-    return sorted(address for address in set(found) if not address.startswith("127."))
+    return sorted(a for a in set(found) if not a.startswith(("127.", "169.254.")))
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -228,7 +242,7 @@ def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     app.state.tier = args.tier
     print(f"DiscLab throw API, version {API_VERSION}, tier {args.tier}", flush=True)
-    for address in addresses():
+    for address in addresses() if args.host == "0.0.0.0" else [args.host]:
         print(f"  phone address: {address}:{args.port}", flush=True)
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
 

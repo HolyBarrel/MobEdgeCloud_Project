@@ -309,6 +309,17 @@ class EffectiveReleaseTest(unittest.TestCase):
         self.assertEqual(1, len(peaks))
         self.assertAlmostEqual(peaks.pop(), release.estimate(recording, alpha=0.0).speed, places=9)
 
+    def test_motion_after_the_key_up_does_not_change_the_peak_speed(self) -> None:
+        recording = synthetic.recording(self.turning)
+        pushed = synthetic.recording(self.turning)
+        accelerometer = pushed["streams"][0]
+        for index, time in enumerate(accelerometer["timestampsNs"]):
+            if time > pushed["releaseTimeNs"]:
+                accelerometer["values"][index][0] += 30.0
+
+        self.assertEqual(release.estimate(recording).peak_speed, release.estimate(pushed).peak_speed)
+        self.assertEqual(release.estimate(recording).peak_time_ms, release.estimate(pushed).peak_time_ms)
+
     def test_a_throw_that_peaks_at_its_key_up_has_one_release_for_every_alpha(self) -> None:
         recording = synthetic.recording(synthetic.Gesture(speed=4.0, direction_deg=20.0))
 
@@ -458,6 +469,21 @@ class ReleaseReportTest(unittest.TestCase):
             f"{-0.75 * peak_ms:.0f} ms before the key-up, with the speed peak {-peak_ms:.0f} ms before it",
             out,
         )
+
+    def test_the_report_at_an_alpha_prints_the_calibration_at_that_alpha(self) -> None:
+        gesture = synthetic.Gesture(direction_deg=50.0, bank_deg=-25.0, brake=0.3, turn_rate=-4.0, neutral_pose=TILTED)
+        recording = synthetic.recording(gesture, synthetic.calibration(gesture, 30.0))
+        against = release.calibrated(recording, alpha=0.0)
+
+        code, out = self.run_report(recording, "--alpha", "0")
+
+        self.assertEqual(0, code)
+        self.assertIn(
+            f"against the calibration: direction {against.direction_vs_aim_deg:+.1f} deg from the aim, "
+            f"bank {against.bank_vs_grip_deg:+.1f} deg against the grip",
+            out,
+        )
+        self.assertNotEqual(f"{against.bank_vs_grip_deg:+.1f}", f"{release.calibrated(recording).bank_vs_grip_deg:+.1f}")
 
     def test_the_report_refuses_an_alpha_outside_0_and_1_and_both_options(self) -> None:
         recording = synthetic.recording(synthetic.Gesture())

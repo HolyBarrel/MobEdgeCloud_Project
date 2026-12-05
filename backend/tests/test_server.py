@@ -14,6 +14,8 @@ import functools
 import json
 import math
 import unittest
+import warnings
+from unittest import mock
 
 from fastapi.testclient import TestClient
 
@@ -186,11 +188,79 @@ class ThrowApiTest(unittest.TestCase):
             "at most 100": changed(lambda b: b["power"].update(knots=[[2, 8], [3, 200]])),
             "releaseHeightM": changed(lambda b: b["launch"].update(releaseHeightM=-1.0)),
             "throwId": changed(lambda b: b.update(throwId="")),
+            "at most 100 characters": changed(lambda b: b.update(throwId="x" * 101)),
             "recordingId": changed(lambda b: b.update(throwId="another throw")),
+            "less than or equal to 10": changed(lambda b: b["launch"].update(releaseHeightM=10.5)),
+            "valid number": changed(lambda b: b["release"].update(alpha="0.25")),
+            "launch.forwardHeadingDeg": changed(lambda b: b["launch"].update(forwardHeadingDeg=True)),
+            "at most 2 items": changed(lambda b: b["power"].update(knots=[[2, 8, 1], [3, 12]])),
+            "launch.teeM": changed(lambda b: b["launch"].update(teeM=[0.0])),
         }
         for reason, body in cases.items():
             with self.subTest(reason):
                 self.assert_rejected(400, "badRequest", body, reason)
+
+    def test_a_bad_request_keeps_a_usable_throw_id(self) -> None:
+        body = request_for(recording())
+        body["release"]["alpha"] = 2.0
+
+        answer = self.assert_rejected(400, "badRequest", body, "alpha")
+
+        self.assertEqual(body["throwId"], answer["throwId"])
+
+    def test_a_deeply_nested_body_is_a_bad_request(self) -> None:
+        self.assert_rejected(400, "badRequest", b"[" * 100_000 + b"]" * 100_000, "not valid JSON")
+
+    def test_numbers_that_are_too_large_make_the_recording_invalid(self) -> None:
+        huge_time = json.dumps(request_for(recording())).replace(
+            '"pressTimeNs": 10000000000', '"pressTimeNs": 1000000000000000000000000000000', 1
+        )
+        huge_value = json.dumps(request_for(recording())).replace(
+            '"maximumRange": 78.4532', '"maximumRange": 1e400', 1
+        )
+        for name, body in (("integer", huge_time), ("number", huge_value)):
+            with self.subTest(name):
+                self.assertNotEqual(json.dumps(request_for(recording())), body)
+                self.assert_rejected(422, "invalidRecording", body.encode("utf-8"), "is not")
+
+    def test_a_zero_rotation_at_the_release_is_unusable_and_not_a_server_error(self) -> None:
+        source = recording(speed=4.0, brake=0.3)
+        rotations = source["streams"][2]
+        for index, time in enumerate(rotations["timestampsNs"]):
+            if source["releaseTimeNs"] - 150_000_000 <= time <= source["releaseTimeNs"]:
+                rotations["values"][index] = [0.0, 0.0, 0.0, 0.0]
+
+        with warnings.catch_warnings():
+            # Normalizing a zero quaternion divides by zero on purpose here.
+            warnings.simplefilter("ignore", RuntimeWarning)
+            self.assert_rejected(422, "unusableMotion", request_for(source, alpha=0.25), "not finite")
+
+    def test_the_tee_and_the_release_height_place_the_flight(self) -> None:
+        body = request_for(recording(speed=4.0, direction_deg=30.0, launch_angle_deg=10.0))
+        body["launch"].update(teeM=[5.0, -3.0], releaseHeightM=1.5)
+
+        code, answer = self.post(body)
+
+        self.assertEqual(200, code, answer)
+        self.assertEqual([0.0, 5.0, -3.0, 1.5], answer["flight"]["samples"][0])
+        x, y = answer["flight"]["landingM"]
+        self.assertAlmostEqual(answer["flight"]["distanceM"], math.hypot(x - 5.0, y + 3.0), places=9)
+
+    def test_the_answer_names_the_servers_tier(self) -> None:
+        with mock.patch.object(server.app.state, "tier", "cloud"):
+            _, answer = self.post(request_for(recording(speed=4.0)))
+
+        self.assertEqual("cloud", answer["tier"])
+
+    def test_the_samples_are_rounded_and_never_higher_than_the_highest_point(self) -> None:
+        _, answer = self.post(request_for(recording(speed=4.0, launch_angle_deg=30.0)))
+        samples = answer["flight"]["samples"]
+
+        for t, *position in samples:
+            self.assertEqual(round(t, 4), t)
+            self.assertEqual([round(v, 3) for v in position], position)
+        self.assertLessEqual(max(sample[3] for sample in samples), answer["flight"]["maxHeightM"] + 0.0005)
+        self.assertEqual(len(samples), len({sample[0] for sample in samples}))
 
     def test_a_body_that_is_not_json_is_a_bad_request(self) -> None:
         self.assert_rejected(400, "badRequest", b"{not json", "not valid JSON")
@@ -266,10 +336,10 @@ class ThrowApiTest(unittest.TestCase):
 
 
 class AddressesTest(unittest.TestCase):
-    def test_the_addresses_leave_out_the_loopback(self) -> None:
-        for address in server.addresses():
-            self.assertFalse(address.startswith("127."))
-            self.assertEqual(4, len(address.split(".")))
+    def test_the_addresses_leave_out_the_loopback_and_link_local_ones(self) -> None:
+        found = ("host", [], ["127.0.0.1", "169.254.83.107", "192.168.5.200", "192.168.5.200"])
+        with mock.patch.object(server.socket, "gethostbyname_ex", return_value=found):
+            self.assertEqual(["192.168.5.200"], server.addresses())
 
 
 if __name__ == "__main__":

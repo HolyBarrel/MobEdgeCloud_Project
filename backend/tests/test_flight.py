@@ -57,6 +57,16 @@ class BallisticFlightTest(unittest.TestCase):
         self.assertEqual(0.0, path.landing[2])
         self.assertEqual(len(path.times_s), len(path.positions))
 
+    def test_the_landing_lies_at_least_1_ms_after_the_sample_before_it(self) -> None:
+        # Lands a few hundredths of a ms after 0.46 s, so the 0.46 s sample is left out.
+        path = flight.simulate(flight.Launch((0.0, 0.0, 0.6206925157957002), 21.311568547547353, 0.0, 2.437667593485193))
+        rounded = [round(t, 4) for t in path.times_s]
+
+        self.assertLess(path.flight_time_s - 0.46, flight.MIN_LANDING_GAP_S)
+        self.assertAlmostEqual(0.44, path.times_s[-2], delta=1e-9)
+        self.assertGreaterEqual(path.times_s[-1] - path.times_s[-2], flight.MIN_LANDING_GAP_S)
+        self.assertEqual(sorted(set(rounded)), rounded)
+
     def test_every_sample_before_the_landing_is_above_the_ground(self) -> None:
         path = flight.simulate(flight.Launch((0.0, 0.0, 1.0), 10.0, 0.0, -10.0))
 

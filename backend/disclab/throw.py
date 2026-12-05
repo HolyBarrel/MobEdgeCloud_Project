@@ -6,6 +6,7 @@ against the recording's aim and the bank against its grip, so a throw needs both
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from disclab import flight, power, release
@@ -76,6 +77,9 @@ def release_of(recording: object, alpha: float, knots=power.ENHANCED_KNOTS) -> T
         estimate = release.estimate(recording, reference=(grip["x"], grip["y"], grip["z"], grip["w"]), alpha=alpha)
     except ValueError as error:
         raise Rejected(UNUSABLE, str(error)) from error
+    values = (estimate.peak_speed, estimate.speed, estimate.direction_deg, estimate.launch_angle_deg, estimate.bank_deg)
+    if not all(value is None or math.isfinite(value) for value in values):
+        raise Rejected(UNUSABLE, "the motion gives a speed or an angle that is not finite")
     virtual_speed = power.virtual_speed(estimate.peak_speed, knots)
     if virtual_speed is None:
         raise Rejected(

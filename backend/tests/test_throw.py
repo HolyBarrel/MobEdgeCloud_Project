@@ -54,6 +54,25 @@ class ReleaseOfTest(unittest.TestCase):
         self.assertEqual(against.direction_vs_aim_deg, result.direction_vs_aim_deg)
         self.assertEqual(against.bank_vs_grip_deg, result.bank_vs_grip_deg)
 
+    def test_the_virtual_speed_comes_from_the_peak_speed_not_the_effective_speed(self) -> None:
+        result = throw.release_of(calibrated(speed=4.0, brake=0.3), 0.25, power.ENHANCED_KNOTS)
+
+        self.assertGreater(result.peak_speed - result.effective_speed, 0.05)
+        self.assertEqual(power.virtual_speed(result.peak_speed), result.virtual_speed)
+
+    def test_a_motion_that_gives_a_value_that_is_not_finite_is_unusable(self) -> None:
+        recording = calibrated(speed=4.0, brake=0.3)
+        accelerometer = recording["streams"][0]
+        accelerometer["sensor"]["maximumRange"] = None
+        index = min(range(len(accelerometer["timestampsNs"])),
+                    key=lambda i: abs(accelerometer["timestampsNs"][i] - (recording["releaseTimeNs"] - 60_000_000)))
+        accelerometer["values"][index][0] = 1e300
+
+        with self.assertRaises(throw.Rejected) as caught:
+            throw.release_of(recording, 0.25)
+        self.assertEqual(throw.UNUSABLE, caught.exception.kind)
+        self.assertIn("not finite", caught.exception.reason)
+
     def test_other_knots_map_the_same_peak_onto_another_speed(self) -> None:
         recording = calibrated(speed=4.0)
         identity = ((0.0, 0.0), (50.0, 50.0))

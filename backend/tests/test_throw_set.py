@@ -169,6 +169,24 @@ class ThrowSetTest(unittest.TestCase):
         self.assertAlmostEqual(20.0, result.throws[1].direction_vs_neutral_deg, delta=0.1)
 
 
+class AlphaSetTest(unittest.TestCase):
+    def test_the_values_against_neutral_are_read_at_the_effective_release(self) -> None:
+        recordings = [
+            ("neutral", "n1.json", mock(speed=4.0, brake=0.3)),
+            ("hyzer", "h1.json", mock(speed=4.0, brake=0.3, bank_deg=-25.0)),
+        ]
+        gesture = synthetic.Gesture(speed=4.0, brake=0.3, bank_deg=-25.0, neutral_pose=TILTED)
+
+        for alpha in (0.0, 1.0):
+            with self.subTest(alpha=alpha):
+                hyzer = throw_set.analyze(recordings, alpha).throws[1]
+                effective_s = hyzer.estimate.effective_time_ms / 1000.0
+                self.assertAlmostEqual(
+                    -25.0 * synthetic._progress(gesture, effective_s), hyzer.bank_vs_neutral_deg, delta=0.2
+                )
+        self.assertGreater(abs(throw_set.analyze(recordings, 0.0).throws[1].bank_vs_neutral_deg + 25.0), 1.0)
+
+
 class SetReportTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:

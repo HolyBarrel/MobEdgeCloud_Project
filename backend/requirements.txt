@@ -1,1 +1,5 @@
 numpy==2.5.5
+fastapi==0.165.2
+uvicorn==0.55.0
+# Runs the API tests through FastAPI's test client.
+httpx2==2.18.0

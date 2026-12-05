@@ -12,18 +12,21 @@ Frame, units and signs:
 - The launch angle is in degrees above the horizontal.
 - The bank is in degrees of right-hand rotation about the launch direction: it is positive when
   the disc's right edge, seen along the launch direction, is down.
+
+The effective release lies alpha of the way from the swing's speed peak to the key-up. The
+recording is checked once, up to its key-up, and the velocity and the orientation are read at the
+effective release; the peak speed does not depend on alpha.
 """
 
 from __future__ import annotations
 
-import copy
 from dataclasses import dataclass
 
 import numpy as np
 
 from disclab import quality, rotation
 
-# The length in ns of the window, ending at the release, over which the velocity is averaged.
+# The length in ns of the window, ending at the effective release, over which the velocity is averaged.
 DIRECTION_WINDOW_NS = 40_000_000
 # The time in ns before the end of the still window at which the integration starts.
 ONSET_MARGIN_NS = 100_000_000
@@ -37,16 +40,18 @@ _UP = np.array([0.0, 0.0, 1.0])
 class Release:
     """The estimated release of one throw.
 
-    velocity and speed are taken at the release, and peak_speed is the largest speed between the
-    start of the integration and the release. direction_deg and launch_angle_deg come from the
-    velocity averaged over the direction window. heading_deg is the phone's rotation about the
-    vertical at the release, against the reference orientation or the orientation frame.
-    bank_deg is the tilt of the disc about the launch direction at the release. The three angles
-    that need a direction are None below the minimum speed, and heading_deg is None when the
-    rotation has no part about the vertical. orientation is the phone's orientation at the
-    release as a quaternion. gravity is the mean specific force of the still window in m/s^2,
-    integrated_ms is the time from the start of the integration to the release, and peak_time_ms
-    is the time of the peak speed in ms relative to the release, at most 0.
+    velocity and speed are taken at the effective release, and peak_speed is the largest speed
+    between the start of the integration and the key-up. direction_deg and launch_angle_deg come
+    from the velocity averaged over the direction window. heading_deg is the phone's rotation
+    about the vertical at the effective release, against the reference orientation or the
+    orientation frame. bank_deg is the tilt of the disc about the launch direction at the
+    effective release. The three angles that need a direction are None below the minimum speed,
+    and heading_deg is None when the rotation has no part about the vertical. orientation is the
+    phone's orientation at the effective release as a quaternion. gravity is the mean specific
+    force of the still window in m/s^2, and integrated_ms is the time from the start of the
+    integration to the key-up. peak_time_ms and effective_time_ms are the times of the peak speed
+    and of the effective release in ms relative to the key-up, at most 0, and alpha places the
+    effective release between them.
     """
 
     velocity: tuple[float, float, float]
@@ -60,6 +65,8 @@ class Release:
     gravity: tuple[float, float, float]
     integrated_ms: float
     peak_time_ms: float = 0.0
+    effective_time_ms: float = 0.0
+    alpha: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -76,21 +83,22 @@ class Calibrated:
     bank_vs_grip_deg: float | None
 
 
-def calibrated(recording: dict, plain: Release | None = None) -> Calibrated:
-    """Returns the release of a valid, usable recording against its calibration.
+def calibrated(recording: dict, plain: Release | None = None, alpha: float = 1.0) -> Calibrated:
+    """Returns the release of a valid, usable recording against its calibration, at alpha.
 
-    plain is the recording's estimate without a reference when it is already known. A version 1
-    recording has no calibration. Raises ValueError when the motion cannot be analyzed.
+    plain is the recording's estimate at alpha without a reference when it is already known. A
+    version 1 recording has no calibration. Raises ValueError when the motion cannot be analyzed.
     """
     calibration = recording.get("calibration") or {}
     aim, grip = calibration.get("aim"), calibration.get("grip")
     direction = bank = None
     if aim is not None:
-        plain = plain or estimate(recording)
+        plain = plain or estimate(recording, alpha=alpha)
         if plain.direction_deg is not None:
             direction = (plain.direction_deg - aim["headingDeg"] + 180.0) % 360.0 - 180.0
     if grip is not None:
-        bank = estimate(recording, reference=(grip["x"], grip["y"], grip["z"], grip["w"])).bank_deg
+        reference = (grip["x"], grip["y"], grip["z"], grip["w"])
+        bank = estimate(recording, reference=reference, alpha=alpha).bank_deg
     return Calibrated(direction, bank)
 
 
@@ -99,13 +107,18 @@ def estimate(
     reference=None,
     direction_window_ns: int = DIRECTION_WINDOW_NS,
     onset_margin_ns: int = ONSET_MARGIN_NS,
+    alpha: float = 1.0,
 ) -> Release:
-    """Returns the release estimate of a valid recording.
+    """Returns the release estimate of a valid recording at the effective release of alpha.
 
     reference is the phone's orientation, as a quaternion, in which the disc lies flat and the
     heading is zero; without it the disc's upper face is the screen and the heading is the
-    orientation frame's. Raises ValueError when the motion cannot be analyzed.
+    orientation frame's. alpha in [0, 1] places the effective release from the swing's speed peak
+    (0) to the key-up (1). The quality check covers the recording up to its key-up whatever alpha
+    is. Raises ValueError when the motion cannot be analyzed or alpha lies outside [0, 1].
     """
+    if not 0.0 <= alpha <= 1.0:
+        raise ValueError(f"alpha {alpha} lies outside [0, 1]")
     checked = quality.check(recording)
     if not checked.usable:
         raise ValueError("; ".join(checked.problems))
@@ -146,17 +159,20 @@ def estimate(
         """Returns the velocity at the times at in s, interpolated between the samples."""
         return np.stack([np.interp(at, moving_times, velocities[:, i]) for i in range(3)], axis=-1)
 
-    velocity = velocity_at(0.0)
+    key_up_speed = float(np.linalg.norm(velocity_at(0.0)))
+    before_key_up = np.linalg.norm(velocities[moving_times <= 0.0], axis=1)
+    peak_time = 0.0
+    if before_key_up.size and before_key_up.max() > key_up_speed:
+        peak_time = float(moving_times[moving_times <= 0.0][int(np.argmax(before_key_up))])
+    # Places the effective release between the speed peak and the key-up, in s relative to the key-up.
+    effective = (1.0 - alpha) * peak_time
+    velocity = velocity_at(effective)
     speed = float(np.linalg.norm(velocity))
-    before_release = np.linalg.norm(velocities[moving_times <= 0.0], axis=1)
-    peak_time_ms = 0.0
-    if before_release.size and before_release.max() > speed:
-        peak_time_ms = float(moving_times[moving_times <= 0.0][int(np.argmax(before_release))] * 1000.0)
-    window = np.linspace(max(-direction_window_ns / 1e9, moving_times[0]), 0.0, 41)
+    window = np.linspace(max(effective - direction_window_ns / 1e9, moving_times[0]), effective, 41)
     mean_velocity = velocity_at(window).mean(axis=0)
     horizontal_speed = float(np.hypot(mean_velocity[0], mean_velocity[1]))
 
-    at_release = rotation.interpolate(rotation_times, orientations, 0.0)
+    at_release = rotation.interpolate(rotation_times, orientations, effective)
     if reference is None:
         turned, disc_up = at_release, _UP
     else:
@@ -175,7 +191,7 @@ def estimate(
     return Release(
         velocity=tuple(float(v) for v in velocity),
         speed=speed,
-        peak_speed=max(speed, float(before_release.max(initial=0.0))),
+        peak_speed=max(key_up_speed, float(before_key_up.max(initial=0.0))),
         direction_deg=direction,
         launch_angle_deg=launch_angle,
         heading_deg=None if np.isnan(heading) else float(np.degrees(heading)),
@@ -183,22 +199,8 @@ def estimate(
         orientation=tuple(float(v) for v in at_release),
         gravity=tuple(float(v) for v in gravity),
         integrated_ms=float(-start * 1000.0),
-        peak_time_ms=peak_time_ms,
+        peak_time_ms=peak_time * 1000.0,
+        effective_time_ms=effective * 1000.0,
+        alpha=alpha,
     )
 
-
-def at_speed_peak(recording: dict) -> dict:
-    """Returns a copy of a valid, usable recording with its release moved to the swing's speed peak.
-
-    The samples after the moved release's tail limit are left out. Raises ValueError when the
-    motion cannot be analyzed.
-    """
-    offset_ns = round(estimate(recording).peak_time_ms * 1_000_000)
-    moved = copy.deepcopy(recording)
-    moved["releaseTimeNs"] += offset_ns
-    limit = moved["releaseTimeNs"] + moved["tailNs"]
-    for stream in moved["streams"]:
-        keep = [i for i, t in enumerate(stream["timestampsNs"]) if t <= limit]
-        stream["timestampsNs"] = [stream["timestampsNs"][i] for i in keep]
-        stream["values"] = [stream["values"][i] for i in keep]
-    return moved

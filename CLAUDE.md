@@ -203,7 +203,7 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - `GripScreen.kt` shows a flat disc as a guide. `StepParts.kt` holds the top bar and the bottom panel that both steps share.
   - The trackers skip a rotation sample whose quaternion is zero or not finite (`isUsable` in `Steadiness.kt`).
   - Each recording holds the calibration in effect at the press (format version 2): the aim's heading, elevation and time and the grip's quaternion and time, each null when that step wasn't taken.
-- **Haptics (Stage 3b):** the release confirmation vibrates only after the recording's tail has ended, so it isn't in the samples. A different pattern says the result is ready, and a setting switches both off.
+- **Haptics (Stage 3, batch 3):** the release confirmation vibrates only after the recording's tail has ended, so it isn't in the samples. A different pattern says the result is ready, and a setting switches both off.
 
 ### Sensor recording
 
@@ -290,7 +290,7 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - Direction spread: the largest sample deviation among neutral, left and right, at most 10°.
   - Bank sign: the fraction of hyzer and anhyzer throws on their label's side, at least 0.90. Which label is positive is read from the means, because it depends on the technique and the hand.
   - The power is judged on the peak speed and the direction on the velocity direction; the pilot set of 4 Dec 2026 fixed both. The limits stay at the plan's targets, because two throws per label are too few to tune them.
-- `power.py` maps the phone's peak speed onto the virtual disc's release speed: 2.0–7.0 m/s onto 8–24 m/s, linear and held at the ends, and a peak below 1.5 m/s is too small to be a throw. Stage 3a replaces the linear map with v4's Enhanced knots, (2, 8), (3, 12), (4.5, 18) and (6.5, 24) m/s, capped at 24 m/s and keeping the 1.5 m/s rule; the optional Realistic Mode of Stage 3b is the identity (v4 §3.4).
+- `power.py` maps the phone's peak speed onto the virtual disc's release speed: 2.0–7.0 m/s onto 8–24 m/s, linear and held at the ends, and a peak below 1.5 m/s is too small to be a throw. Stage 3's first batch replaces the linear map with v4's Enhanced knots, (2, 8), (3, 12), (4.5, 18) and (6.5, 24) m/s, capped at 24 m/s and keeping the 1.5 m/s rule; the optional Realistic Mode of its third batch is the identity (v4 §3.4).
 - `docs/capture-protocol.md` defines a set: 2 rounds of the 7 kinds neutral, gentle, strong, left, right, hyzer and anhyzer, in that order, in one sensor session, so 14 throws. The developer set 14 throws as the most for one session, so each label's spread comes from two throws. Neutral is also the medium power. Rounds spread every label over the session, so drift affects all labels alike. `backend/label_set.py` sorts the session's files into label folders.
 - `backend/report.py` prints the quality figures and the estimate of a recording file. For a set's folder it prints the set's report and writes `report.json` and `report.png` there; the plot needs matplotlib from `tools/requirements.txt`.
 
@@ -326,15 +326,15 @@ All on the user's phone, thrown backhand with the right hand; the full tables ar
 - **The key-up** comes 76–223 ms after the speed peak (30–200 ms in the pilot), when the phone moves at 0.5–4.8 m/s. By then every direction lies 13°–56° further right, 35° on average, and 5 of 7 calibrated signs are right; in the pilot the direction spread was 40° and the anhyzer banks disagreed in sign.
 - **Between the sessions:** the calibrated set's neutral throws peaked at 2.5–2.9 m/s, about a third slower than the pilot's, so power separates within a session but not reliably across sessions.
 - **Recording size and backend time:** 64 KB of JSON per recording (median of 25, at most 81 KB); validation, quality check and estimate take 3.6 ms median (6.9 ms max) on the development PC.
-- **Release moment (v4 §3.3):** the key-up stays the recorded release and ends the gesture; from Stage 3a the backend starts the flight at an effective release `t_peak + α (t_button − t_peak)`, and the power always uses the peak speed. The offline comparison of 5 Dec 2026 on both sets, at α = 0, 0.25, 0.5, 0.75 and 1: α = 0 and 0.25 keep every sign and the calibrated neutral throws within 4° of the aim; from 0.5 the neutral throws drift past 5° right and the launch angles grow, and at 1.0 two calibrated signs are wrong. α starts at 0.25, with 0 as the reference; Stage 3b chooses between them by flight feel. α is a developer setting, not a player setting. Until Stage 3a implements it, the code's release is the key-up.
+- **Release moment (v4 §3.3):** the key-up stays the recorded release and ends the gesture; from Stage 3's first batch the backend starts the flight at an effective release `t_peak + α (t_button − t_peak)`, and the power always uses the peak speed. The offline comparison of 5 Dec 2026 on both sets, at α = 0, 0.25, 0.5, 0.75 and 1: α = 0 and 0.25 keep every sign and the calibrated neutral throws within 4° of the aim; from 0.5 the neutral throws drift past 5° right and the launch angles grow, and at 1.0 two calibrated signs are wrong. α starts at 0.25, with 0 as the reference; Stage 3's second batch chooses between them by flight feel. α is a developer setting, not a player setting. Until Stage 3 implements it, the code's release is the key-up.
 
 ### Flight physics
 
 - One engine, with versioned models and configurable disc profiles.
 - Test known launch inputs first, so sensing errors and physics errors stay separate.
 - Increments, in order:
-  1. **Ballistic** (Stage 3a). Check it against the analytical solution. It stays as the regression baseline. Its flights are short, so distances and the power mapping are tuned on the next increment.
-  2. **Bank-responsive** (Stage 3b). Simplified lift and drag, plus orientation-dependent curvature, for one disc profile.
+  1. **Ballistic** (Stage 3, batch 1). Check it against the analytical solution. It stays as the regression baseline. Its flights are short, so distances and the power mapping are tuned on the next increment.
+  2. **Bank-responsive** (Stage 3, batch 2). Simplified lift and drag, plus orientation-dependent curvature, for one disc profile.
   3. **Disc behavior** (Stage 6). Wind, then driver, midrange and putter profiles, simplified spin and stability, turn and fade.
   4. **Obstacles and terrain** (Stage 6). An obstacle ends the flight and drops the disc below the contact point, with no bounce.
 - Choose coefficients, the integrator and the timestep within the increment that needs them.
@@ -342,7 +342,7 @@ All on the user's phone, thrown backhand with the right hand; the full tables ar
 
 ### Course, coordinates and rules
 
-- The driving range (Stage 3b) is a permanent mode: free throws from a fixed tee toward a fixed forward direction on a distance grid, with no scoring, obstacles or penalties. It keeps the session's attempts, last distance and best distance in memory.
+- The driving range (Stage 3) is a permanent mode: free throws from a fixed tee toward a fixed forward direction on a distance grid, with no scoring, obstacles or penalties. It keeps the session's attempts, last distance and best distance in memory.
 - The first course (Stage 4) is bundled locally: ID, tee, target cylinder, par, flat ground and rectangular bounds. Courses are single-hole only. Further holes, with obstacles and then terrain height, come in Stage 6.
 - Work in meters and seconds in the backend's frame: right-handed, z up, x forward (the aim, or the line from the lie to the basket) and y to the left. Angles are counter-clockwise seen from above, so positive is left, as `direction_deg` and the heading readout are. The top-down view draws x up the screen and y to the left. The flight curves toward the disc's lowered edge whatever the hand; only the hyzer/anhyzer label depends on hand and technique. GPS is separate metadata.
 - The hole is complete when the trajectory intersects the target volume. Check for crossings *between* samples, so a fast disc can't tunnel through the target. If the pilot shows that holes rarely finish, a landing within a tap-in radius also completes the hole and adds one throw.
@@ -353,7 +353,7 @@ All on the user's phone, thrown backhand with the right hand; the full tables ar
 
 ## Delivery stages (brainstorm-v4 §7)
 
-Work one stage at a time, or a smaller slice of one. Keep the app buildable and record what was actually verified. Stages 2a–2b and Stage 3a's synthetic physics can proceed independently, but real-gesture play needs both. Stage 5 builds on Stage 3's API and results, not on Stage 4's rules.
+Work one stage at a time, or a smaller slice of one. Keep the app buildable and record what was actually verified. Stage 3 is one milestone with one version tag, in three batches that each end in one phone session. Stage 5 builds on Stage 3's API and results, not on Stage 4's rules.
 
 | Stage | Deliverable | Acceptance |
 |---|---|---|
@@ -362,8 +362,7 @@ Work one stage at a time, or a smaller slice of one. Keep the app buildable and 
 | **2a — Motion estimation** (done, v0.2.0) | Pure backend functions over exported recordings, with a plot or report; clipping and noise characterized | Fixtures with known answers pass, and real recordings give plausible speed, direction, launch angle and bank |
 | **2b — Feasibility gate** (done, v0.2.0) | A labeled pilot measured against neutral throws; the direction method and power mapping chosen; tolerances fixed; a held-out set | Tolerances and pass/fail evidence are recorded |
 | **2c — Calibration** (done, v0.2.0) | CameraX aim, neutral grip, the calibration in a new recording format version, a live heading readout, a timed re-aim prompt | Throws left and right of the landmark get the right sign, and drift over five minutes is measured |
-| 3a — PC simulation | One batch: a REST API on the PC around the pure functions, with the hybrid release (α = 0.25) and the Enhanced knots sent as values; the integrator with zero aerodynamic forces as the ballistic engine, returning 20 ms samples; the edge address in DataStore; the app sends its last captured throw and shows the numbers, then a top-down playback; timing logs | The integrator matches the closed-form ballistics, and a real throw on the phone returns a trajectory that plays on the top-down view, with round trip and backend times shown |
-| 3b — Driving range | In slices: lift, drag and bank curvature, the release-speed overlay, distance tuning of the knots and the live choice of α; the range screen with grid, height-colored trail, replay, result sheet and session statistics; settings: Realistic Mode, km/h, trail switch and haptics | Repeated real throws behave meaningfully, opposite banks curve opposite ways, and replay, cancel and retry are safe |
+| 3 — Driving range | Three batches: (1) a REST API on the PC around the pure functions, with the hybrid release (α = 0.25) and the Enhanced knots sent as values; the integrator with zero aerodynamic forces as the ballistic engine, returning 20 ms samples; the edge address in DataStore; the app sends its last captured throw and shows the numbers, then a top-down playback; timing logs. (2) Lift, drag and bank curvature, the release-speed overlay, distance tuning of the knots and the live choice of α. (3) The range screen with grid, height-colored trail, replay, result sheet and session statistics; settings: Realistic Mode, km/h, trail switch and haptics | Batch 1: the integrator matches the closed-form ballistics, and a real throw on the phone returns a trajectory that plays on the top-down view, with round trip and backend times shown. Stage: repeated real throws behave meaningfully, opposite banks curve opposite ways, and replay, cancel and retry are safe |
 | 4 — First playable | One flat hole: target/ground/OB rules, score, next lie, forward remapped per lie | The hole is finished on the device, and cancel, error or retry can't corrupt the active throw |
 | 5a–5d | Cloud computation with forced tiers, Terraform and logging; then durable protected saves; then automatic routing with fallback and the route-change notification; then the academic baseline | Identical replays run on both routes, saves survive restarts without duplication, and measured comparisons are documented |
 | 6 — Refinements | One at a time, in this order: wind (custom, then GPS weather), disc profiles, a second hole with obstacles, more techniques, putting practice, a third hole with terrain, presentation extras | Each feature gets its own check first |

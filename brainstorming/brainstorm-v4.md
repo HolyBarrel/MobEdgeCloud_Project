@@ -4,7 +4,7 @@
 **Course:** Mobile, Edge and Cloud Computing — Sapienza University of Rome  
 **Version:** 4 · 5 December 2026  
 **Status:** Stages 0–2 are implemented; Stage 2 (controller feasibility, v0.2.0) has promising real-gesture results but release timing still needs validation. Stages 3–6 are planned.  
-**Next implementation task:** Stage 3a — PC simulation with a stored recording, REST API, analytical ballistic baseline and top-down playback.
+**Next implementation task:** Stage 3, batch 1 — the PC REST API with the hybrid release and the power curve, the ballistic baseline, the phone sending its last throw, and top-down playback.
 
 This revision supersedes `brainstorm-v3.md`, which is kept as a record. It retains that revision’s streamlined scope, records the reported Stage 2 implementation and evidence, and settles two Stage 3 design decisions: hybrid release timing and two power modes (with a visible release-speed overlay). Stages describe outcomes, not deadlines. Do not interpret this document as one coding task. Implementation status and measurements were checked against the repository and the recorded sets on 5 December 2026; they are pilot results, not accuracy measurements.
 
@@ -17,7 +17,7 @@ It is a motion-controlled training game, not an instrument that predicts real fl
 | Stage | Outcome |
 |---|---|
 | 2 — Controller feasibility (implemented) | Camera aim, neutral grip, recording v2 and offline motion estimation work. Real backhand tests support peak-based direction, bank and power; the final hybrid release needs Stage 3 validation. |
-| 3 — Functional simulator | PC backend with ballistic, then bank-responsive flight; hybrid release, Enhanced/Realistic power modes, a driving range played with real gestures, height-colored 2D playback, a release-speed overlay and a result sheet. |
+| 3 — Driving range | One stage in three batches: PC backend with ballistic, then bank-responsive flight; hybrid release, Enhanced/Realistic power modes, a driving range played with real gestures, height-colored 2D playback, a release-speed overlay and a result sheet. |
 | 4 — First playable | One flat bundled hole with basket, bounds, scoring and next lie. |
 | 5 — Academic baseline | Two-tier and three-tier routes, authentication, protected cloud results, durable pending saves, routing with fallback, tests and reproducible measurements. |
 | 6 — Refinements | One at a time: wind, disc profiles, more holes with obstacles and elevation, more techniques, putting practice, statistics. |
@@ -90,7 +90,7 @@ Same angular deviation; independent physical and virtual distances.
 
 Capture is done (Stage 1): volume-down starts the recording, key-up is the authoritative interaction release and end-of-gesture event, repeats are ignored and interrupted gestures are cancelled. The original button timestamp remains unchanged; the effective simulated release is estimated separately by the backend (§3.3). Use low-to-moderate gestures in clear space and never let go of the phone.
 
-Haptics (Stage 3b): the release confirmation vibrates once the recording's 200 ms tail has ended, so the vibration is not in the samples. A different pattern marks the ready result. A setting switches both off.
+Haptics (Stage 3, batch 3): the release confirmation vibrates once the recording's 200 ms tail has ended, so the vibration is not in the samples. A different pattern marks the ready result. A setting switches both off.
 
 Playback starts manually through Stage 5. Stage 6 may start it when the phone reaches a stable viewing orientation after the result has arrived, with the manual start as fallback.
 
@@ -111,7 +111,7 @@ Implemented in Stage 2:
 - CameraX aim and neutral grip calibration, live relative heading readout, timed re-aim prompt (2.5 minutes), and recording format v2 with the calibration frozen at press.
 - Pure Python validation, clipping checks, pre-swing still-window detection and stationary-noise checks, world-frame rotation, gravity removal and velocity integration. Reports per labeled set and a feasibility pass/fail gate. No HTTP API yet.
 - Estimates of button-release speed, peak speed, direction, launch angle and bank. Synthetic gestures with known answers were recovered within 0.2% and 0.1° in the reported tests.
-- The initial power mapping is linear, mapping 2–7 m/s peak phone speed to 8–24 m/s virtual speed; it rejects a peak below 1.5 m/s as too small and holds 1.5–2 m/s at 8 m/s. Stage 3a replaces it with §3.4.
+- The initial power mapping is linear, mapping 2–7 m/s peak phone speed to 8–24 m/s virtual speed; it rejects a peak below 1.5 m/s as too small and holds 1.5–2 m/s at 8 m/s. Stage 3's first batch replaces it with §3.4.
 - `release.at_speed_peak` and `backend/report.py --at-peak` already move a recording's release to its speed peak; the hybrid release (§3.3) generalizes them.
 
 Reported real-gesture evidence (right-hand backhand, one phone):
@@ -194,7 +194,7 @@ The hybrid policy is selected; its exact alpha is not yet fixed. Start compariso
 | 0.75 | 0.75, 35° | 7 of 7 | −8.0°, −21.5° | +14…+49° / +24…+42° |
 | 1.00 | 1.00, 40° | 5 of 7 | −12.0°, −36.2° | +15…+61° / +21…+53° |
 
-Power is the same at every alpha (variation 0.21, separation 2.14 in the pilot). alpha = 0 and 0.25 keep every sign and the neutral throws within 4° of the aim; from 0.5 the neutral throws drift right past 5° and the launch angles grow, at 0.5 and 0.75 the pilot loses a direction sign, and at 1.0 two calibrated signs are wrong. Live play therefore starts at alpha = 0.25 with alpha = 0 as the reference, and Stage 3b chooses between the two by flight feel; 0.5 and above are no longer candidates. Two throws per label are few, so the choice is rechecked on new captures. Stage 3a adds `--alpha` to `backend/report.py` so the table can be regenerated.
+Power is the same at every alpha (variation 0.21, separation 2.14 in the pilot). alpha = 0 and 0.25 keep every sign and the neutral throws within 4° of the aim; from 0.5 the neutral throws drift right past 5° and the launch angles grow, at 0.5 and 0.75 the pilot loses a direction sign, and at 1.0 two calibrated signs are wrong. Live play therefore starts at alpha = 0.25 with alpha = 0 as the reference, and Stage 3's second batch chooses between the two by flight feel; 0.5 and above are no longer candidates. Two throws per label are few, so the choice is rechecked on new captures. Stage 3's first batch adds `--alpha` to `backend/report.py` so the table can be regenerated.
 
 Use the peak within the valid pre-button swing. Evaluate all three directional/orientation parameters at the same effective moment (interpolating or using a documented local window). Do not interpolate the peak and button angles themselves. Post-button samples may assist filtering but cannot move the effective release beyond the button. Retain both timestamps, effective timestamp and the timing configuration in diagnostics and processing metadata. Replays and retries use the same chosen configuration.
 
@@ -210,7 +210,7 @@ flowchart TD
   F --> R[Timed trajectory and result]
 ```
 
-### 3.4 Decision 2 — Enhanced and Realistic power modes (Stage 3b)
+### 3.4 Decision 2 — Enhanced and Realistic power modes (Stage 3)
 
 Both modes use the same validated peak phone speed, hybrid direction/bank/launch estimate and physics engine. Only the initial virtual release-speed magnitude differs. Enhanced is the default for comfortable indoor play. Realistic is an optional unamplified speed setting, not a claim that the phone measures an actual disc release or that the flight model is scientifically accurate.
 
@@ -229,7 +229,7 @@ Agreed initial Enhanced mapping:
 | 4.5–6.5 m/s | 18–24 m/s |
 | Above 6.5 m/s | Cap at 24 m/s |
 
-Use continuous linear interpolation between the knots `(2,8)`, `(3,12)`, `(4.5,18)`, `(6.5,24)` in m/s. The first two segments have the same slope (4); the upper segment has slope 3. Keep the knots configurable for developer tuning, not separate discrete power bands. Stage 3a puts these knots into `backend/disclab/power.py` in place of the linear map, so the provisional mapping never reaches gameplay; Realistic Mode is the same function with the identity as its preset. All gestures must still pass sensor quality and motion validity checks in either mode. A clipped gesture is invalid even if the speed cap would hide its magnitude.
+Use continuous linear interpolation between the knots `(2,8)`, `(3,12)`, `(4.5,18)`, `(6.5,24)` in m/s. The first two segments have the same slope (4); the upper segment has slope 3. Keep the knots configurable for developer tuning, not separate discrete power bands. Stage 3's first batch puts these knots into `backend/disclab/power.py` in place of the linear map, so the provisional mapping never reaches gameplay; Realistic Mode is the same function with the identity as its preset. All gestures must still pass sensor quality and motion validity checks in either mode. A clipped gesture is invalid even if the speed cap would hide its magnitude.
 
 ```text
 Virtual disc speed (m/s)
@@ -267,13 +267,13 @@ The Stage 2 pilot provides evidence for power and peak-time direction/bank. Keep
 |---|---|
 | Power | Gentle, moderate and strong groups separate in the pilot. Verify repeatability and controllable Enhanced distances. |
 | Direction | Peak-time signs are encouraging; compare candidate alpha values on the same recordings, then new gestures. |
-| Bank | Opposing banks are distinguishable at peak; recheck at the selected effective time and verify opposing curvature in 3b. |
+| Bank | Opposing banks are distinguishable at peak; recheck at the selected effective time and verify opposing curvature in Stage 3's second batch. |
 | Launch | Inspect the unverified positive angles; tune only if evidence and flight behavior warrant it. |
 | Validity | Reject clipping, too-small and never-still gestures; retain diagnostics. |
 | Calibration | Re-aim after the current 2.5-minute interval and after reference loss; measure residual drift. |
 | Power modes | Same capture and configuration except power mode: identical direction, bank and launch, correct speed mapping and stable replay. |
 
-Gate status on the Stage 2 sets: power separation (2.14) and every calibrated sign up to alpha = 0.75 pass; power variation (0.21 against 0.20) just fails; the direction spread is 23° at the peak against a 10° limit, driven by the two right throws (−8° and −41° in the pilot, −10° and −42° in the calibrated set), and fails at every alpha. Two throws per label cannot tell whether the spread comes from the gesture or the estimate, so Stage 3b's live throws recheck it.
+Gate status on the Stage 2 sets: power separation (2.14) and every calibrated sign up to alpha = 0.75 pass; power variation (0.21 against 0.20) just fails; the direction spread is 23° at the peak against a 10° limit, driven by the two right throws (−8° and −41° in the pilot, −10° and −42° in the calibrated set), and fails at every alpha. Two throws per label cannot tell whether the spread comes from the gesture or the estimate, so Stage 3's live throws recheck it.
 
 Original provisional targets: power variation of 15–20% or less between equal gestures, at least 90% correct sign on opposing direction and bank gestures, direction spread of 5–10° or better. The original drift target of below 5° in five minutes was not met in the reported measurement; the timed re-aim prompt mitigates it. Define each metric, tune on pilot recordings and check a separate set before declaring success. Keep labels and configuration with the evidence. Repeatability is not accuracy.
 
@@ -293,15 +293,15 @@ One versioned engine with configurable disc profiles, tested on known inputs ind
 
 | Increment | Scope |
 |---|---|
-| Stage 3a — Ballistic | Gravity, initial velocity and flat ground, checked against the analytical solution. It stays as the regression baseline. |
-| Stage 3b — Basic aerodynamic | Simplified lift and drag with bank-dependent curvature, for one disc profile. Opposite banks curve in opposite directions, power changes the distance and launch angle changes the ascent. |
+| Stage 3, batch 1 — Ballistic | Gravity, initial velocity and flat ground, checked against the analytical solution. It stays as the regression baseline. |
+| Stage 3, batch 2 — Basic aerodynamic | Simplified lift and drag with bank-dependent curvature, for one disc profile. Opposite banks curve in opposite directions, power changes the distance and launch angle changes the ascent. |
 | Stage 6 | Wind; driver, midrange and putter profiles; speed-dependent turn and fade; obstacle and terrain contact. |
 
-Ballistic flights are short (about 18 m at 20 m/s, 10° and a 1 m release height), so distances and the Enhanced mapping are tuned on 3b. The engine consumes the initial speed selected in §3.4, not the raw button-release speed. Both power modes use the same equations. Choose the integrator, the time step and the coefficients in the increment that needs them. No elaborate rotational dynamics, no artificially expensive workload and no real-disc accuracy claims. Meters and seconds in the backend's existing frame: right-handed, z up, x forward along the aim (or the line from the lie to the basket) and y to the left. Angles are counter-clockwise seen from above, so positive is left, as `direction_deg` and the heading readout already are; no Y-up frame or second sign convention is introduced. The top-down view draws x up the screen and y to the left.
+Ballistic flights are short (about 18 m at 20 m/s, 10° and a 1 m release height), so distances and the Enhanced mapping are tuned in the second batch. The engine consumes the initial speed selected in §3.4, not the raw button-release speed. Both power modes use the same equations. Choose the integrator, the time step and the coefficients in the increment that needs them. No elaborate rotational dynamics, no artificially expensive workload and no real-disc accuracy claims. Meters and seconds in the backend's existing frame: right-handed, z up, x forward along the aim (or the line from the lie to the basket) and y to the left. Angles are counter-clockwise seen from above, so positive is left, as `direction_deg` and the heading readout already are; no Y-up frame or second sign convention is introduced. The top-down view draws x up the screen and y to the left.
 
-Stage 3a builds the fixed-step integrator with the aerodynamic forces set to zero and tests it against the closed-form solution, so Stage 3b only adds forces. The trajectory is returned at fixed 20 ms samples, independent of the integration step: a 5 s flight is about 250 samples, under 10 KB of JSON. In the simplified model the lift tilts with the disc, so a flight curves toward the lowered edge whatever the hand; only the hyzer/anhyzer label depends on hand and technique (for a right-hand backhand, hyzer is a negative bank).
+The first batch builds the fixed-step integrator with the aerodynamic forces set to zero and tests it against the closed-form solution, so the second batch only adds forces. The trajectory is returned at fixed 20 ms samples, independent of the integration step: a 5 s flight is about 250 samples, under 10 KB of JSON. In the simplified model the lift tilts with the disc, so a flight curves toward the lowered edge whatever the hand; only the hyzer/anhyzer label depends on hand and technique (for a right-hand backhand, hyzer is a negative bank).
 
-### 4.2 Driving range (Stage 3b, a permanent mode)
+### 4.2 Driving range (Stage 3, a permanent mode)
 
 Unlimited free throws from a fixed tee toward a fixed forward direction, on a distance grid. Session statistics stay in memory: attempts, last distance and best distance. Keep results labeled by power mode and avoid mixing best-distance comparisons across modes without identifying the mode. No obstacles, penalties, scoring or tee movement.
 
@@ -354,7 +354,7 @@ The modes share one gameplay interface (calibration, capture, simulation and vis
 
 The trail's color encodes **height above the ground** on one absolute scale in meters with a labeled legend, the same for every throw. The provisional scale is 0–10+ m, cool at the ground and warm high up; heights above the cap keep their real value in the statistics. A side view is optional, and first-person 3D is deferred.
 
-**Release-speed overlay (Stage 3b):** display the virtual disc’s initial release speed prominently in the top-down view from playback-ready through playback and after landing. It is a fixed value for the throw, not instantaneous flight speed. Label it “Release speed” and indicate Enhanced or Realistic Mode. Default display in m/s, with an optional km/h display setting (`km/h = m/s × 3.6`). Physics and data contracts remain in SI units. The overlay stays visible without expanding the result sheet and shows the original result on replay.
+**Release-speed overlay (Stage 3, batch 2):** display the virtual disc’s initial release speed prominently in the top-down view from playback-ready through playback and after landing. It is a fixed value for the throw, not instantaneous flight speed. Label it “Release speed” and indicate Enhanced or Realistic Mode. Default display in m/s, with an optional km/h display setting (`km/h = m/s × 3.6`). Physics and data contracts remain in SI units. The overlay stays visible without expanding the result sheet and shows the original result on replay.
 
 ### 5.3 Result sheet
 
@@ -394,9 +394,9 @@ Measured sensor data, estimated release parameters and simulated outcomes are la
 
 | Item | Scope |
 |---|---|
-| Edge PC address | Stage 3a; local preference, the first DataStore entry |
-| Haptics switch, trail preference | Stage 3b; local preferences |
-| Throw power mode (Enhanced default / Realistic), release-speed display unit (m/s default / km/h) | Stage 3b; local preferences |
+| Edge PC address | Stage 3, batch 1; local preference, the first DataStore entry |
+| Haptics switch, trail preference | Stage 3, batch 3; local preferences |
+| Throw power mode (Enhanced default / Realistic), release-speed display unit (m/s default / km/h) | Stage 3, batch 3; local preferences |
 | Hybrid alpha and mapping knots | Stage 3; developer configuration, not normal player settings |
 | Force edge, force cloud, automatic routing | Stage 5; local preference |
 | Wind, dominant hand | Stage 6; local preferences |
@@ -414,7 +414,7 @@ Settings / Gameplay
   Height-colored trail   [on/off]
 ```
 
-Local preferences use DataStore Preferences, introduced with the edge address in 3a, not a database. The anonymous authenticated identity of Stage 5 is not a user-facing profile. Registration, account recovery, cross-device sync and leaderboards are outside the baseline.
+Local preferences use DataStore Preferences, introduced with the edge address in Stage 3's first batch, not a database. The anonymous authenticated identity of Stage 5 is not a user-facing profile. Registration, account recovery, cross-device sync and leaderboards are outside the baseline.
 
 ## 6. Architecture and data contracts
 
@@ -448,7 +448,7 @@ REST/JSON over HTTP, with IDs and timings from the first call. Each increment de
 | Result | The same throw ID; validity; estimated release parameters including peak phone speed, virtual release speed, power mode, amplification, peak/button/effective timestamps and applied configuration; timed trajectory; target and ground events; landing and flight statistics; timings, versions and actual execution tier. |
 | Saved record | Owner, session and throw identity; accepted result, or summary sufficient for replay; gameplay and power mode, course/version, disc and technique; physical peak speed, virtual release speed and applied release/mapping configuration; score change; processing metadata. |
 
-Stage 3a's request needs only the throw ID, the recording, alpha, the knots and the launch geometry (lie, forward heading and release height); disc, technique, hole geometry and wind join when their stage needs them. The recording stays format v2: its `releaseTimeNs` remains the key-up, and the effective release lives in the result.
+Stage 3's first request needs only the throw ID, the recording, alpha, the knots and the launch geometry (lie, forward heading and release height); disc, technique, hole geometry and wind join when their stage needs them. The recording stays format v2: its `releaseTimeNs` remains the key-up, and the effective release lives in the result.
 
 Structured results and scores are saved, not raw recordings, and camera images never. The physical aim orientation is sent only for the computation and is not saved. Decide how much trajectory detail to persist from measured sizes, without dropping what historical statistics need, and decide on request compression from measured payload sizes (a recording is about 64 KB of JSON).
 
@@ -469,17 +469,16 @@ The edge PC is reached over plain HTTP on the local network. The app needs the I
 
 ## 7. Incremental delivery plan
 
-Each row is a reviewable outcome and can be split further. The app stays buildable. Stage 2 is implemented and its remaining tuning feeds into Stage 3. The synthetic physics of 3a can proceed independently of final hybrid and power tuning; real-gesture range play must validate both. Deliver in small slices observable on the phone, using test APK sideloads.
+Each row is a reviewable outcome and can be split further. The app stays buildable. Stage 2 is implemented and its remaining tuning feeds into Stage 3. Stage 3 is one milestone with one version tag, delivered in three batches that each end in one phone session. Its ballistic physics can proceed independently of final hybrid and power tuning; real-gesture range play must validate both. Deliver in small slices observable on the phone, using test APK sideloads.
 
 | Stage | Deliverable | Acceptance check |
 |---|---|---|
 | 0 — Skeleton (done) | Project, ViewModel, observable state, build and run setup. | Done. |
 | 1 — Capture (done, v0.1.0) | Lifecycle-aware sensors, hardware release and cancel, JSON export, diagnostics. | Done. |
 | 2a — Motion estimation (implemented) | Pure backend validation, quality checks, motion estimates and offline reports. | Reported synthetic tests within 0.2% and 0.1°; real estimates available. |
-| 2b — Feasibility gate (implemented; tuning open) | Labeled real throws, reports and pass/fail checks. | Power separates; peak-time directions/banks are promising. Button timing fails some signs; hybrid and held-out validation continue in 3b. |
+| 2b — Feasibility gate (implemented; tuning open) | Labeled real throws, reports and pass/fail checks. | Power separates; peak-time directions/banks are promising. Button timing fails some signs; hybrid and held-out validation continue in Stage 3. |
 | 2c — Calibration (implemented) | CameraX aim, neutral grip, recording v2, heading readout and timed re-aim. | Reported heading checks agree with intended signs; about 10° drift in five minutes, mitigated by re-aim at 2.5 minutes. |
-| 3a — PC simulation (next) | One batch with one phone session: a REST API on the PC around the existing pure functions, with the hybrid release (alpha = 0.25) and the Enhanced knots; the integrator with zero aerodynamic forces as the ballistic engine; the edge address in DataStore; the app sends its last captured throw, a real gesture, and shows the numbers, then the top-down playback; timing logs. | Analytical checks pass; a real throw on the phone returns a timed trajectory that plays on the top-down view, with round trip and backend times shown. No final alpha or aerodynamic tuning. |
-| 3b — Driving range | In slices: (1) lift, drag and bank curvature, the release-speed overlay, distance tuning of the knots, and the live choice between alpha = 0 and 0.25; (2) the range screen: grid, height-colored trail, replay, result sheet and session statistics; (3) settings: Realistic Mode, km/h, trail switch and haptics. | Repeatable meaningful throws, comparable release configurations, both speed modes verified, safe replay/cancel/retry, visible result on the phone. |
+| 3 — Driving range (next) | One stage in three batches, each ending in one phone session: (1) a REST API on the PC around the existing pure functions, with the hybrid release (alpha = 0.25) and the Enhanced knots; the integrator with zero aerodynamic forces as the ballistic engine; the edge address in DataStore; the app sends its last captured throw, a real gesture, and shows the numbers, then the top-down playback; timing logs. (2) Lift, drag and bank curvature, the release-speed overlay, distance tuning of the knots, and the live choice between alpha = 0 and 0.25. (3) The range screen: grid, height-colored trail, replay, result sheet and session statistics; then settings (Realistic Mode, km/h, trail switch) and haptics. | Batch 1: analytical checks pass, and a real throw on the phone returns a timed trajectory that plays on the top-down view, with round trip and backend times shown. Stage: repeatable meaningful throws, opposite banks curving opposite ways, comparable release configurations, both speed modes verified, safe replay/cancel/retry and a visible result on the phone. |
 | 4 — First playable | One flat hole: basket, ground, bounds and OB, score, next lie, and forward remapped per lie. | The hole is finished on the device; crossings, score and the OB rethrow are verified; cancel, error or retry cannot corrupt the active throw. |
 | 5a — Cloud computation | The shared backend image deployed with Terraform and logging; forced edge and forced cloud; recording replay through either route. | Identical inputs on both routes; route and timings recorded. |
 | 5b — Durable results | Anonymous auth, protected save and read through the cloud API, edge forwarding, a durable pending queue and deduplicated writes. | Results are read back; an interrupted save survives a restart and retries without loss or duplication; owner isolation is verified. |
@@ -518,13 +517,13 @@ The goal issues #15–#42 track 27 checklist items and the project type. The lab
 | 18 | CameraX | Aim preview with a crosshair | Done 2c |
 | 19 | Notifications | Route-change notification | Planned 5c |
 | 20 | Coroutines/Flow | Observable state and asynchronous work | In use since 0 |
-| 21 | REST API | Shared PC and cloud backend API | Planned 3a, 5a |
-| 22 | Other mobile | Hardware release button (done); haptics | Haptics planned 3b |
+| 21 | REST API | Shared PC and cloud backend API | Planned 3, 5a |
+| 22 | Other mobile | Hardware release button (done); haptics | Haptics planned 3 |
 | 23 | OpenCV/image processing | Aim-reference processing, only if useful | Parked |
-| 24 | ML Kit | Possible QR setup of the edge address: the PC shows a QR code of its URL, scanned through the existing CameraX preview; cheap once 3a's address setting exists | Parked |
+| 24 | ML Kit | Possible QR setup of the edge address: the PC shows a QR code of its URL, scanned through the existing CameraX preview; cheap once Stage 3's address setting exists | Parked |
 | 25 | On-device NN/LLM | Optional evaluated gesture classifier | Parked |
 | 26 | Other processing libraries | Motion analysis and numerical simulation | Motion analysis implemented 2a; simulation planned 3 |
-| 27 | Other storage | Local key-value preferences (DataStore) | Planned 3a: edge address; 3b: settings |
+| 27 | Other storage | Local key-value preferences (DataStore) | Planned 3: edge address, then settings |
 | 28 | Local DB/files | JSON exports (done); durable pending records | Partly done; 5b |
 | 29 | External cloud storage | Accepted results in the cloud; object storage only if a separate store is required | Planned 5b |
 | 30 | MVVM | ViewModel and data separation | In use since 0 |
@@ -575,4 +574,4 @@ The hybrid release policy and the two power modes are settled (§3.3–3.4). Sti
 
 **Next implementation prompt:**
 
-> Read `brainstorming/brainstorm-v4.md` §3.3, §3.4, §4.1, §5.2, §6.2 and §6.4 and inspect the existing Stage 2 backend and recording v2. Implement Stage 3a only, as one batch of small, testable issues: generalize `release.at_speed_peak` to alpha (with `report.py --alpha`) and replace the linear power map with the Enhanced knots; the integrator with zero aerodynamic forces, checked against the closed-form solution; a versioned REST API on the PC that takes the recording, alpha and the knots as values and returns the release estimates, a 20 ms trajectory and its timings; the edge address in DataStore, the INTERNET permission and cleartext config, and the app sending its last captured throw; the numeric result, then timed top-down playback in the z-up frame. Keep the recording v2 key-up as the recorded release. Do not finalize alpha or aerodynamic coefficients, build the full driving range, or add cloud infrastructure. Report tests, phone verification, limitations and the smallest next task for Stage 3b.
+> Read `brainstorming/brainstorm-v4.md` §3.3, §3.4, §4.1, §5.2, §6.2 and §6.4 and inspect the existing Stage 2 backend and recording v2. Implement Stage 3's first batch only, as small, testable issues: generalize `release.at_speed_peak` to alpha (with `report.py --alpha`) and replace the linear power map with the Enhanced knots; the integrator with zero aerodynamic forces, checked against the closed-form solution; a versioned REST API on the PC that takes the recording, alpha and the knots as values and returns the release estimates, a 20 ms trajectory and its timings; the edge address in DataStore, the INTERNET permission and cleartext config, and the app sending its last captured throw; the numeric result, then timed top-down playback in the z-up frame. Keep the recording v2 key-up as the recorded release. Do not finalize alpha or aerodynamic coefficients, build the full driving range, or add cloud infrastructure. Report tests, phone verification, limitations and the smallest next task for the second batch.

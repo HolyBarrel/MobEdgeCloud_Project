@@ -17,7 +17,7 @@ shows the API's description, which checks that the phone reaches the PC.
 
 ## Request
 
-`POST /v1/throws`, with a UTF-8 JSON body of at most 2 000 000 bytes.
+`POST /v1/throws`, with a UTF-8 JSON body of at most 2 000 000 bytes. A body without a `Content-Length`, sent in chunks, is read only until it passes that limit.
 
 ```json
 {

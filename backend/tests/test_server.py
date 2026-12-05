@@ -8,6 +8,7 @@ Usage:
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import functools
 import json
@@ -207,6 +208,55 @@ class ThrowApiTest(unittest.TestCase):
         body = b" " * (server.MAX_REQUEST_BYTES + 1)
 
         self.assert_rejected(413, "badRequest", body, "larger than")
+
+    def test_a_chunked_body_without_a_length_is_refused_once_it_passes_the_limit(self) -> None:
+        sent = []
+
+        def chunks():
+            for _ in range(server.MAX_REQUEST_BYTES // 65536 + 2):
+                sent.append(65536)
+                yield b" " * 65536
+
+        answer = self.client.post(PATH, content=chunks(), headers={"content-type": "application/json"})
+
+        self.assertEqual(413, answer.status_code)
+        self.assertEqual("badRequest", answer.json()["error"]["kind"])
+        self.assertGreater(sum(sent), server.MAX_REQUEST_BYTES)
+
+    def test_the_body_is_read_only_until_it_passes_the_limit(self) -> None:
+        chunk, available = 65536, 100
+        pulled, answers = 0, []
+
+        async def receive() -> dict:
+            nonlocal pulled
+            pulled += 1
+            return {"type": "http.request", "body": b" " * chunk, "more_body": pulled < available}
+
+        async def send(message: dict) -> None:
+            answers.append(message)
+
+        scope = {
+            "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST",
+            "scheme": "http", "path": PATH, "raw_path": PATH.encode(), "query_string": b"", "root_path": "",
+            "headers": [(b"content-type", b"application/json"), (b"transfer-encoding", b"chunked")],
+            "client": ("testclient", 50000), "server": ("testserver", 80),
+        }
+        asyncio.run(server.app(scope, receive, send))
+
+        self.assertEqual(413, answers[0]["status"])
+        self.assertEqual(server.MAX_REQUEST_BYTES // chunk + 1, pulled)
+
+    def test_a_chunked_body_within_the_limit_is_read_whole(self) -> None:
+        body = json.dumps(request_for(recording(speed=4.0))).encode("utf-8")
+
+        def chunks():
+            for start in range(0, len(body), 4096):
+                yield body[start:start + 4096]
+
+        answer = self.client.post(PATH, content=chunks(), headers={"content-type": "application/json"})
+
+        self.assertEqual(200, answer.status_code, answer.text)
+        self.assertNotIn("content-length", answer.request.headers)
 
     def test_the_answer_is_strict_json(self) -> None:
         answer = self.client.post(PATH, json=request_for(recording(speed=4.0)))

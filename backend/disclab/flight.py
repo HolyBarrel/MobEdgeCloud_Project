@@ -7,7 +7,9 @@ Frame, units and signs:
   heading lies further to the left. The launch angle is in degrees above the horizontal.
 
 The model is ballistic: gravity is the only force in acceleration(). A fixed-step fourth-order
-Runge-Kutta integration moves the disc under that acceleration.
+Runge-Kutta integration moves the disc under that acceleration. Within a step the height follows
+the parabola through the step's start, its start velocity and its end, which gives the ground
+contact and the highest point between steps.
 """
 
 from __future__ import annotations
@@ -94,6 +96,35 @@ def _step(position: Vector, velocity: Vector, h: float) -> tuple[Vector, Vector]
     return position, velocity
 
 
+def _parabola(height: float, rise: float, next_height: float, h: float) -> float:
+    """Returns the constant vertical acceleration that joins height, with vertical speed rise, to next_height after h s."""
+    return 2.0 * (next_height - height - rise * h) / (h * h)
+
+
+def _descent_time(height: float, rise: float, next_height: float, h: float) -> float:
+    """Returns the time in s within a step of h s at which the height falls to the ground.
+
+    height is at or above the ground at the start, next_height at or below it at the end, and rise
+    is the vertical speed at the start.
+    """
+    curve = _parabola(height, rise, next_height, h)
+    if curve < 0.0:
+        # Takes the later root of height + rise t + curve t^2 / 2 = 0, where the height descends.
+        time = (rise + math.sqrt(rise * rise - 2.0 * curve * height)) / -curve
+    else:
+        drop = height - next_height
+        time = h * height / drop if drop > 0.0 else 0.0
+    return min(max(time, 0.0), h)
+
+
+def _peak(height: float, rise: float, next_height: float, next_rise: float, h: float) -> float:
+    """Returns the highest point of a step of h s whose vertical speed turns from rise to next_rise."""
+    curve = _parabola(height, rise, next_height, h)
+    if rise > 0.0 >= next_rise and curve < 0.0:
+        return height + rise * rise / -(2.0 * curve)
+    return max(height, next_height)
+
+
 def simulate(launch: Launch) -> Flight:
     """Returns the flight of the disc from launch to its first ground contact.
 
@@ -120,10 +151,9 @@ def simulate(launch: Launch) -> Flight:
         if steps * STEP_S >= MAX_FLIGHT_S:
             raise ValueError(f"the flight lasts longer than {MAX_FLIGHT_S:g} s")
         next_position, next_velocity = _step(position, velocity, STEP_S)
+        max_height = max(max_height, _peak(position[2], velocity[2], next_position[2], next_velocity[2], STEP_S))
         if next_position[2] <= 0.0:
-            # Finds the ground contact between the two steps, linearly in the height.
-            drop = position[2] - next_position[2]
-            fraction = position[2] / drop if drop > 0.0 else 0.0
+            fraction = _descent_time(position[2], velocity[2], next_position[2], STEP_S) / STEP_S
             contact = (
                 position[0] + fraction * (next_position[0] - position[0]),
                 position[1] + fraction * (next_position[1] - position[1]),
@@ -133,7 +163,6 @@ def simulate(launch: Launch) -> Flight:
             break
         position, velocity = next_position, next_velocity
         steps += 1
-        max_height = max(max_height, position[2])
         if steps % STEPS_PER_SAMPLE == 0:
             times.append(steps * STEP_S)
             positions.append(position)

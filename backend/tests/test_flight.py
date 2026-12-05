@@ -17,8 +17,8 @@ from disclab import flight
 from disclab.quality import STANDARD_GRAVITY
 
 # The largest accepted error of a distance or a height, in m, and of a time, in s.
-DISTANCE_TOLERANCE = 0.001
-TIME_TOLERANCE = 0.0001
+DISTANCE_TOLERANCE = 1e-6
+TIME_TOLERANCE = 1e-9
 
 
 def closed_form(speed: float, angle_deg: float, height: float) -> tuple[float, float, float]:
@@ -33,7 +33,7 @@ def closed_form(speed: float, angle_deg: float, height: float) -> tuple[float, f
 class BallisticFlightTest(unittest.TestCase):
     def test_the_flight_matches_the_closed_form(self) -> None:
         for speed, angle, height in ((8.0, 10.0, 1.0), (16.0, 25.0, 1.0), (24.0, 45.0, 1.0), (12.0, -5.0, 1.0),
-                                     (20.0, 80.0, 1.5), (24.0, 0.0, 0.5), (10.0, 30.0, 0.0)):
+                                     (20.0, 80.0, 1.5), (24.0, 0.0, 0.5), (10.0, 30.0, 0.0), (8.0, 0.1, 0.0)):
             with self.subTest(speed=speed, angle=angle, height=height):
                 path = flight.simulate(flight.Launch((0.0, 0.0, height), speed, 0.0, angle))
                 time, distance, highest = closed_form(speed, angle, height)
@@ -89,6 +89,17 @@ class BallisticFlightTest(unittest.TestCase):
         self.assertAlmostEqual(at_origin.distance_m, moved.distance_m, delta=1e-9)
         self.assertAlmostEqual(5.0 + at_origin.landing[0], moved.landing[0], delta=1e-9)
         self.assertAlmostEqual(-3.0 + at_origin.landing[1], moved.landing[1], delta=1e-9)
+
+    def test_a_hop_from_the_ground_that_lands_within_the_first_step_keeps_its_flight(self) -> None:
+        # Rises 0.014 m/s and lands after 2.85 ms, inside the first 5 ms step.
+        path = flight.simulate(flight.Launch((0.0, 0.0, 0.0), 8.0, 0.0, 0.1))
+        time, distance, highest = closed_form(8.0, 0.1, 0.0)
+
+        self.assertLess(time, flight.STEP_S)
+        self.assertAlmostEqual(time, path.flight_time_s, delta=TIME_TOLERANCE)
+        self.assertAlmostEqual(distance, path.distance_m, delta=DISTANCE_TOLERANCE)
+        self.assertAlmostEqual(highest, path.max_height_m, delta=DISTANCE_TOLERANCE)
+        self.assertEqual((0.0, path.flight_time_s), path.times_s)
 
     def test_a_flat_launch_from_the_ground_lands_at_once(self) -> None:
         path = flight.simulate(flight.Launch((2.0, 1.0, 0.0), 15.0, 0.0, 0.0))

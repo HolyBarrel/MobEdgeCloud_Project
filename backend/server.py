@@ -157,12 +157,18 @@ app.state.tier = "edge"
 async def post_throw(request: Request) -> Response:
     """Computes the throw in the request body and answers with its release, flight and durations."""
     started = time.perf_counter_ns()
+    too_large = _error(413, None, BAD_REQUEST, f"the request is larger than {MAX_REQUEST_BYTES} bytes")
     declared = request.headers.get("content-length")
     if declared is not None and declared.isdigit() and int(declared) > MAX_REQUEST_BYTES:
-        return _error(413, None, BAD_REQUEST, f"the request is larger than {MAX_REQUEST_BYTES} bytes")
-    body = await request.body()
-    if len(body) > MAX_REQUEST_BYTES:
-        return _error(413, None, BAD_REQUEST, f"the request is larger than {MAX_REQUEST_BYTES} bytes")
+        return too_large
+    # Reads the body chunk by chunk and stops once it passes the limit.
+    chunks, size = [], 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > MAX_REQUEST_BYTES:
+            return too_large
+        chunks.append(chunk)
+    body = b"".join(chunks)
     try:
         parsed = ThrowRequest.model_validate(json.loads(body, parse_constant=_reject_constant))
     except ValidationError as error:

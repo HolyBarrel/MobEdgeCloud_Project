@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 
 import report
-from disclab import release, rotation, synthetic
+from disclab import power, release, rotation, synthetic, throw
 from disclab.quality import STANDARD_GRAVITY
 from disclab.recording import validate
 
@@ -211,17 +211,6 @@ class ReleaseTest(unittest.TestCase):
     def test_a_throw_that_does_not_brake_peaks_at_its_release(self) -> None:
         self.assertEqual(0.0, self.estimate(speed=3.0).peak_time_ms)
 
-    def test_moving_the_release_to_the_speed_peak_gives_the_peak_speed(self) -> None:
-        recording = synthetic.recording(synthetic.Gesture(speed=3.0, brake=0.3))
-        plain = release.estimate(recording)
-
-        moved = release.at_speed_peak(recording)
-
-        self.assertEqual([], validate(moved))
-        self.assertEqual(recording["releaseTimeNs"] + round(plain.peak_time_ms * 1_000_000), moved["releaseTimeNs"])
-        self.assertAlmostEqual(plain.peak_speed, release.estimate(moved).speed, delta=plain.peak_speed * 0.01)
-        self.assertEqual(recording["releaseTimeNs"], synthetic.recording(synthetic.Gesture(speed=3.0, brake=0.3))["releaseTimeNs"])
-
     def test_a_still_recording_has_no_velocity_and_no_direction(self) -> None:
         result = self.estimate(speed=0.0, neutral_pose=TILTED)
 
@@ -259,6 +248,113 @@ class ReleaseTest(unittest.TestCase):
             release.estimate(recording)
 
 
+class EffectiveReleaseTest(unittest.TestCase):
+    """The release at alpha, on a braking throw whose direction turns and whose bank fades after its peak."""
+
+    def setUp(self) -> None:
+        self.turning = synthetic.Gesture(speed=4.0, direction_deg=20.0, brake=0.3, turn_rate=-4.0, neutral_pose=TILTED)
+        self.banked = synthetic.Gesture(speed=4.0, direction_deg=20.0, bank_deg=-25.0, brake=0.3, neutral_pose=TILTED)
+
+    def expected_direction(self, gesture: synthetic.Gesture, effective_s: float) -> float:
+        """Returns the direction of the gesture's velocity averaged over the direction window before effective_s."""
+        window = np.linspace(effective_s - release.DIRECTION_WINDOW_NS / 1e9, effective_s, 41)
+        mean = np.mean([synthetic._velocity(gesture, t) for t in window], axis=0)
+        return math.degrees(math.atan2(mean[1], mean[0]))
+
+    def test_alpha_1_is_the_key_up_estimate(self) -> None:
+        recording = synthetic.recording(self.turning)
+
+        self.assertEqual(release.estimate(recording), release.estimate(recording, alpha=1.0))
+        self.assertEqual(0.0, release.estimate(recording).effective_time_ms)
+
+    def test_the_effective_release_lies_alpha_of_the_way_from_the_peak_to_the_key_up(self) -> None:
+        recording = synthetic.recording(self.turning)
+        peak_ms = release.estimate(recording).peak_time_ms
+
+        for alpha in (0.0, 0.25, 0.5, 1.0):
+            result = release.estimate(recording, alpha=alpha)
+            self.assertAlmostEqual((1.0 - alpha) * peak_ms, result.effective_time_ms, places=9)
+            self.assertEqual(peak_ms, result.peak_time_ms)
+            self.assertEqual(alpha, result.alpha)
+
+    def test_the_direction_is_read_at_the_effective_release(self) -> None:
+        recording = synthetic.recording(self.turning)
+        peak_s = release.estimate(recording).peak_time_ms / 1000.0
+
+        for alpha in (0.0, 0.25, 1.0):
+            with self.subTest(alpha=alpha):
+                result = release.estimate(recording, alpha=alpha)
+                expected = self.expected_direction(self.turning, (1.0 - alpha) * peak_s)
+                self.assertAlmostEqual(expected, result.direction_deg, delta=ANGLE_TOLERANCE_DEG)
+        # The throw turns right after its peak, so an earlier release lies further left.
+        self.assertGreater(release.estimate(recording, alpha=0.0).direction_deg + 0.0,
+                           release.estimate(recording, alpha=1.0).direction_deg + 10.0)
+
+    def test_the_bank_and_the_speed_are_read_at_the_effective_release(self) -> None:
+        recording = synthetic.recording(self.banked)
+        peak_s = release.estimate(recording).peak_time_ms / 1000.0
+
+        for alpha in (0.0, 0.25, 1.0):
+            with self.subTest(alpha=alpha):
+                effective_s = (1.0 - alpha) * peak_s
+                progress = synthetic._progress(self.banked, effective_s)
+                result = release.estimate(recording, reference=TILTED, alpha=alpha)
+                self.assertAlmostEqual(-25.0 * progress, result.bank_deg, delta=ANGLE_TOLERANCE_DEG)
+                self.assertAlmostEqual(4.0 * progress, result.speed, delta=4.0 * progress * SPEED_TOLERANCE)
+
+    def test_the_peak_speed_does_not_depend_on_alpha(self) -> None:
+        recording = synthetic.recording(self.turning)
+        peaks = {release.estimate(recording, alpha=alpha).peak_speed for alpha in (0.0, 0.25, 0.5, 1.0)}
+
+        self.assertEqual(1, len(peaks))
+        self.assertAlmostEqual(peaks.pop(), release.estimate(recording, alpha=0.0).speed, places=9)
+
+    def test_a_throw_that_peaks_at_its_key_up_has_one_release_for_every_alpha(self) -> None:
+        recording = synthetic.recording(synthetic.Gesture(speed=4.0, direction_deg=20.0))
+
+        self.assertEqual(
+            release.estimate(recording, alpha=1.0).direction_deg, release.estimate(recording, alpha=0.0).direction_deg
+        )
+
+    def test_an_alpha_outside_0_and_1_is_refused(self) -> None:
+        recording = synthetic.recording(self.turning)
+        for alpha in (-0.01, 1.01, math.nan):
+            with self.subTest(alpha=alpha), self.assertRaisesRegex(ValueError, "alpha"):
+                release.estimate(recording, alpha=alpha)
+
+    def test_clipping_between_the_effective_release_and_the_key_up_is_refused_at_alpha_0_and_0_25(self) -> None:
+        gesture = synthetic.Gesture(speed=4.0, direction_deg=20.0, brake=0.3, neutral_pose=TILTED)
+
+        def clipped_at(time_from_key_up_ms: float) -> dict:
+            """Returns the calibrated recording with one accelerometer sample at the sensor's range limit."""
+            recording = synthetic.recording(gesture, synthetic.calibration(gesture, 20.0))
+            accelerometer = recording["streams"][0]
+            target = recording["releaseTimeNs"] + time_from_key_up_ms * 1_000_000
+            index = min(range(len(accelerometer["timestampsNs"])),
+                        key=lambda i: abs(accelerometer["timestampsNs"][i] - target))
+            accelerometer["values"][index][0] = accelerometer["sensor"]["maximumRange"]
+            return recording
+
+        peak_ms = release.estimate(synthetic.recording(gesture)).peak_time_ms
+        # The clipped sample lies after the effective release of alpha 0.25 and before the key-up.
+        between = 0.5 * (0.75 * peak_ms)
+        self.assertLess(0.75 * peak_ms, between)
+        self.assertLess(between, 0.0)
+        for alpha in (0.0, 0.25):
+            with self.subTest(alpha=alpha):
+                recording = clipped_at(between)
+                with self.assertRaisesRegex(ValueError, "clipped"):
+                    release.estimate(recording, alpha=alpha)
+                with self.assertRaises(throw.Rejected) as caught:
+                    throw.release_of(recording, alpha, power.ENHANCED_KNOTS)
+                self.assertEqual(throw.UNUSABLE, caught.exception.kind)
+                self.assertIn("clipped", caught.exception.reason)
+                # The same sample after the key-up is outside the check.
+                after = clipped_at(100.0)
+                self.assertIsNotNone(release.estimate(after, alpha=alpha).direction_deg)
+                self.assertGreater(throw.release_of(after, alpha, power.ENHANCED_KNOTS).virtual_speed, 0.0)
+
+
 class CalibratedTest(unittest.TestCase):
     def calibrated(self, aim_heading_deg: float = 30.0, with_grip: bool = True, **changes) -> release.Calibrated:
         """Returns the calibrated release of the gesture with changes, with an aim at aim_heading_deg."""
@@ -285,6 +381,18 @@ class CalibratedTest(unittest.TestCase):
     def test_the_bank_is_measured_against_the_grip(self) -> None:
         self.assertAlmostEqual(15.0, self.calibrated(bank_deg=15.0).bank_vs_grip_deg, delta=ANGLE_TOLERANCE_DEG)
         self.assertAlmostEqual(-20.0, self.calibrated(bank_deg=-20.0).bank_vs_grip_deg, delta=ANGLE_TOLERANCE_DEG)
+
+    def test_the_calibrated_release_is_read_at_alpha(self) -> None:
+        gesture = synthetic.Gesture(neutral_pose=TILTED, direction_deg=50.0, bank_deg=15.0, brake=0.3, turn_rate=-4.0)
+        recording = synthetic.recording(gesture, synthetic.calibration(gesture, 30.0))
+        at_peak = release.estimate(recording, alpha=0.0)
+        at_peak_with_grip = release.estimate(recording, reference=TILTED, alpha=0.0)
+
+        result = release.calibrated(recording, alpha=0.0)
+
+        self.assertAlmostEqual(at_peak.direction_deg - 30.0, result.direction_vs_aim_deg, places=9)
+        self.assertAlmostEqual(at_peak_with_grip.bank_deg, result.bank_vs_grip_deg, places=9)
+        self.assertNotAlmostEqual(release.calibrated(recording).direction_vs_aim_deg, result.direction_vs_aim_deg, delta=5.0)
 
     def test_an_aim_without_a_grip_gives_a_direction_and_no_bank(self) -> None:
         result = self.calibrated(with_grip=False, direction_deg=50.0, bank_deg=15.0)
@@ -331,12 +439,33 @@ class ReleaseReportTest(unittest.TestCase):
         self.assertEqual(0, code)
         self.assertIn("against the calibration: direction +20.0 deg from the aim, bank +15.0 deg against the grip", out)
 
-    def test_the_report_at_the_peak_moves_the_release_to_the_speed_peak(self) -> None:
+    def test_the_report_at_the_peak_places_the_release_at_the_speed_peak(self) -> None:
         code, out = self.run_report(synthetic.recording(synthetic.Gesture(speed=3.0, brake=0.3)), "--at-peak")
 
         self.assertEqual(0, code)
-        self.assertIn("release moved to the swing's speed peak", out)
+        self.assertIn("effective release at the swing's speed peak (alpha 0)", out)
         self.assertRegex(out, r"release: (\d\.\d\d) m/s, .*; peak \1 m/s")
+
+    def test_the_report_at_an_alpha_names_the_effective_release(self) -> None:
+        recording = synthetic.recording(synthetic.Gesture(speed=3.0, brake=0.3))
+        peak_ms = release.estimate(recording).peak_time_ms
+
+        code, out = self.run_report(recording, "--alpha", "0.25")
+
+        self.assertEqual(0, code)
+        self.assertIn(
+            f"effective release alpha 0.25 of the way from the swing's speed peak to the key-up: "
+            f"{-0.75 * peak_ms:.0f} ms before the key-up, with the speed peak {-peak_ms:.0f} ms before it",
+            out,
+        )
+
+    def test_the_report_refuses_an_alpha_outside_0_and_1_and_both_options(self) -> None:
+        recording = synthetic.recording(synthetic.Gesture())
+        for options in (("--alpha", "1.5"), ("--alpha", "-0.1"), ("--alpha", "0.5", "--at-peak")):
+            with self.subTest(options=options), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as caught:
+                    self.run_report(recording, *options)
+                self.assertEqual(2, caught.exception.code)
 
     def test_a_recording_without_the_rotation_vector_gets_no_estimate(self) -> None:
         recording = synthetic.recording(synthetic.Gesture())

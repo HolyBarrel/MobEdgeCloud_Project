@@ -111,8 +111,8 @@ def _summary(label: str, throws: list[Throw]) -> LabelSummary:
     return LabelSummary(label, len(throws), stats)
 
 
-def analyze(recordings) -> SetReport:
-    """Returns the report of a set.
+def analyze(recordings, alpha: float = 1.0) -> SetReport:
+    """Returns the report of a set with every release at the effective release of alpha.
 
     recordings yields the label, the name and the parsed JSON value of each recording. A value
     that is not a valid, usable recording is kept as a throw with its problems and left out of
@@ -124,7 +124,7 @@ def analyze(recordings) -> SetReport:
         estimate = None
         if not problems:
             try:
-                estimate = release.estimate(recording)
+                estimate = release.estimate(recording, alpha=alpha)
             except ValueError as error:
                 problems = tuple(str(error).split("; "))
         entries.append((label, name, recording, problems, estimate))
@@ -143,11 +143,11 @@ def analyze(recordings) -> SetReport:
             continue
         direction = heading = bank = None
         if reference is not None:
-            against_neutral = release.estimate(recording, reference=reference)
+            against_neutral = release.estimate(recording, reference=reference, alpha=alpha)
             heading, bank = against_neutral.heading_deg, against_neutral.bank_deg
             if mean_direction is not None and estimate.direction_deg is not None:
                 direction = _wrap(estimate.direction_deg - mean_direction)
-        calibrated = release.calibrated(recording, estimate)
+        calibrated = release.calibrated(recording, estimate, alpha)
         throws.append(Throw(label, name, problems, estimate, direction, heading, bank, calibrated))
 
     # Lists the neutral label first and the others in their order of appearance.

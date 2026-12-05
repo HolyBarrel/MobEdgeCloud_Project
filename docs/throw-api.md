@@ -1,0 +1,131 @@
+# Throw API, version 1
+
+The phone posts one captured throw, and the server answers with the release of the virtual disc,
+its flight and the server's own durations. The server is `backend/server.py`; it computes each
+throw from the request alone and keeps no data between requests.
+
+Start it on the PC from the repo root:
+
+```
+tools/.venv/Scripts/python backend/server.py
+```
+
+It listens on every network interface at port 8000 (`--host` and `--port` change them) and prints
+the addresses the phone can use, such as `192.168.5.200:8000`. The PC's firewall must let the port
+in; Windows asks the first time. Opening `http://<address>/openapi.json` in the phone's browser
+shows the API's description, which checks that the phone reaches the PC.
+
+## Request
+
+`POST /v1/throws`, with a UTF-8 JSON body of at most 2 000 000 bytes.
+
+```json
+{
+  "throwId": "3f2a9c1e-5b7d-4e0a-9c1f-2d6b8a4e7f10",
+  "recording": { "formatVersion": 2, "recordingId": "3f2a9c1e-5b7d-4e0a-9c1f-2d6b8a4e7f10", "...": "..." },
+  "release": { "alpha": 0.25 },
+  "power": { "knots": [[2.0, 8.0], [3.0, 12.0], [4.5, 18.0], [6.5, 24.0]] },
+  "launch": { "teeM": [0.0, 0.0], "forwardHeadingDeg": 0.0, "releaseHeightM": 1.0 }
+}
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `throwId` | string | The recording's `recordingId`, 1 to 100 characters. |
+| `recording` | object | The captured throw in format version 2 (`docs/recording-format.md`), with both calibration steps. |
+| `release.alpha` | number in [0, 1] | Where the effective release lies: 0 is the swing's speed peak and 1 the key-up. |
+| `power.knots` | array of [peak, virtual] | The pairs that map the phone's peak speed onto the disc's release speed, both in m/s. At least two pairs, with increasing peak speeds and virtual speeds that never decrease and are at most 100 m/s. |
+| `launch.teeM` | [x, y] | The tee in m. |
+| `launch.forwardHeadingDeg` | number | The heading that the aim stands for, in degrees. |
+| `launch.releaseHeightM` | number in [0, 10] | The disc's height above the ground at the release, in m. |
+
+Unknown fields are refused. `NaN` and `Infinity` are not JSON numbers and are refused anywhere in
+the body, the recording included.
+
+## Answer
+
+Status 200, with a JSON body. The trajectory is shortened to three samples and the landing here:
+
+```json
+{
+  "apiVersion": 1,
+  "throwId": "3f2a9c1e-5b7d-4e0a-9c1f-2d6b8a4e7f10",
+  "tier": "edge",
+  "release": {
+    "alpha": 0.25,
+    "peakSpeedMps": 4.370,
+    "effectiveSpeedMps": 4.310,
+    "virtualSpeedMps": 17.481,
+    "directionVsAimDeg": 8.0,
+    "launchAngleDeg": 14.0,
+    "bankVsGripDeg": -21.5,
+    "peakTimeMs": -80.0,
+    "effectiveTimeMs": -60.0
+  },
+  "flight": {
+    "model": "ballistic-1",
+    "launchHeadingDeg": 8.0,
+    "sampleIntervalMs": 20,
+    "samples": [[0.0, 0.0, 0.0, 1.0], [0.02, 0.336, 0.047, 1.083], [0.04, 0.672, 0.094, 1.161], [1.0557, 17.732, 2.492, 0.0]],
+    "landingM": [17.732, 2.492],
+    "distanceM": 17.906,
+    "flightTimeS": 1.0557,
+    "maxHeightM": 1.912
+  },
+  "timings": { "motionMs": 3.73, "flightMs": 0.80, "totalMs": 5.72 }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `tier` | Where the throw was computed: `edge` for the PC. |
+| `release.alpha` | The alpha of the request. |
+| `release.peakSpeedMps` | The phone's largest speed before the key-up, in m/s. |
+| `release.effectiveSpeedMps` | The phone's speed at the effective release, in m/s. |
+| `release.virtualSpeedMps` | The disc's release speed, the peak speed mapped through the knots, in m/s. |
+| `release.directionVsAimDeg` | The throw's horizontal direction against the aim, in degrees in [−180, 180), positive to the left. |
+| `release.launchAngleDeg` | The angle of the throw above the horizontal, in degrees. |
+| `release.bankVsGripDeg` | The disc's tilt about the launch direction against the grip, in degrees, positive with the right edge down. |
+| `release.peakTimeMs`, `release.effectiveTimeMs` | When the speed peaked and when the effective release lies, in ms relative to the recording's `releaseTimeNs` (the key-up), at most 0. |
+| `flight.model` | The name and version of the flight model. |
+| `flight.launchHeadingDeg` | `forwardHeadingDeg` plus `directionVsAimDeg`, in degrees in [−180, 180). |
+| `flight.samples` | The trajectory: `[t, x, y, z]` every `sampleIntervalMs` from the release, then the landing. `t` is in s from the release, rounded to 0.1 ms, and the positions in m, rounded to 1 mm. |
+| `flight.landingM` | Where the disc first touches the ground, [x, y] in m. |
+| `flight.distanceM`, `flight.flightTimeS`, `flight.maxHeightM` | The horizontal distance from the release point to the landing, the time to it, and the largest height. |
+| `timings` | The server's durations in ms, from its own monotonic clock: the motion analysis, the flight, and the total from reading the request to the finished answer. |
+
+## Frame and conventions
+
+- Positions are in m in the course's frame: right-handed, with z up and the ground at z = 0. The
+  release point is the tee at the release height.
+- Headings are in degrees counter-clockwise seen from above, measured from the x axis, so a larger
+  heading lies further to the left. The flight leaves the tee at `forwardHeadingDeg` plus the
+  throw's direction against the aim. On the driving range the tee is the origin and the forward
+  heading 0, so x points forward and y to the left.
+- `flight.model` `ballistic-1` has gravity as its only force, at 9.80665 m/s².
+- The server's times come from its own clock. They are never compared with the phone's clocks.
+
+## Errors
+
+An error answer has the throw ID when the request had a usable one, and the error's kind and
+reason:
+
+```json
+{
+  "apiVersion": 1,
+  "throwId": "3f2a9c1e-5b7d-4e0a-9c1f-2d6b8a4e7f10",
+  "error": { "kind": "tooSmall", "reason": "the peak speed of 1.40 m/s is below 1.5 m/s" }
+}
+```
+
+| Status | Kind | Meaning |
+|---|---|---|
+| 400 | `badRequest` | The body breaks this format: not JSON, a missing or unknown field, a value out of range, unusable knots, or a throw ID that isn't the recording's `recordingId`. |
+| 413 | `badRequest` | The body is larger than 2 000 000 bytes. |
+| 422 | `invalidRecording` | The recording breaks its format. |
+| 422 | `uncalibrated` | The recording has no aim or no grip. |
+| 422 | `unusableMotion` | The motion can't be analyzed: a motion stream is missing or clipped before the key-up, the phone is never still before the swing, or the release has no horizontal direction. |
+| 422 | `tooSmall` | The phone's peak speed is below 1.5 m/s. |
+
+The same request always gets the same answer, so a request with a 4xx answer is not sent again.
+Only a failed connection or a timeout is worth another try, with the same request.

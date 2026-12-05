@@ -1,0 +1,165 @@
+"""Tests the release of a throw at alpha and its launch, on synthetic recordings.
+
+The recordings are mocks with a known release.
+
+Usage:
+    python -m unittest discover -s backend
+"""
+
+from __future__ import annotations
+
+import math
+import unittest
+
+from disclab import flight, power, release, rotation, synthetic, throw
+
+# A resting pose with gravity on all three device axes.
+TILTED = tuple(
+    rotation.multiply(rotation.about_axis((1.0, 0.0, 0.0), 0.7), rotation.about_axis((0.0, 1.0, 0.0), -0.4))
+)
+# The largest accepted error of an angle, in degrees.
+ANGLE_TOLERANCE_DEG = 0.1
+
+
+def calibrated(aim_heading_deg: float = 30.0, with_grip: bool = True, **changes) -> dict:
+    """Returns the mock recording of a gesture with changes, calibrated with an aim at aim_heading_deg."""
+    gesture = synthetic.Gesture(neutral_pose=TILTED, **changes)
+    return synthetic.recording(gesture, synthetic.calibration(gesture, aim_heading_deg, with_grip))
+
+
+class ReleaseOfTest(unittest.TestCase):
+    def test_a_calibrated_throw_gives_its_release_against_the_calibration(self) -> None:
+        recording = calibrated(speed=4.0, direction_deg=50.0, launch_angle_deg=12.0, bank_deg=-20.0)
+
+        result = throw.release_of(recording, 0.25, power.ENHANCED_KNOTS)
+
+        self.assertAlmostEqual(20.0, result.direction_vs_aim_deg, delta=ANGLE_TOLERANCE_DEG)
+        self.assertAlmostEqual(12.0, result.launch_angle_deg, delta=ANGLE_TOLERANCE_DEG)
+        self.assertAlmostEqual(-20.0, result.bank_vs_grip_deg, delta=ANGLE_TOLERANCE_DEG)
+        self.assertAlmostEqual(power.virtual_speed(result.peak_speed), result.virtual_speed, places=9)
+        self.assertAlmostEqual(16.0, result.virtual_speed, delta=0.1)
+        self.assertEqual(0.25, result.alpha)
+
+    def test_the_release_is_the_estimate_at_alpha(self) -> None:
+        recording = calibrated(speed=4.0, direction_deg=50.0, brake=0.3, turn_rate=-4.0)
+        plain = release.estimate(recording, alpha=0.25)
+        against = release.calibrated(recording, plain, 0.25)
+
+        result = throw.release_of(recording, 0.25, power.ENHANCED_KNOTS)
+
+        self.assertEqual(plain.peak_speed, result.peak_speed)
+        self.assertEqual(plain.speed, result.effective_speed)
+        self.assertEqual(plain.peak_time_ms, result.peak_time_ms)
+        self.assertEqual(plain.effective_time_ms, result.effective_time_ms)
+        self.assertEqual(against.direction_vs_aim_deg, result.direction_vs_aim_deg)
+        self.assertEqual(against.bank_vs_grip_deg, result.bank_vs_grip_deg)
+
+    def test_other_knots_map_the_same_peak_onto_another_speed(self) -> None:
+        recording = calibrated(speed=4.0)
+        identity = ((0.0, 0.0), (50.0, 50.0))
+
+        result = throw.release_of(recording, 0.25, identity)
+
+        self.assertAlmostEqual(result.peak_speed, result.virtual_speed, places=9)
+
+    def test_a_recording_that_breaks_the_format_is_invalid(self) -> None:
+        recording = calibrated()
+        del recording["tailNs"]
+
+        with self.assertRaises(throw.Rejected) as caught:
+            throw.release_of(recording, 0.25)
+        self.assertEqual(throw.INVALID, caught.exception.kind)
+        self.assertIn("tailNs", caught.exception.reason)
+
+    def test_a_value_that_is_not_a_recording_is_invalid(self) -> None:
+        with self.assertRaises(throw.Rejected) as caught:
+            throw.release_of(["not", "a", "recording"], 0.25)
+        self.assertEqual(throw.INVALID, caught.exception.kind)
+
+    def test_a_recording_without_a_calibration_step_is_uncalibrated(self) -> None:
+        cases = {
+            "no aim and no grip": synthetic.recording(synthetic.Gesture()),
+            "no grip; calibrate first": calibrated(with_grip=False),
+        }
+        aim_only = calibrated()
+        aim_only["calibration"]["aim"] = None
+        cases["no aim; calibrate first"] = aim_only
+        for expected, recording in cases.items():
+            with self.subTest(expected):
+                with self.assertRaises(throw.Rejected) as caught:
+                    throw.release_of(recording, 0.25)
+                self.assertEqual(throw.UNCALIBRATED, caught.exception.kind)
+                self.assertIn(expected, caught.exception.reason)
+
+    def test_a_recording_that_is_never_still_is_unusable(self) -> None:
+        recording = calibrated()
+        for sample in recording["streams"][1]["values"]:
+            sample[0] += 2.0
+
+        with self.assertRaises(throw.Rejected) as caught:
+            throw.release_of(recording, 0.25)
+        self.assertEqual(throw.UNUSABLE, caught.exception.kind)
+        self.assertIn("never still", caught.exception.reason)
+
+    def test_a_recording_without_the_rotation_vector_is_unusable(self) -> None:
+        recording = calibrated()
+        del recording["streams"][2]
+        recording["missingStreams"].append("game_rotation_vector")
+
+        with self.assertRaises(throw.Rejected) as caught:
+            throw.release_of(recording, 0.25)
+        self.assertEqual(throw.UNUSABLE, caught.exception.kind)
+
+    def test_a_gesture_below_the_smallest_peak_speed_is_too_small(self) -> None:
+        with self.assertRaises(throw.Rejected) as caught:
+            throw.release_of(calibrated(speed=1.4, swing_ms=150), 0.25)
+        self.assertEqual(throw.TOO_SMALL, caught.exception.kind)
+        self.assertIn("the peak speed of 1.40 m/s is below 1.5 m/s", caught.exception.reason)
+
+    def test_a_release_without_a_horizontal_speed_is_unusable(self) -> None:
+        with self.assertRaises(throw.Rejected) as caught:
+            throw.release_of(calibrated(speed=5.0, launch_angle_deg=89.0), 0.25)
+        self.assertEqual(throw.UNUSABLE, caught.exception.kind)
+        self.assertIn("no direction", caught.exception.reason)
+
+    def test_an_alpha_outside_0_and_1_or_unusable_knots_are_refused(self) -> None:
+        recording = calibrated()
+        with self.assertRaisesRegex(ValueError, "alpha"):
+            throw.release_of(recording, 1.5)
+        with self.assertRaisesRegex(ValueError, "increase"):
+            throw.release_of(recording, 0.25, [(3.0, 8.0), (2.0, 12.0)])
+
+
+class LaunchOfTest(unittest.TestCase):
+    def release(self, direction_vs_aim_deg: float) -> throw.ThrowRelease:
+        """Returns a release with the direction and fixed other values."""
+        return throw.ThrowRelease(0.25, 4.0, 3.9, 16.0, direction_vs_aim_deg, 12.0, -5.0, -100.0, -75.0)
+
+    def test_the_launch_starts_at_the_tee_and_the_release_height(self) -> None:
+        launch = throw.launch_of(self.release(10.0), (3.0, -2.0), 0.0, 1.2)
+
+        self.assertEqual((3.0, -2.0, 1.2), launch.position)
+        self.assertEqual(16.0, launch.speed)
+        self.assertEqual(12.0, launch.launch_angle_deg)
+
+    def test_the_launch_heading_is_the_forward_heading_plus_the_direction(self) -> None:
+        self.assertAlmostEqual(10.0, throw.launch_of(self.release(10.0), (0.0, 0.0), 0.0, 1.0).heading_deg)
+        self.assertAlmostEqual(80.0, throw.launch_of(self.release(-10.0), (0.0, 0.0), 90.0, 1.0).heading_deg)
+
+    def test_the_launch_heading_wraps_across_the_half_turn(self) -> None:
+        heading = throw.launch_of(self.release(30.0), (0.0, 0.0), 170.0, 1.0).heading_deg
+
+        self.assertAlmostEqual(-160.0, heading)
+        self.assertTrue(-180.0 <= heading < 180.0)
+
+    def test_a_throw_left_of_the_aim_lands_left_of_the_forward_line(self) -> None:
+        left = flight.simulate(throw.launch_of(self.release(15.0), (0.0, 0.0), 0.0, 1.0))
+        right = flight.simulate(throw.launch_of(self.release(-15.0), (0.0, 0.0), 0.0, 1.0))
+
+        self.assertGreater(left.landing[1], 0.0)
+        self.assertLess(right.landing[1], 0.0)
+        self.assertAlmostEqual(15.0, math.degrees(math.atan2(left.landing[1], left.landing[0])), delta=1e-6)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -174,8 +174,11 @@ class SetReportTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.recordings = mock_set()
 
-    def run_report(self, recordings, *options: str) -> tuple[int, str, str, dict | None, bool]:
-        """Returns the exit code, the output, the error output, the figures and whether a plot exists."""
+    def run_report(self, recordings, *options: str, stem: str = "report") -> tuple[int, str, str, dict | None, bool]:
+        """Returns the exit code, the output, the error output, the figures and whether a plot exists.
+
+        stem names the figures and the plot that are read.
+        """
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder) / "mock_set"
             root.mkdir()
@@ -185,9 +188,9 @@ class SetReportTest(unittest.TestCase):
             out, err = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 code = report.main([str(root), *options])
-            figures_path = root / "report.json"
+            figures_path = root / f"{stem}.json"
             figures = json.loads(figures_path.read_text(encoding="utf-8")) if figures_path.exists() else None
-            return code, out.getvalue(), err.getvalue(), figures, (root / "report.png").exists()
+            return code, out.getvalue(), err.getvalue(), figures, (root / f"{stem}.png").exists()
 
     def test_the_report_of_a_set_lists_the_throws_the_labels_and_the_left_out(self) -> None:
         code, out, err, figures, plotted = self.run_report(self.recordings, "--no-plot")
@@ -212,6 +215,25 @@ class SetReportTest(unittest.TestCase):
         self.assertEqual(0, code, err)
         self.assertTrue(plotted)
         self.assertIn("report.png", out)
+
+    def test_the_report_at_an_alpha_names_its_files_and_figures_after_it(self) -> None:
+        braking = [
+            ("neutral", "n1.json", mock(direction_deg=10.0, speed=4.0, brake=0.3, turn_rate=-4.0)),
+            ("neutral", "n2.json", mock(direction_deg=12.0, speed=4.0, brake=0.3, turn_rate=-4.0)),
+        ]
+        for options, stem, release_at, alpha in (
+            ((), "report", "keyUp", 1.0),
+            (("--at-peak",), "report-peak", "speedPeak", 0.0),
+            (("--alpha", "0.25"), "report-alpha-0.25", "effective", 0.25),
+        ):
+            with self.subTest(stem):
+                code, out, err, figures, _ = self.run_report(braking, "--no-plot", *options, stem=stem)
+                self.assertEqual(0, code, err)
+                self.assertEqual(release_at, figures["releaseAt"])
+                self.assertEqual(alpha, figures["alpha"])
+                entry = figures["recordings"][0]
+                self.assertAlmostEqual((1.0 - alpha) * entry["peakTimeMs"], entry["effectiveTimeMs"], places=6)
+                self.assertLess(entry["peakTimeMs"], 0.0)
 
     def test_a_folder_without_label_subfolders_gives_exit_code_1(self) -> None:
         code, out, err, figures, _ = self.run_report([], "--no-plot")

@@ -1,0 +1,231 @@
+"""Serves DiscLab's throw API on the local network.
+
+The phone posts a throw recording to /v1/throws, and the server answers with the release, the
+ballistic flight and its own durations. The server keeps no data between requests.
+
+Usage:
+    python backend/server.py [--host HOST] [--port PORT] [--tier TIER]
+
+The host defaults to 0.0.0.0, every network interface, and the port to 8000. On start it prints
+the addresses the phone can use.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import socket
+import time
+from typing import Any
+
+from fastapi import FastAPI, Request, Response
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+
+from disclab import flight, power, throw
+
+# The version of the API, which is also its path prefix.
+API_VERSION = 1
+# The largest request body in bytes that is read.
+MAX_REQUEST_BYTES = 2_000_000
+# The decimals of the trajectory samples: time in s and positions in m.
+TIME_DECIMALS = 4
+POSITION_DECIMALS = 3
+# The highest virtual speed in m/s that the knots may map onto.
+MAX_VIRTUAL_SPEED = 100.0
+# The kind of rejection of a request that breaks the API's format.
+BAD_REQUEST = "badRequest"
+
+log = logging.getLogger("disclab.server")
+
+
+class _Strict(BaseModel):
+    """A part of the request that forbids unknown fields and numbers that are not finite."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+
+class ReleaseConfig(_Strict):
+    """Where the effective release lies: alpha of the way from the speed peak to the key-up."""
+
+    alpha: float = Field(ge=0.0, le=1.0)
+
+
+class PowerConfig(_Strict):
+    """The knots that map the phone's peak speed onto the disc's release speed, in m/s."""
+
+    knots: list[tuple[float, float]]
+
+    @field_validator("knots")
+    @classmethod
+    def _usable(cls, knots: list[tuple[float, float]]) -> list[tuple[float, float]]:
+        """Returns usable knots and raises ValueError for unusable ones."""
+        problems = power.knot_problems(knots)
+        if not problems and any(speed > MAX_VIRTUAL_SPEED for _, speed in knots):
+            problems = [f"the knots' virtual speeds must be at most {MAX_VIRTUAL_SPEED:g} m/s"]
+        if problems:
+            raise ValueError("; ".join(problems))
+        return knots
+
+
+class LaunchConfig(_Strict):
+    """The tee (x, y) in m, the forward heading in degrees and the release height in m."""
+
+    teeM: tuple[float, float]
+    forwardHeadingDeg: float
+    releaseHeightM: float = Field(ge=0.0, le=10.0)
+
+
+class ThrowRequest(_Strict):
+    """A throw: its ID, its recording and the configuration it is computed with."""
+
+    throwId: str = Field(min_length=1, max_length=100)
+    recording: dict[str, Any]
+    release: ReleaseConfig
+    power: PowerConfig
+    launch: LaunchConfig
+
+
+def _reject_constant(name: str) -> None:
+    """Raises ValueError for NaN, Infinity and -Infinity, which JSON does not allow."""
+    raise ValueError(f"{name} is not a JSON number")
+
+
+def _json(value: dict) -> bytes:
+    """Returns value as compact UTF-8 JSON."""
+    return json.dumps(value, separators=(",", ":"), allow_nan=False).encode("utf-8")
+
+
+def _error(status: int, throw_id: str | None, kind: str, reason: str) -> Response:
+    """Returns an error answer with its kind and reason."""
+    body = {"apiVersion": API_VERSION, "throwId": throw_id, "error": {"kind": kind, "reason": reason}}
+    return Response(_json(body), status_code=status, media_type="application/json")
+
+
+def _ms(start_ns: int, end_ns: int) -> float:
+    """Returns the time from start_ns to end_ns in ms."""
+    return (end_ns - start_ns) / 1e6
+
+
+def answer(
+    request: ThrowRequest,
+    result: throw.ThrowRelease,
+    launch: flight.Launch,
+    path: flight.Flight,
+    tier: str,
+    timings: dict,
+) -> dict:
+    """Returns the answer to a computed throw as plain values."""
+    samples = [
+        [round(t, TIME_DECIMALS), *(round(v, POSITION_DECIMALS) for v in position)]
+        for t, position in zip(path.times_s, path.positions)
+    ]
+    return {
+        "apiVersion": API_VERSION,
+        "throwId": request.throwId,
+        "tier": tier,
+        "release": {
+            "alpha": result.alpha,
+            "peakSpeedMps": result.peak_speed,
+            "effectiveSpeedMps": result.effective_speed,
+            "virtualSpeedMps": result.virtual_speed,
+            "directionVsAimDeg": result.direction_vs_aim_deg,
+            "launchAngleDeg": result.launch_angle_deg,
+            "bankVsGripDeg": result.bank_vs_grip_deg,
+            "peakTimeMs": result.peak_time_ms,
+            "effectiveTimeMs": result.effective_time_ms,
+        },
+        "flight": {
+            "model": flight.MODEL,
+            "launchHeadingDeg": launch.heading_deg,
+            "sampleIntervalMs": round(flight.STEP_S * flight.STEPS_PER_SAMPLE * 1000),
+            "samples": samples,
+            "landingM": [path.landing[0], path.landing[1]],
+            "distanceM": path.distance_m,
+            "flightTimeS": path.flight_time_s,
+            "maxHeightM": path.max_height_m,
+        },
+        "timings": timings,
+    }
+
+
+app = FastAPI(title="DiscLab throw API", version=str(API_VERSION))
+app.state.tier = "edge"
+
+
+@app.post(f"/v{API_VERSION}/throws")
+async def post_throw(request: Request) -> Response:
+    """Computes the throw in the request body and answers with its release, flight and durations."""
+    started = time.perf_counter_ns()
+    declared = request.headers.get("content-length")
+    if declared is not None and declared.isdigit() and int(declared) > MAX_REQUEST_BYTES:
+        return _error(413, None, BAD_REQUEST, f"the request is larger than {MAX_REQUEST_BYTES} bytes")
+    body = await request.body()
+    if len(body) > MAX_REQUEST_BYTES:
+        return _error(413, None, BAD_REQUEST, f"the request is larger than {MAX_REQUEST_BYTES} bytes")
+    try:
+        parsed = ThrowRequest.model_validate(json.loads(body, parse_constant=_reject_constant))
+    except ValidationError as error:
+        reasons = "; ".join(f"{'.'.join(str(p) for p in e['loc']) or 'body'}: {e['msg']}" for e in error.errors())
+        return _error(400, None, BAD_REQUEST, reasons)
+    except ValueError as error:
+        return _error(400, None, BAD_REQUEST, f"the body is not valid JSON: {error}")
+    if parsed.throwId != parsed.recording.get("recordingId"):
+        return _error(400, parsed.throwId, BAD_REQUEST, "the throw ID is not the recording's recordingId")
+
+    motion_started = time.perf_counter_ns()
+    try:
+        result = throw.release_of(parsed.recording, parsed.release.alpha, [tuple(k) for k in parsed.power.knots])
+    except throw.Rejected as rejected:
+        log.info("throw %s rejected (%s): %s", parsed.throwId, rejected.kind, rejected.reason)
+        return _error(422, parsed.throwId, rejected.kind, rejected.reason)
+    flight_started = time.perf_counter_ns()
+    launch = throw.launch_of(
+        result, parsed.launch.teeM, parsed.launch.forwardHeadingDeg, parsed.launch.releaseHeightM
+    )
+    path = flight.simulate(launch)
+    finished = time.perf_counter_ns()
+
+    timings = {
+        "motionMs": _ms(motion_started, flight_started),
+        "flightMs": _ms(flight_started, finished),
+        "totalMs": _ms(started, finished),
+    }
+    content = _json(answer(parsed, result, launch, path, request.app.state.tier, timings))
+    log.info(
+        "throw %s: %.1f m in %.2f s; motion %.1f ms, flight %.1f ms, total %.1f ms; request %d B, answer %d B",
+        parsed.throwId, path.distance_m, path.flight_time_s, timings["motionMs"], timings["flightMs"],
+        timings["totalMs"], len(body), len(content),
+    )
+    return Response(content, media_type="application/json")
+
+
+def addresses() -> list[str]:
+    """Returns this computer's IPv4 addresses other than the loopback ones."""
+    try:
+        found = socket.gethostbyname_ex(socket.gethostname())[2]
+    except OSError:
+        return []
+    return sorted(address for address in set(found) if not address.startswith("127."))
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Serves the API until the process is stopped."""
+    parser = argparse.ArgumentParser(description="Serves DiscLab's throw API on the local network.")
+    parser.add_argument("--host", default="0.0.0.0", help="the interface to listen on (default: all)")
+    parser.add_argument("--port", type=int, default=8000, help="the port to listen on (default: 8000)")
+    parser.add_argument("--tier", default="edge", help="the tier named in each answer (default: edge)")
+    args = parser.parse_args(argv)
+
+    import uvicorn
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    app.state.tier = args.tier
+    print(f"DiscLab throw API, version {API_VERSION}, tier {args.tier}", flush=True)
+    for address in addresses():
+        print(f"  phone address: {address}:{args.port}", flush=True)
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+
+
+if __name__ == "__main__":
+    main()

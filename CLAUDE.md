@@ -25,16 +25,7 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
 - **Stage 0 (Skeleton)** is done (26 Nov 2026, emulator only). `MainActivity` hosts `MainScreen`, a stateless composable that renders `MainUiState` from `MainViewModel` (a `StateFlow`, collected with `collectAsStateWithLifecycle`).
 - **Stage 1 (Capture)** is done and released as **v0.1.0** (2 Dec 2026), through issues #2–#7 and #9–#12 of the "Stage 1: Capture" milestone and pull request #8. #13 was closed as not planned. The closed issues hold the per-issue verification details.
   - A real gesture was exported and inspected. Repeated keys, release timing and interruptions were checked on the user's phone, except the notification shade (see "Controller and calibration").
-- **Stage 2 (Controller feasibility)** is in progress on `feature/stage2-controller-feasibility`. Its milestone, "Stage 2: Controller feasibility", holds #44–#51 and #53: batch 1 is #44–#47 (motion estimation and the feasibility gate), and batch 2 is #48–#51 (calibration).
-  - #44 is done: the backend package with the recording loader and the quality check.
-  - #45 is done: the release estimate and the synthetic gestures.
-  - #46 is done: the report per labeled set.
-  - #47 is done: the pilot set fixed the gate's quantities, and the calibrated set serves as the held-out check for direction and bank. With the release at the key-up, the power separates, and the direction spread and the bank sign fail; at the speed peak every calibrated sign is right. The release moment is chosen in Stage 3.
-  - #48 is done: the aim step with the CameraX preview.
-  - #49 is done: the grip step, the calibration state, the heading readout and the prompt to aim again.
-  - #50 is done: recording format version 2 with the calibration.
-  - #51 is done: the direction against the aim and the bank against the grip.
-  - #53 is done: the fixes and tests from the after-stage review.
+- **Stage 2 (Controller feasibility)** is done and released as **v0.2.0** (5 Dec 2026), through #44–#51 and #53 of the "Stage 2: Controller feasibility" milestone and pull request #52. The closed issues hold the per-issue verification details; "Stage 2 results" below keeps the figures an agent needs.
 - Don't start a later stage unless asked. Implement one issue at a time, and only when asked.
 - The backend is in `backend/`: the Python package `disclab` of pure functions, and `backend/report.py`. It has no HTTP API yet.
 - Tests (JVM unless noted):
@@ -199,8 +190,7 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - The landmark's distance doesn't enter the mapping, but a near landmark adds parallax, because the phone aims from in front of the face and is released to the side. Recommend a landmark as far away as the space allows, and throwing from where the aim was taken.
   - Calibration only defines a coordinate frame. It must never snap the flight toward the landmark or the basket.
 - Track relative orientation from the aiming pose to the throwing grip. Recalibrate when the sensor session restarts or the reference is lost. The game rotation vector drifts and the app can't detect it, so the app shows the time since the aim was taken and asks for a new one after a time set from the measured drift rate.
-- Calibration (Stage 2c) comes after the feasibility gate. It is stored in each recording, which takes a new recording format version, and a live readout of the heading against the aim checks it.
-- **Calibration (#48, #49):** two steps, the aim and then the grip, in the `calibration` package.
+- **Calibration:** two steps, the aim and then the grip, in the `calibration` package.
   - `Steadiness.kt` is shared and pure. `SampleWindow` keeps the samples of the last 400 ms, and a gap of more than 1 s between samples restarts it. A confirm takes the mean pose of the newest steady window, up to 500 ms after it, so the jolt of a tap or a key press doesn't lose the pose. `CalibrationStep` is the open step's kind, number, `StepStatus` and whether a confirm would take the pose.
   - `Aim.kt` is pure. `CameraAxis.of` rotates the back camera's axis, device −z, by the game rotation vector's quaternion: the heading is in degrees in [−180, 180), counter-clockwise seen from above from the frame's x axis, as in the backend, and the elevation is the angle above the horizontal. `AimTracker` takes the aim when the camera axis is within 30° of the horizontal (upright) and every heading of the window lies within 1.5° of the newest (steady).
   - `Grip.kt` is pure. `GripTracker` takes the grip when the disc's up axis in device axes, the frame's z axis turned back by the orientation, stays within 2° of the newest. `GripReference` keeps the mean orientation quaternion; its `discUp` is what the backend's bank needs, and `screenTiltDeg` is the angle between the screen's plane and the disc's plane.
@@ -275,7 +265,7 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - A sample is clipped when a component reaches 98% of the sensor's `maximumRange`, which is a per-axis limit. Clipping between the press and the release makes the recording unusable. Clipping after the release doesn't count, and a sensor without a maximum range has unknown clipping.
   - The still window is the last run of accelerometer samples before the hold's strongest motion, at least 100 ms long, in which the acceleration's magnitude stays within 1.5 m/s² of standard gravity and the angular speed stays at or below 1.0 rad/s. A recording without one is unusable. A phone that coasts at a steady velocity looks still to these sensors, so the window has to end before the strongest motion.
   - The noise is the mean and the population standard deviation per axis inside the still window.
-  - The stillness limits come from the one real throw recorded so far and are provisional until the pilot (#47).
+  - The stillness limits come from the first real throw; they kept all 14 pilot throws and 9 of the calibrated set's 10.
 - `rotation.py` holds the quaternion helpers. A quaternion is (x, y, z, w) and rotates device coordinates into the orientation frame, which is the game rotation vector's: Z points up, and the horizontal heading holds for one sensor session.
 - `release.py` estimates the release of a usable recording; `estimate` returns a `Release`:
   - The 100 Hz orientation is interpolated at the accelerometer's timestamps, and the specific force is rotated into the orientation frame. Gravity is removed once, as the mean specific force of the still window up to the start of the integration.
@@ -303,16 +293,6 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
 - `power.py` maps the phone's peak speed onto the virtual disc's release speed: 2.0–7.0 m/s onto 8–24 m/s, linear and held at the ends, and a peak below 1.5 m/s is too small to be a throw. The phone's range comes from the pilot set. The virtual range is a first guess that Stage 3b tunes.
 - `docs/capture-protocol.md` defines a set: 2 rounds of the 7 kinds neutral, gentle, strong, left, right, hyzer and anhyzer, in that order, in one sensor session, so 14 throws. The developer set 14 throws as the most for one session, so each label's spread comes from two throws. Neutral is also the medium power. Rounds spread every label over the session, so drift affects all labels alike. `backend/label_set.py` sorts the session's files into label folders.
 - `backend/report.py` prints the quality figures and the estimate of a recording file. For a set's folder it prints the set's report and writes `report.json` and `report.png` there; the plot needs matplotlib from `tools/requirements.txt`.
-- In the real throw the hand isn't at rest during the hold: the angular speed is 0.2–0.7 rad/s, and the still window (1144 ms, ending 401 ms before the release) has a gyroscope mean of 0.32 rad/s on one axis. The sensors' own noise needs a capture with the phone lying on a table.
-- The estimate of that throw: 2.61 m/s at the release after a peak of 4.26 m/s, a launch angle of +6°, and gravity measured as (+0.06, −0.08, +9.66) m/s², which confirms the frame's convention on the phone. The player released while braking: 10 ms of release timing changes the speed by about 11%, the launch angle by about 3° and the phone's heading by up to 5°, but the velocity direction by under 1°. The peak speed doesn't depend on the release time.
-- The pilot set of 4 Dec 2026 (`recordings/pilot1/`, 14 throws, two per label):
-  - All 14 are usable. The first strong throw peaked at 76% of the accelerometer's range.
-  - The peak speed separates the powers: gentle 2.5–2.9 m/s, neutral 3.7–4.3 m/s and strong 5.1–6.9 m/s.
-  - The key-up comes 30–200 ms after the speed peak, when the phone moves at 0.5–4.8 m/s. At the key-up the velocity direction has a spread of 40°, and the two anhyzer throws have banks of opposite signs.
-  - Evaluated at each throw's speed peak instead: left is at +14° and +17°, right at −8° and −41°, and the straight throws lie within 12° of the neutral mean. Hyzer is at −32° and −44°, and anhyzer stays unclear at −18° and +11°.
-  - The developer's direction (4 Dec 2026): the key-up and the speed peak are both data points of a throw, and the release that feels realistic probably lies between them. That point is chosen in the simulation stage (Stage 3), by how the flight feels. Until then the release stays the key-up; don't change it without the developer's word.
-  - The set was thrown backhand with the right hand. A hyzer is then the left edge down, which is a negative bank, and both hyzer throws came out negative.
-  - The launch angle comes out at +11° to +32° at the speed peak, which is unverified.
 
 ### Motion processing (backend, pure functions)
 
@@ -325,26 +305,26 @@ Build this against exported recordings before wiring it into gameplay.
   2. Rotate the samples into the calibrated game frame.
   3. Remove gravity **exactly once**.
   4. Estimate release velocity over the short gesture, integrating from a still window inside the hold, with bias/drift mitigation. A gesture without a still window is rejected.
-  5. Take direction and launch angle from the motion, and bank from orientation plus the grip offset. The direction is averaged over a short window that ends at the release (40 ms now; the pilot fixes it).
+  5. Take direction and launch angle from the motion, and bank from orientation plus the grip offset. The direction is averaged over a short window that ends at the release (40 ms).
   6. Bound the inputs, and reject invalid, clipped or too-small gestures. Samples at a sensor's range limit count as clipped.
 - Start with a fixed release height. Nose angle comes later.
 - Don't double-integrate position. Spin comes from the technique and disc profile, because a phone held in the hand can't measure a released disc's spin.
 - Samples before or after the release may help filtering, but they never move the release event.
-- **Stage 2 feasibility gate:** a labeled dataset from one phone and one technique must show:
-  - repeatable power and direction, with the spread reported,
-  - gentle and strong throws that can be told apart,
-  - correct responses to deliberate left/right gestures and to opposite bank angles.
-- The gate comes before the calibration screens. Each set of captures is taken in one sensor session, with the app kept open, in the current export format, and compared with its own neutral throws.
-- Fix the tolerances after a pilot run and before evaluating a separate capture set.
-- **Fallback if velocity is unstable:** a documented, bounded mapping from motion features to power, keeping motion-derived direction.
-- **Fallback if the integrated direction is unstable:** the phone's heading at the release, taken from its orientation, with no integration. The gate compares both methods on the same captures.
+- **Feasibility gate:** a labeled set from one phone and one technique, captured in one sensor session with the app kept open and compared with its own neutral throws, must show repeatable power and direction with the spread reported, gentle and strong throws that can be told apart, and correct responses to left/right and to opposite bank angles. The tolerances are fixed on a pilot set before a separate set is judged. Stage 2 passed it with the power on the peak speed and the direction from the velocity (see "Stage 2 results").
+- Fallbacks, unused so far: a bounded mapping from motion features to power if the velocity is unstable, and the phone's heading at the release, from its orientation, if the integrated direction is. The report shows both directions.
 - Each technique added later passes a small version of the gate before it is enabled.
-- Still to characterize: clipping on strong gestures (the one recorded throw peaked at 33% of the accelerometer's range and 22% of the gyroscope's, per axis), and the sensors' noise at rest.
-- Measured with the calibration (4 Dec 2026, developer's readings on the user's phone, backhand with the right hand): pointing back at the landmark read close to 0°, and pointing about 25° left and right of it read about +25° and −25°. The heading drifted about 10° in 5 minutes with the app open.
-- The calibrated set of 4 Dec 2026 (`recordings/calibrated1/`, 10 throws, one left out for starting the swing without a still moment), against its own aim and grip:
-  - At each throw's speed peak (`report.py recordings/calibrated1 --at-peak`): the neutral throws are +0.8° and +4.0° from the aim and −2.1° and −0.8° from the grip; left +26.2°, right −10.0° and −42.2°; hyzer −47.6° and −24.2°, anhyzer +40.5° and +32.7°. Every sign is right.
-  - At the key-up, which comes 76–223 ms after the peak: every direction lies 13°–56° further right, 35° on average (the neutral throws read −12.0° and −36.2°), and 5 of 7 signs are right. The banks of the neutral throws still read +3.0° and +1.6°.
-  - This is the strongest evidence so far for the release-moment decision of Stage 3: the direction is right at the speed peak and biased to the right at the key-up.
+- Still to characterize: the sensors' noise at rest, which needs a capture with the phone lying on a table.
+
+### Stage 2 results
+
+All on the user's phone, thrown backhand with the right hand; the full tables are in #47 and #51.
+
+- **First real throw (30 Nov 2026):** the hand isn't at rest during the hold (0.2–0.7 rad/s). Gravity came out as (+0.06, −0.08, +9.66) m/s², which confirms the frame's convention. The player released while braking: 10 ms of release timing changes the speed by about 11% and the launch angle by about 3°, but the velocity direction by under 1°, and the peak speed not at all.
+- **Pilot set** (`recordings/pilot1/`, 14 throws, two per label): all usable, and the strongest peaked at 76% of the accelerometer's range. The peak speed separates the powers: gentle 2.5–2.9 m/s, neutral 3.7–4.3 m/s, strong 5.1–6.9 m/s. A hyzer is the left edge down, a negative bank. The launch angle reads +11° to +32° at the speed peak, which is unverified.
+- **Calibration readings:** pointing back at the landmark reads close to 0°, and about 25° left and right of it reads about +25° and −25°. The heading drifted about 10° in 5 minutes, hence the 2.5 min prompt.
+- **Calibrated set** (`recordings/calibrated1/`, 10 throws, 9 estimated): at each throw's speed peak (`report.py recordings/calibrated1 --at-peak`) the neutral throws are +0.8° and +4.0° from the aim and −2.1° and −0.8° from the grip; left +26.2°, right −10.0° and −42.2°; hyzer −47.6° and −24.2°, anhyzer +40.5° and +32.7°. Every sign is right.
+- **The key-up** comes 76–223 ms after the speed peak (30–200 ms in the pilot), when the phone moves at 0.5–4.8 m/s. By then every direction lies 13°–56° further right, 35° on average, and 5 of 7 calibrated signs are right; in the pilot the direction spread was 40° and the anhyzer banks disagreed in sign.
+- **Release moment (open until Stage 3):** the developer's direction (4 Dec 2026) is that the key-up and the speed peak are both data points of a throw, and the release that feels realistic probably lies between them. Stage 3 chooses that point by how the flight feels. Until then the release stays the key-up; don't change it without the developer's word.
 
 ### Flight physics
 
@@ -377,9 +357,9 @@ Work one stage at a time, or a smaller slice of one. Keep the app buildable and 
 |---|---|---|
 | **0 — Skeleton** (done; emulator only) | One screen, a ViewModel and observable state on the existing project; documented build and run commands | Done |
 | **1 — Capture** (done, v0.1.0) | Lifecycle-aware sensor recording, volume-key release and cancel, diagnostics, local export | Done |
-| 2a — Motion estimation | Pure backend functions over exported recordings, with a plot or report; clipping and noise characterized | Fixtures with known answers pass, and real recordings give plausible speed, direction, launch angle and bank |
-| 2b — Feasibility gate | A labeled pilot measured against neutral throws; the direction method and power mapping chosen; tolerances fixed; a held-out set | Tolerances and pass/fail evidence are recorded |
-| 2c — Calibration | CameraX aim, neutral grip, the calibration in a new recording format version, a live heading readout, a timed re-aim prompt | Throws left and right of the landmark get the right sign, and drift over five minutes is measured |
+| **2a — Motion estimation** (done, v0.2.0) | Pure backend functions over exported recordings, with a plot or report; clipping and noise characterized | Fixtures with known answers pass, and real recordings give plausible speed, direction, launch angle and bank |
+| **2b — Feasibility gate** (done, v0.2.0) | A labeled pilot measured against neutral throws; the direction method and power mapping chosen; tolerances fixed; a held-out set | Tolerances and pass/fail evidence are recorded |
+| **2c — Calibration** (done, v0.2.0) | CameraX aim, neutral grip, the calibration in a new recording format version, a live heading readout, a timed re-aim prompt | Throws left and right of the landmark get the right sign, and drift over five minutes is measured |
 | 3a — PC simulation | PC API and contract, ballistic engine, the phone sending a stored recording, timing logs, top-down animation, the edge address setting | Known inputs match the analytical physics, and the phone shows the returned trajectory |
 | 3b — Driving range | In slices: real gestures with ballistic flight and manual playback; lift, drag and bank; the height-colored trail, replay and result sheet; haptics and their setting | Repeated real throws behave meaningfully, and replay, cancel and retry are safe |
 | 4 — First playable | One flat hole: target/ground/OB rules, score, next lie, forward remapped per lie | The hole is finished on the device, and cancel, error or retry can't corrupt the active throw |

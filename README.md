@@ -48,7 +48,7 @@ The format of a recording is documented in [docs/recording-format.md](docs/recor
 
 ## Status
 
-🚧 Early development. Progress is tracked in the [milestones](https://github.com/HolyBarrel/MobEdgeCloud_Project/milestones), and the full plan is in [brainstorm-v3.md](brainstorming/brainstorm-v3.md). The previous version is [brainstorm-v2.md](brainstorming/brainstorm-v2.md).
+🚧 Early development. Progress is tracked in the [milestones](https://github.com/HolyBarrel/MobEdgeCloud_Project/milestones), and the full plan is in [brainstorm-v4.md](brainstorming/brainstorm-v4.md). Earlier versions are [brainstorm-v3.md](brainstorming/brainstorm-v3.md) and [brainstorm-v2.md](brainstorming/brainstorm-v2.md).
 
 ---
 

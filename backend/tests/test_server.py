@@ -209,7 +209,8 @@ class ThrowApiTest(unittest.TestCase):
         self.assertEqual(body["throwId"], answer["throwId"])
 
     def test_a_deeply_nested_body_is_a_bad_request(self) -> None:
-        self.assert_rejected(400, "badRequest", b"[" * 100_000 + b"]" * 100_000, "not valid JSON")
+        # Depending on the platform's stack, the parser either refuses the depth or returns a list.
+        self.assert_rejected(400, "badRequest", b"[" * 100_000 + b"]" * 100_000)
 
     def test_numbers_that_are_too_large_make_the_recording_invalid(self) -> None:
         huge_time = json.dumps(request_for(recording())).replace(

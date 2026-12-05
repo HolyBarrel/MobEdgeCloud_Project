@@ -93,7 +93,7 @@ same except that its `calibration` is always `null`.
 | `tailNs` | integer | The longest span kept after the release: 200 ms. |
 | `streams` | array | One entry per sensor the device has, see "Streams". |
 | `missingStreams` | array of strings | The `stream` names the device has no sensor for. |
-| `calibration` | object | The calibration in effect when the throw was captured, see "Calibration". |
+| `calibration` | object | The calibration in effect at the press, see "Calibration". |
 
 ## Calibration
 
@@ -112,6 +112,9 @@ the calibration.
 | `grip.takenAtNs` | integer | When the grip was taken, on the recording's clock. |
 
 A recording made without a calibration has `"calibration": { "aim": null, "grip": null }`.
+
+A reader rejects an aim heading outside [−180, 180), a grip quaternion whose length differs from 1
+by more than 0.001, and an aim or a grip taken after the press.
 
 ## Time base
 

@@ -5,7 +5,7 @@ A labeled set is the input of the feasibility gate. It is 14 throws from one sen
 ## Before the first throw
 
 - Stand on a fixed spot in clear space, with a landmark straight ahead that is as far away as the space allows. Pick two more marks, about 30° to the left and to the right of it.
-- The landmark and the marks are targets for the eye only. Nothing is aimed or confirmed in the app, which has no aim step yet.
+- The landmark and the marks are targets for the eye only. Nothing is aimed or confirmed in the app; a calibrated set (below) uses the app's aim step.
 - Use one technique, one hand and one grip for the whole set, and note them.
 - Open DiscLab, switch on "Developer export" and arm capture.
 - Keep DiscLab open until the last export of the set. Leaving the app or switching the screen off restarts the sensors, and the directions of the throws can then no longer be compared. If that happens, start the set again.
@@ -48,6 +48,10 @@ Two rounds are the least that give each label a spread. More rounds give steadie
 ## Pilot set and held-out set
 
 The pilot set fixes how the gate's metrics are calculated and what their limits are. The held-out set is a second set from another session. It is analyzed only after the limits are committed in `backend/disclab/gate.py`.
+
+The pilot set of 4 Dec 2026 is `recordings/pilot1/`. The calibrated set of the same evening, `recordings/calibrated1/`, serves as its held-out check for direction and bank; it has no gentle or strong throws, so it doesn't check the power.
+
+`backend/report.py <set> --at-peak` moves each throw's release to its swing's speed peak and writes `report-peak.json` and `report-peak.png`. It shows the same set at the other candidate release moment; the app's release stays the key-up.
 
 ## A calibrated set
 

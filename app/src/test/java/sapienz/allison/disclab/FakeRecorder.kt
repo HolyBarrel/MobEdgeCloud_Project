@@ -2,15 +2,22 @@ package sapienz.allison.disclab
 
 import sapienz.allison.disclab.capture.MotionRecorder
 import sapienz.allison.disclab.capture.MotionStream
+import sapienz.allison.disclab.capture.RotationSample
 import sapienz.allison.disclab.capture.StreamSamples
 import sapienz.allison.disclab.capture.mockSensors
 
 /**
- * Mock [MotionRecorder] with an accelerometer only; logs calls in [calls] and returns [samples]
- * from [finishGesture] and [offsetNs] from [keyClockOffsetNs].
+ * Mock [MotionRecorder] with the sensors of [streams], an accelerometer only by default; logs calls
+ * in [calls] and returns [samples] from [finishGesture], [offsetNs] from [keyClockOffsetNs] and
+ * [rotation] from [latestRotation].
  */
-class FakeRecorder : MotionRecorder {
-    override val sensors = mockSensors(MotionStream.ACCELEROMETER)
+class FakeRecorder(
+    vararg streams: MotionStream = arrayOf(MotionStream.ACCELEROMETER),
+) : MotionRecorder {
+    override val sensors = mockSensors(*streams)
+
+    /** Sample returned by [latestRotation]. */
+    var rotation: RotationSample? = null
 
     override var eventsWhileStopped = 0
 
@@ -26,6 +33,8 @@ class FakeRecorder : MotionRecorder {
     override fun start() { calls += "start" }
 
     override fun stop() { calls += "stop" }
+
+    override fun latestRotation() = rotation
 
     override fun keyClockOffsetNs(): Long {
         calls += "offset"

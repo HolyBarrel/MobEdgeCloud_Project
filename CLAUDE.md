@@ -25,21 +25,39 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
 - **Stage 0 (Skeleton)** is done (26 Nov 2026, emulator only). `MainActivity` hosts `MainScreen`, a stateless composable that renders `MainUiState` from `MainViewModel` (a `StateFlow`, collected with `collectAsStateWithLifecycle`).
 - **Stage 1 (Capture)** is done and released as **v0.1.0** (2 Dec 2026), through issues #2–#7 and #9–#12 of the "Stage 1: Capture" milestone and pull request #8. #13 was closed as not planned. The closed issues hold the per-issue verification details.
   - A real gesture was exported and inspected. Repeated keys, release timing and interruptions were checked on the user's phone, except the notification shade (see "Controller and calibration").
-- Stage 2 is planned as the milestone "Stage 2: Controller feasibility", issues #44–#51: batch 1 is #44–#47 (motion estimation and the feasibility gate), batch 2 is #48–#51 (calibration). No Stage 2 code exists yet.
+- **Stage 2 (Controller feasibility)** is in progress on `feature/stage2-controller-feasibility`. Its milestone, "Stage 2: Controller feasibility", holds #44–#51 and #53: batch 1 is #44–#47 (motion estimation and the feasibility gate), and batch 2 is #48–#51 (calibration).
+  - #44 is done: the backend package with the recording loader and the quality check.
+  - #45 is done: the release estimate and the synthetic gestures.
+  - #46 is done: the report per labeled set.
+  - #47 is done: the pilot set fixed the gate's quantities, and the calibrated set serves as the held-out check for direction and bank. With the release at the key-up, the power separates, and the direction spread and the bank sign fail; at the speed peak every calibrated sign is right. The release moment is chosen in Stage 3.
+  - #48 is done: the aim step with the CameraX preview.
+  - #49 is done: the grip step, the calibration state, the heading readout and the prompt to aim again.
+  - #50 is done: recording format version 2 with the calibration.
+  - #51 is done: the direction against the aim and the bank against the grip.
+  - #53 is done: the fixes and tests from the after-stage review.
 - Don't start a later stage unless asked. Implement one issue at a time, and only when asked.
-- There is no backend code in the repo yet. When it's added, record its location and commands here.
+- The backend is in `backend/`: the Python package `disclab` of pure functions, and `backend/report.py`. It has no HTTP API yet.
 - Tests (JVM unless noted):
   - `CaptureMachineTest`: the throw button's rules and the tail phase.
   - `SampleBufferTest` and `SampleRouterTest`: the buffers, the cut 500 ms before the press, a press handled late, the pre-roll kept across gestures, the clears, stray events and delivery lags.
-  - `KeyClockTest`, `RecordingBuilderTest` and `RecordingJsonTest`: key-time conversion, the sample window, missing sensors, the JSON round trip, required fields, the format version and non-finite values.
+  - `KeyClockTest`, `RecordingBuilderTest` and `RecordingJsonTest`: key-time conversion, the sample window, missing sensors, the JSON round trip with and without a calibration, required fields, the format version and non-finite values.
   - `RecordingSummaryTest`: the figures shown on screen.
   - `RecordingStoreTest` and `BackupRulesTest`: the export file, and `recordings/` excluded from backups.
-  - `MainViewModelTest`: key consumption, the timers, recorder calls, recordings and the export, using `MainDispatcherRule` and the mocks `FakeRecorder`, `FakeStore` and `MockSamples`.
+  - `AimTest`: the camera axis from known quaternions, the aim tracker's upright, steady, confirm and gap rules, the window sliding past old samples, zero and non-finite quaternions ignored, and the readout's sign, age and prompt, on mock poses from `MockPoses`. One quaternion with a known camera axis and disc-up axis is checked here and in `backend/tests/test_release.py`.
+  - `GripTest`: the grip tracker's steady and confirm rules, the mean across sign-flipped quaternions, zero and non-finite quaternions ignored, the disc's up axis and the screen's tilt, on mock orientations from `MockPoses`.
+  - `MainViewModelTest`: key consumption, the timers, recorder calls, recordings, the export, the calibration steps, the loss of the calibration, the volume-down confirm (only with the aim's preview), the calibration taken at the press, the paths that must do nothing and the readout, using `MainDispatcherRule` and the mocks `FakeRecorder`, `FakeStore` and `MockSamples`.
   - `MockFixtureTest`: the Python mock fixture decodes with `RecordingJson` and has the app's units, components, clocks and limits.
   - `MainActivityTest` (instrumented): arms capture, injects a volume-down press, checks the summary and exports the recording.
   - `tools/test_inspect_recording.py` (Python `unittest`): the inspection script on the mock fixture and on broken copies of it.
+  - `backend/tests/test_quality.py` (Python `unittest`): clipping, the still window, the noise and the report's exit codes, on the mock fixture and on changed copies of it.
+  - `backend/tests/test_release.py` (Python `unittest`): the quaternion helpers, and the release estimate on synthetic gestures with a known speed, peak speed, direction, launch angle, bank and heading, recovered within 0.2% and 0.1°, and the release moved to the speed peak.
+  - `backend/tests/test_throw_set.py` (Python `unittest`): the report of a mock set: the values against the neutral throws across the half turn, each label's mean and spread, the recordings that are left out, the JSON file and the plot.
+  - `backend/tests/test_gate.py` (Python `unittest`): the gate's metrics, its choice of quantities and its checks on made-up sets, and the sorting of a session's files into label folders.
+  - `backend/tests/test_power.py` (Python `unittest`): the mapping from the phone's peak speed onto the virtual disc's speed.
 - Known test gaps:
   - `MainActivity`'s key, lifecycle and focus wiring has no automated test that fails when it breaks; it's checked by hand. `MainActivityTest` checks the labels on screen, not their values.
+  - The aim and grip screens (camera preview, permission, crosshair, confirm) have no automated test; they're checked by hand on the emulator.
+  - The emulator's game rotation vector doesn't follow `adb emu sensor set gyroscope`, so the readout's sign is tested on the JVM and on the phone only.
   - The app has run only on API 37 (the emulator) and Android 10 (the phone), both with all three sensors. Android 8.0–9 (API 26–28), which `minSdk` allows, and devices without a gyroscope are untested.
 
 ## Sources of truth
@@ -71,9 +89,12 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
 | Export a recording | On the capture screen: switch on "Developer export", capture a throw, tap "Export last recording". The screen shows the file's path |
 | Copy recordings to the PC (phone) | In the phone's file manager, open `Android/data/sapienz.allison.disclab/files/recordings/` and send the files to `recordings/` in the repo root, which git ignores |
 | Copy recordings to the PC (`adb`) | `adb pull /sdcard/Android/data/sapienz.allison.disclab/files/recordings .` from the repo root |
-| Set up Python for the tools (once) | `python -m venv tools/.venv`, then `tools/.venv/Scripts/python -m pip install -r tools/requirements.txt` |
+| Set up Python for the tools and the backend (once) | `python -m venv tools/.venv`, then `tools/.venv/Scripts/python -m pip install -r tools/requirements.txt -r backend/requirements.txt` |
 | Inspect recordings on the PC | `tools/.venv/Scripts/python tools/inspect_recording.py recordings/*.json` validates each file, prints a summary and saves a PNG plot next to it. `--no-plot` needs no matplotlib |
-| Python tests | `tools/.venv/Scripts/python tools/test_inspect_recording.py` |
+| Python tests | `tools/.venv/Scripts/python tools/test_inspect_recording.py` and `tools/.venv/Scripts/python -m unittest discover -s backend` |
+| Check recordings with the backend | `tools/.venv/Scripts/python backend/report.py recordings/*.json` prints each recording's clipping figures, still window, noise and estimated release. The exit code is 1 when a recording is invalid, unusable or can't be estimated |
+| Report a labeled set | `tools/.venv/Scripts/python backend/report.py recordings/<set>`, where the set's folder has one subfolder per label, such as `neutral`, `left` and `strong`. It prints each throw and each label's mean and spread, and writes `report.json` and `report.png` into the folder. `--no-plot` skips the plot, `--gate` adds the feasibility gate's checks, and `--at-peak` moves each release to its swing's speed peak and writes `report-peak.json` and `report-peak.png` instead. Recordings with a calibration also get their direction against the aim and bank against the grip |
+| Sort a capture session into labels | `tools/.venv/Scripts/python backend/label_set.py recordings/<set>` moves the session's 14 files into label folders by their order in time, following `docs/capture-protocol.md`. It moves nothing for another number of files. A calibrated set of 10 throws takes `--labels neutral,left,right,hyzer,anhyzer` |
 
 - `connectedAndroidTest` **uninstalls the app** when it finishes, and with it the exported recordings. Pull them first, and run `installDebug` again before launching by hand.
 - In Git Bash, put `MSYS_NO_PATHCONV=1` in front of `adb` commands with device paths such as `/sdcard/…`.
@@ -82,15 +103,16 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - Injected holds come out 0.2–0.7 s longer than `--duration`, and about 1 s longer while the app's main thread is busy after a throw.
   - The first volume press outside an armed capture only opens the volume panel.
   - A system "isn't responding" dialog after a cold boot takes the window focus, so `MainActivityTest` fails; rerun it once the dialog is gone.
-  - `adb shell uiautomator dump /sdcard/ui.xml`, then `adb exec-out cat /sdcard/ui.xml`, reads the screen's texts and bounds. Nodes below the visible area aren't in it, so scroll first.
-- Lint: 0 errors and 15 warnings: unused template colors, a redundant activity label, and newer versions available, including the pinned `kotlinx-coroutines-test` and `kotlinx-serialization-json`. They're left alone under the no-migration rule.
+  - `adb shell uiautomator dump /sdcard/ui.xml`, then `adb exec-out cat /sdcard/ui.xml`, reads the screen's texts and bounds. Nodes below the visible area aren't in it, so scroll first. The dump can stall the app's main thread for a moment, and it comes back empty over the camera permission dialog.
+  - The AVD's back camera is a virtual scene, which shows black when the emulator runs headless. Start it with `-camera-back emulated` for a moving test pattern.
+- Lint: 0 errors and 18 warnings: unused template colors, a redundant activity label, and newer versions available, including the pinned `kotlinx-coroutines-test`, `kotlinx-serialization-json` and CameraX. They're left alone under the no-migration rule.
 - The SDK is at `%LOCALAPPDATA%\Android\Sdk`; `emulator` and `adb` (in `platform-tools`) aren't on `PATH`. `JAVA_HOME` points at Android Studio's bundled JBR (JDK 25), which matches `gradle/gradle-daemon-jvm.properties`.
 
 ## Continuous integration
 
 - `.github/workflows/ci.yml` runs on GitHub Actions for every push to `main`, `feature/**` and `setup/**`, and for pull requests into `main`.
   - **Android job:** JDK 25 (Temurin), then `./gradlew test lint assembleDebug`, with the debug APK and the test and lint reports uploaded as artifacts. About 3.5 minutes.
-  - **Python job:** Python 3.14 with `tools/requirements.txt`, then the Python tests and the inspection script on the mock fixture. About 20 seconds.
+  - **Python job:** Python 3.14 with `tools/requirements.txt` and `backend/requirements.txt`, then the backend tests, the inspection script's tests and the inspection script on the mock fixture. About 20 seconds.
 - Left out: instrumented tests, signed releases, deployment and branch protection. The workflow uses no secrets, and its token can only read the repo.
 - A CI-built APK is signed with the runner's own debug key, so Android won't install it over a local build. Phone builds come from `tools/publish_test_apk.sh` instead.
 - `gradlew` is executable in git (`100755`), and `.gitattributes` keeps `*.sh` at LF line endings, so both run in bash.
@@ -105,6 +127,7 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - `kotlinx-coroutines-test` (tests only) is pinned to the kotlinx-coroutines version that AndroidX resolves, 1.9.0 with Lifecycle 2.11.0. When bumping Lifecycle, check it with `./gradlew :app:dependencies --configuration debugUnitTestRuntimeClasspath`.
   - `kotlinx-serialization-json` 1.9.0 is the release built with Kotlin 2.2, so bump it together with Kotlin. Its compiler plugin, `org.jetbrains.kotlin.plugin.serialization`, shares the `kotlin` version ref.
   - `MainActivity` gets its ViewModel with `by viewModels()` from `androidx.activity`; there is no `lifecycle-viewmodel-compose`.
+  - CameraX is 1.6.2 (`camera-camera2`, `camera-lifecycle`, `camera-compose`): the newest release whose `camera-compose` needs no Compose UI newer than the Compose BOM's 1.10. CameraX 1.7 needs Compose UI 1.11, so bump CameraX together with the Compose BOM.
 - Kotlin uses AGP 9's built-in support. Only `com.android.application`, `org.jetbrains.kotlin.plugin.compose` and `org.jetbrains.kotlin.plugin.serialization` are applied; don't add `org.jetbrains.kotlin.android`.
 - R8 keep rules go in `app/src/main/keepRules/`; there is no `proguard-rules.pro`. Optimization is enabled for release builds, and the Gradle configuration cache is on.
 - Don't migrate or upgrade the generated setup unless a feature needs it. When a stage needs a library, pick a compatible version from the official docs. Don't add dependencies for deferred features.
@@ -177,6 +200,19 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - Calibration only defines a coordinate frame. It must never snap the flight toward the landmark or the basket.
 - Track relative orientation from the aiming pose to the throwing grip. Recalibrate when the sensor session restarts or the reference is lost. The game rotation vector drifts and the app can't detect it, so the app shows the time since the aim was taken and asks for a new one after a time set from the measured drift rate.
 - Calibration (Stage 2c) comes after the feasibility gate. It is stored in each recording, which takes a new recording format version, and a live readout of the heading against the aim checks it.
+- **Calibration (#48, #49):** two steps, the aim and then the grip, in the `calibration` package.
+  - `Steadiness.kt` is shared and pure. `SampleWindow` keeps the samples of the last 400 ms, and a gap of more than 1 s between samples restarts it. A confirm takes the mean pose of the newest steady window, up to 500 ms after it, so the jolt of a tap or a key press doesn't lose the pose. `CalibrationStep` is the open step's kind, number, `StepStatus` and whether a confirm would take the pose.
+  - `Aim.kt` is pure. `CameraAxis.of` rotates the back camera's axis, device −z, by the game rotation vector's quaternion: the heading is in degrees in [−180, 180), counter-clockwise seen from above from the frame's x axis, as in the backend, and the elevation is the angle above the horizontal. `AimTracker` takes the aim when the camera axis is within 30° of the horizontal (upright) and every heading of the window lies within 1.5° of the newest (steady).
+  - `Grip.kt` is pure. `GripTracker` takes the grip when the disc's up axis in device axes, the frame's z axis turned back by the orientation, stays within 2° of the newest. `GripReference` keeps the mean orientation quaternion; its `discUp` is what the backend's bank needs, and `screenTiltDeg` is the angle between the screen's plane and the disc's plane.
+  - `AimReadout` compares the camera axis with the aim: the heading difference, positive to the left, or none when the phone isn't upright, and the aim's age. It asks for a new aim at 2.5 minutes (`REFRESH_NS`), which keeps the drift measured on the user's phone near the plan's 5°.
+  - `MainViewModel`: `onCalibrate` clears the calibration and opens the aim step of two; `onAimAgain` opens one aim step and keeps the grip; `onStepConfirm` and `onStepCancel` act on the open step, and a cancel keeps the poses taken so far; `onFrame` passes `MotionRecorder.latestRotation()` to the open step and publishes the readout at most every 100 ms. Calibrating disarms a ready capture and does nothing while recording or finalizing.
+  - `onCalibrationKey`: the first key-down of a volume-down press confirms the open step (the aim step only while `AimScreen` reports its preview through `onAimPreviewChange`), and that press's repeats and key-up are consumed, so the press can't also confirm the next step. `MainActivity` offers volume-down to the calibration before the throw button.
+  - `onScreenStopped` clears the aim and the grip, because a new sensor session has a new heading frame. An open calibration restarts at its aim step; otherwise `calibrationLost` makes the main screen say that the calibration was cleared.
+  - `MainActivity` shows `AimScreen` or `GripScreen` while a step is open, and calls `onFrame` once per frame while a step is open or an aim is set. It locks portrait and keeps the screen on while calibrating and while calibrated, because a rotation recreates the Activity and a screen timeout stops it, and either stops the sensors; while calibrating it also shows light system bar icons.
+  - `AimScreen.kt`: the preview is camera-compose's `CameraXViewfinder` in the embedded mode, centered and cropped, so the crosshair at its center lies on the camera axis; the SurfaceView mode shows black on the headless emulator. The preview binds only the `Preview` use case and unbinds it when the screen closes, which closes the camera. The camera permission is asked when the step opens; a refusal shows a message with "Allow camera" and "Open settings", and a permission granted in the settings is picked up on resume. The status and Confirm show only with a preview.
+  - `GripScreen.kt` shows a flat disc as a guide. `StepParts.kt` holds the top bar and the bottom panel that both steps share.
+  - The trackers skip a rotation sample whose quaternion is zero or not finite (`isUsable` in `Steadiness.kt`).
+  - Each recording holds the calibration in effect at the press (format version 2): the aim's heading, elevation and time and the grip's quaternion and time, each null when that step wasn't taken.
 - **Haptics (Stage 3b):** the release confirmation vibrates only after the recording's tail has ended, so it isn't in the samples. A different pattern says the result is ready, and a setting switches both off.
 
 ### Sensor recording
@@ -198,7 +234,7 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
 
 ### Throw recording
 
-- A captured throw becomes one `ThrowRecording` in **format version 1**, documented in `docs/recording-format.md`: the fields, units, clock, axes and quaternion order. A cancelled throw makes no recording.
+- A captured throw becomes one `ThrowRecording` in **format version 2**, documented in `docs/recording-format.md`: the fields, units, clock, axes, quaternion order and the calibration. A cancelled throw makes no recording. Version 1 was the same with `calibration` always null; the app reads only version 2, and the PC tools read both.
 - **Time base:** every time is in ns on the `elapsedRealtimeNanos()` clock of the sensor timestamps. `KeyClock` converts key times with one offset, `elapsedRealtimeNanos() − uptimeMillis() × 1 000 000`, read when the press is handled. Key times keep their 1 ms resolution, because `KeyEvent` has no public nanosecond event time.
 - **Release:** the key-up time and nothing else. `RecordingBuilder` keeps the samples from 500 ms before the press (`PRE_ROLL_MS`) to 200 ms after the release (`TAIL_MS`). Both are upper limits, and neither moves the press or the release.
 - **Tail:** Finalizing lasts the tail plus 50 ms for late deliveries; then the throw is Captured and the recording is built. While finalizing, presses, Disarm and interruptions are ignored, and a pause only shortens the tail.
@@ -210,7 +246,7 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
 
 - The capture screen is the diagnostics view, left-aligned and scrolling: the phase and the arm control, the last throw (its key times or cancel reason), the recording summary, and the sensor panel (each stream's sensor name and vendor, or "missing").
 - `RecordingSummary.of` (pure) computes every figure, and only the summary reaches UI state, never samples.
-  - Per recording: the ID, format version, JSON size, hold time, clock offset, and whether the press and the release lie inside every stream.
+  - Per recording: the ID, format version, JSON size, hold time, clock offset, calibration (aim and grip, aim only or none), and whether the press and the release lie inside every stream.
   - Per stream: the sample count, the measured and requested rate, the pre-roll and tail covered against their limits, the largest and mean gap, the delivery lag, and whether the timestamps increase.
 - Figures use the phone's locale, so the user's phone shows a decimal comma. The JSON always uses a decimal point.
 
@@ -224,11 +260,59 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
 
 ### Recording inspection
 
-- `tools/inspect_recording.py` is plain Python functions: `load`, `validate`, `summarize`, `plot` and `main`. It runs on Python 3.14.7, with matplotlib 3.11.2 pinned in `tools/requirements.txt` and installed in `tools/.venv/`, which git ignores.
+- `tools/inspect_recording.py` is plain Python functions: `summarize`, `plot` and `main`, with `load` and `validate` imported from the backend's `disclab/recording.py`. It runs on Python 3.14.7, with matplotlib 3.11.2 pinned in `tools/requirements.txt` and installed in `tools/.venv/`, which git ignores.
 - `validate` mirrors the app's strict decoder and adds the checks a reader needs: units and components, one value list per timestamp, no null sample value, increasing timestamps, samples inside the pre-roll and tail limits, the press and the release inside each stream, and every stream either recorded or listed as missing. A sensor's `resolution` and `maximumRange` may be `null`.
 - Each problem prints with its location, and the exit code is 1. A recording without streams is valid but gets no plot; it and any other plot error print "no plot: …" with exit code 1.
 - The plot has three panels on one time axis in ms relative to the release: the accelerometer and the gyroscope (axes and magnitude) and the quaternion, with the hold shaded and markers at the press, the release and the tail limit. The PNG is saved next to the input.
 - `tools/fixtures/mock_recording.json` is a synthetic mock, written by `tools/make_mock_recording.py`; a test keeps the two in step.
+
+### Backend package
+
+- `backend/disclab/` holds pure Python functions. `backend/requirements.txt` pins NumPy 2.5.5, the version that matplotlib already resolves in `tools/.venv/`, and the backend shares that environment.
+- `recording.py` loads and validates format versions 1 and 2 with the standard library only, including version 2's calibration object: the aim's heading in [−180, 180), the grip's quaternion within 0.001 of unit length, and both taken at or before the press. It is the one validator: the inspection script imports it.
+- `quality.py` decides whether a valid recording's motion can be analyzed; `check` returns a `Quality` with the problems, or none for a usable recording:
+  - The accelerometer and the gyroscope must both be recorded.
+  - A sample is clipped when a component reaches 98% of the sensor's `maximumRange`, which is a per-axis limit. Clipping between the press and the release makes the recording unusable. Clipping after the release doesn't count, and a sensor without a maximum range has unknown clipping.
+  - The still window is the last run of accelerometer samples before the hold's strongest motion, at least 100 ms long, in which the acceleration's magnitude stays within 1.5 m/s² of standard gravity and the angular speed stays at or below 1.0 rad/s. A recording without one is unusable. A phone that coasts at a steady velocity looks still to these sensors, so the window has to end before the strongest motion.
+  - The noise is the mean and the population standard deviation per axis inside the still window.
+  - The stillness limits come from the one real throw recorded so far and are provisional until the pilot (#47).
+- `rotation.py` holds the quaternion helpers. A quaternion is (x, y, z, w) and rotates device coordinates into the orientation frame, which is the game rotation vector's: Z points up, and the horizontal heading holds for one sensor session.
+- `release.py` estimates the release of a usable recording; `estimate` returns a `Release`:
+  - The 100 Hz orientation is interpolated at the accelerometer's timestamps, and the specific force is rotated into the orientation frame. Gravity is removed once, as the mean specific force of the still window up to the start of the integration.
+  - The integration uses the trapezoid rule from zero velocity. It starts 100 ms before the end of the still window (`ONSET_MARGIN_NS`) and runs to the release.
+  - `speed` is taken at the release, and `peak_speed` is the largest speed before it.
+  - `direction_deg` and `launch_angle_deg` come from the velocity averaged over the 40 ms before the release (`DIRECTION_WINDOW_NS`). `heading_deg` is the phone's turn about the vertical at the release.
+  - `bank_deg` is the disc's tilt about the launch direction, against a reference orientation in which the disc lies flat. Without a reference the screen is the disc's upper face.
+  - Signs: directions and headings are in degrees counter-clockwise seen from above, so a larger angle lies further left. The launch angle is positive upward. The bank is positive with the disc's right edge down, seen along the launch direction.
+  - Below 0.2 m/s of horizontal speed the release has no direction, launch angle or bank.
+- `synthetic.py` makes mock recordings with a known release (`Gesture`), sampled like the phone: 250 Hz motion streams and a 100 Hz rotation vector.
+- `release.at_speed_peak` returns a copy of a recording with its release moved to the swing's speed peak, for `report.py --at-peak`; the app's release stays the key-up.
+- `release.calibrated` gives a version 2 recording's direction against its aim (the velocity direction minus the aim's heading, positive to the left) and its bank with its grip as the flat disc; each is None without that calibration step.
+- `throw_set.py` compares the throws of one labeled set, captured in one sensor session; `analyze` returns a `SetReport`:
+  - The label `neutral` marks the throws that the others are compared with. The direction and the phone's heading are differences from the neutral mean, and the bank takes the mean neutral orientation at the release as the flat disc.
+  - Each label gets the mean and the sample standard deviation of the speed, the peak speed, the launch angle and the three values against neutral.
+  - A recording that is invalid, unusable or can't be estimated is listed with its reason and left out of every mean. Without an estimated neutral throw nothing is measured against neutral.
+- `gate.py` judges a labeled set; `evaluate` returns one `Check` per line below, and `Thresholds` holds the judged quantities and the limits:
+  - Estimated throws: every label has at least 80% of its throws estimated.
+  - Power variation: the largest sample deviation over mean among gentle, neutral and strong, at most 0.20.
+  - Power separation: the smallest gap between the means of gentle, neutral and strong, in pooled deviations, at least 2.0.
+  - Direction sign: the fraction of left throws above zero and right throws below it, at least 0.90.
+  - Direction spread: the largest sample deviation among neutral, left and right, at most 10°.
+  - Bank sign: the fraction of hyzer and anhyzer throws on their label's side, at least 0.90. Which label is positive is read from the means, because it depends on the technique and the hand.
+  - The power is judged on the peak speed and the direction on the velocity direction; the pilot set of 4 Dec 2026 fixed both. The limits stay at the plan's targets, because two throws per label are too few to tune them.
+- `power.py` maps the phone's peak speed onto the virtual disc's release speed: 2.0–7.0 m/s onto 8–24 m/s, linear and held at the ends, and a peak below 1.5 m/s is too small to be a throw. The phone's range comes from the pilot set. The virtual range is a first guess that Stage 3b tunes.
+- `docs/capture-protocol.md` defines a set: 2 rounds of the 7 kinds neutral, gentle, strong, left, right, hyzer and anhyzer, in that order, in one sensor session, so 14 throws. The developer set 14 throws as the most for one session, so each label's spread comes from two throws. Neutral is also the medium power. Rounds spread every label over the session, so drift affects all labels alike. `backend/label_set.py` sorts the session's files into label folders.
+- `backend/report.py` prints the quality figures and the estimate of a recording file. For a set's folder it prints the set's report and writes `report.json` and `report.png` there; the plot needs matplotlib from `tools/requirements.txt`.
+- In the real throw the hand isn't at rest during the hold: the angular speed is 0.2–0.7 rad/s, and the still window (1144 ms, ending 401 ms before the release) has a gyroscope mean of 0.32 rad/s on one axis. The sensors' own noise needs a capture with the phone lying on a table.
+- The estimate of that throw: 2.61 m/s at the release after a peak of 4.26 m/s, a launch angle of +6°, and gravity measured as (+0.06, −0.08, +9.66) m/s², which confirms the frame's convention on the phone. The player released while braking: 10 ms of release timing changes the speed by about 11%, the launch angle by about 3° and the phone's heading by up to 5°, but the velocity direction by under 1°. The peak speed doesn't depend on the release time.
+- The pilot set of 4 Dec 2026 (`recordings/pilot1/`, 14 throws, two per label):
+  - All 14 are usable. The first strong throw peaked at 76% of the accelerometer's range.
+  - The peak speed separates the powers: gentle 2.5–2.9 m/s, neutral 3.7–4.3 m/s and strong 5.1–6.9 m/s.
+  - The key-up comes 30–200 ms after the speed peak, when the phone moves at 0.5–4.8 m/s. At the key-up the velocity direction has a spread of 40°, and the two anhyzer throws have banks of opposite signs.
+  - Evaluated at each throw's speed peak instead: left is at +14° and +17°, right at −8° and −41°, and the straight throws lie within 12° of the neutral mean. Hyzer is at −32° and −44°, and anhyzer stays unclear at −18° and +11°.
+  - The developer's direction (4 Dec 2026): the key-up and the speed peak are both data points of a throw, and the release that feels realistic probably lies between them. That point is chosen in the simulation stage (Stage 3), by how the flight feels. Until then the release stays the key-up; don't change it without the developer's word.
+  - The set was thrown backhand with the right hand. A hyzer is then the left edge down, which is a negative bank, and both hyzer throws came out negative.
+  - The launch angle comes out at +11° to +32° at the speed peak, which is unverified.
 
 ### Motion processing (backend, pure functions)
 
@@ -241,7 +325,7 @@ Build this against exported recordings before wiring it into gameplay.
   2. Rotate the samples into the calibrated game frame.
   3. Remove gravity **exactly once**.
   4. Estimate release velocity over the short gesture, integrating from a still window inside the hold, with bias/drift mitigation. A gesture without a still window is rejected.
-  5. Take direction and launch angle from the motion, and bank from orientation plus the grip offset. The direction is averaged over a short window that ends at the release (30–50 ms is the candidate), because 10 ms of button timing turns it by roughly 6° at 10 rad/s.
+  5. Take direction and launch angle from the motion, and bank from orientation plus the grip offset. The direction is averaged over a short window that ends at the release (40 ms now; the pilot fixes it).
   6. Bound the inputs, and reject invalid, clipped or too-small gestures. Samples at a sensor's range limit count as clipped.
 - Start with a fixed release height. Nose angle comes later.
 - Don't double-integrate position. Spin comes from the technique and disc profile, because a phone held in the hand can't measure a released disc's spin.
@@ -255,7 +339,12 @@ Build this against exported recordings before wiring it into gameplay.
 - **Fallback if velocity is unstable:** a documented, bounded mapping from motion features to power, keeping motion-derived direction.
 - **Fallback if the integrated direction is unstable:** the phone's heading at the release, taken from its orientation, with no integration. The gate compares both methods on the same captures.
 - Each technique added later passes a small version of the gate before it is enabled.
-- Still to characterize after Stage 1: clipping on strong gestures (the recorded throw reached 45% of the accelerometer's range), stationary noise, and heading drift over minutes.
+- Still to characterize: clipping on strong gestures (the one recorded throw peaked at 33% of the accelerometer's range and 22% of the gyroscope's, per axis), and the sensors' noise at rest.
+- Measured with the calibration (4 Dec 2026, developer's readings on the user's phone, backhand with the right hand): pointing back at the landmark read close to 0°, and pointing about 25° left and right of it read about +25° and −25°. The heading drifted about 10° in 5 minutes with the app open.
+- The calibrated set of 4 Dec 2026 (`recordings/calibrated1/`, 10 throws, one left out for starting the swing without a still moment), against its own aim and grip:
+  - At each throw's speed peak (`report.py recordings/calibrated1 --at-peak`): the neutral throws are +0.8° and +4.0° from the aim and −2.1° and −0.8° from the grip; left +26.2°, right −10.0° and −42.2°; hyzer −47.6° and −24.2°, anhyzer +40.5° and +32.7°. Every sign is right.
+  - At the key-up, which comes 76–223 ms after the peak: every direction lies 13°–56° further right, 35° on average (the neutral throws read −12.0° and −36.2°), and 5 of 7 signs are right. The banks of the neutral throws still read +3.0° and +1.6°.
+  - This is the strongest evidence so far for the release-moment decision of Stage 3: the direction is right at the speed peak and biased to the right at the key-up.
 
 ### Flight physics
 

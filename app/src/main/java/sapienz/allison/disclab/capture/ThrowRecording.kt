@@ -2,7 +2,6 @@ package sapienz.allison.disclab.capture
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
 
 /**
  * One captured throw in recording format [formatVersion]; all times are in ns on the clock that
@@ -30,14 +29,37 @@ data class ThrowRecording(
     val streams: List<StreamRecording>,
     /** [MotionStream.id] of each stream the device lacks. */
     val missingStreams: List<String>,
-    /** Calibration data; null in format 1. */
-    val calibration: JsonObject?,
+    /** The calibration in effect when the throw was captured. */
+    val calibration: RecordingCalibration,
 ) {
     companion object {
         /** Format version written by this app. */
-        const val FORMAT_VERSION = 1
+        const val FORMAT_VERSION = 2
     }
 }
+
+/**
+ * The calibration of a recording, taken in the recording's sensor session: [aim] and [grip], each
+ * null when that step has not been taken.
+ */
+@Serializable
+data class RecordingCalibration(val aim: AimRecord?, val grip: GripRecord?)
+
+/**
+ * The aim: the back camera axis's [headingDeg] in degrees in [−180, 180), counter-clockwise seen
+ * from above and measured from the x axis of the game rotation vector's frame, its [elevationDeg]
+ * in degrees above the horizontal, and the time [takenAtNs] it was taken.
+ */
+@Serializable
+data class AimRecord(val headingDeg: Double, val elevationDeg: Double, val takenAtNs: Long)
+
+/**
+ * The neutral grip: the phone's orientation as the unit quaternion [x], [y], [z], [w] in the game
+ * rotation vector's frame while it was held in the throwing grip with the disc flat, and the time
+ * [takenAtNs] it was taken.
+ */
+@Serializable
+data class GripRecord(val x: Double, val y: Double, val z: Double, val w: Double, val takenAtNs: Long)
 
 /** Version of the app that made a recording. */
 @Serializable
@@ -65,7 +87,7 @@ data class TimeBase(
     val keyClockOffsetNs: Long,
 ) {
     companion object {
-        /** Returns the time base of format 1 with [keyClockOffsetNs]. */
+        /** Returns the time base with [keyClockOffsetNs]. */
         fun of(keyClockOffsetNs: Long) = TimeBase(
             clock = "android.os.SystemClock.elapsedRealtimeNanos",
             unit = "ns",

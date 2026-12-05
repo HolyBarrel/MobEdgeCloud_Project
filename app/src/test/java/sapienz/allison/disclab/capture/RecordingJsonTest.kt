@@ -5,6 +5,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.double
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -39,9 +40,53 @@ class RecordingJsonTest {
 
     private val json: JsonObject = Json.parseToJsonElement(RecordingJson.encode(recording)).jsonObject
 
+    /** The mock recording with [MOCK_CALIBRATION]. */
+    private val calibrated = mockRecording(
+        sensors = mockSensors(ACCELEROMETER),
+        samples = listOf(mockSamples(ACCELEROMETER, MOCK_PRESS_NS - 500 * ms, MOCK_RELEASE_NS + 200 * ms, 4 * ms)),
+        calibration = MOCK_CALIBRATION,
+    )
+
+    private val calibratedJson: JsonObject = Json.parseToJsonElement(RecordingJson.encode(calibrated)).jsonObject
+
     @Test
     fun aRecordingSurvivesTheRoundTrip() {
         assertEquals(recording, RecordingJson.decode(RecordingJson.encode(recording)))
+    }
+
+    @Test
+    fun aCalibratedRecordingSurvivesTheRoundTrip() {
+        assertEquals(calibrated, RecordingJson.decode(RecordingJson.encode(calibrated)))
+    }
+
+    @Test
+    fun theCalibrationIsWrittenAsPlainNumbers() {
+        val calibration = calibratedJson.getValue("calibration").jsonObject
+        val aim = calibration.getValue("aim").jsonObject
+        val grip = calibration.getValue("grip").jsonObject
+
+        assertEquals(setOf("aim", "grip"), calibration.keys)
+        assertEquals(setOf("headingDeg", "elevationDeg", "takenAtNs"), aim.keys)
+        assertEquals(91.5, aim.getValue("headingDeg").jsonPrimitive.double, 0.0)
+        assertEquals(MOCK_PRESS_NS - 5_000_000_000, aim.getValue("takenAtNs").jsonPrimitive.long)
+        assertEquals(setOf("x", "y", "z", "w", "takenAtNs"), grip.keys)
+        assertEquals(-0.5, grip.getValue("y").jsonPrimitive.double, 0.0)
+    }
+
+    @Test
+    fun decodingFailsWhenACalibrationFieldIsMissingOrUnknown() {
+        val calibration = calibratedJson.getValue("calibration").jsonObject
+        val aim = calibration.getValue("aim").jsonObject
+        val broken = listOf(
+            JsonObject(calibration - "grip"),
+            JsonObject(calibration + ("aim" to JsonObject(aim - "takenAtNs"))),
+            JsonObject(calibration + ("aim" to JsonObject(aim + ("rollDeg" to JsonPrimitive(3.0))))),
+        )
+        for (change in broken) {
+            val text = JsonObject(calibratedJson + ("calibration" to change)).toString()
+
+            assertThrows(change.toString(), SerializationException::class.java) { RecordingJson.decode(text) }
+        }
     }
 
     @Test
@@ -79,10 +124,10 @@ class RecordingJsonTest {
 
     @Test
     fun theJsonCarriesTheVersionTheTimesAndAnEmptyCalibration() {
-        assertEquals(1, json.getValue("formatVersion").jsonPrimitive.int)
+        assertEquals(2, json.getValue("formatVersion").jsonPrimitive.int)
         assertEquals(MOCK_PRESS_NS, json.getValue("pressTimeNs").jsonPrimitive.long)
         assertEquals(MOCK_RELEASE_NS, json.getValue("releaseTimeNs").jsonPrimitive.long)
-        assertEquals(JsonNull, json.getValue("calibration"))
+        assertEquals(JsonObject(mapOf("aim" to JsonNull, "grip" to JsonNull)), json.getValue("calibration"))
         assertEquals(listOf(JsonPrimitive("gyroscope")), json.getValue("missingStreams").jsonArray.toList())
     }
 
@@ -142,8 +187,10 @@ class RecordingJsonTest {
 
     @Test
     fun decodingFailsOnAnotherFormatVersion() {
-        val newer = JsonObject(json + ("formatVersion" to JsonPrimitive(2))).toString()
+        for (version in listOf(1, 3)) {
+            val other = JsonObject(json + ("formatVersion" to JsonPrimitive(version))).toString()
 
-        assertThrows(IllegalArgumentException::class.java) { RecordingJson.decode(newer) }
+            assertThrows(IllegalArgumentException::class.java) { RecordingJson.decode(other) }
+        }
     }
 }

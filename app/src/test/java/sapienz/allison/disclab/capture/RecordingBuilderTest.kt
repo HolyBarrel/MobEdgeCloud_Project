@@ -1,7 +1,6 @@
 package sapienz.allison.disclab.capture
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 import sapienz.allison.disclab.capture.MotionStream.ACCELEROMETER
 import sapienz.allison.disclab.capture.MotionStream.GAME_ROTATION_VECTOR
@@ -19,14 +18,21 @@ class RecordingBuilderTest {
     fun keyTimesAreConvertedToTheSampleClock() {
         val recording = mockRecording(mockSensors(ACCELEROMETER), listOf(wideSamples))
 
-        assertEquals(1, recording.formatVersion)
+        assertEquals(2, recording.formatVersion)
         assertEquals(MOCK_PRESS_NS, recording.pressTimeNs)
         assertEquals(MOCK_RELEASE_NS, recording.releaseTimeNs)
         assertEquals(MOCK_OFFSET_NS, recording.timeBase.keyClockOffsetNs)
         assertEquals("ns", recording.timeBase.unit)
         assertEquals(500 * ms, recording.preRollNs)
         assertEquals(200 * ms, recording.tailNs)
-        assertNull(recording.calibration)
+        assertEquals(RecordingCalibration(aim = null, grip = null), recording.calibration)
+    }
+
+    @Test
+    fun theCalibrationIsKept() {
+        val recording = mockRecording(mockSensors(ACCELEROMETER), listOf(wideSamples), MOCK_CALIBRATION)
+
+        assertEquals(MOCK_CALIBRATION, recording.calibration)
     }
 
     @Test

@@ -13,19 +13,29 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import sapienz.allison.disclab.calibration.AimReadout
+import sapienz.allison.disclab.calibration.CalibrationStep
+import sapienz.allison.disclab.calibration.StepKind
+import sapienz.allison.disclab.calibration.StepStatus
+import sapienz.allison.disclab.calibration.mockOrientation
+import sapienz.allison.disclab.calibration.mockPose
+import sapienz.allison.disclab.capture.AimRecord
 import sapienz.allison.disclab.capture.AppInfo
 import sapienz.allison.disclab.capture.CancelReason
 import sapienz.allison.disclab.capture.CaptureMachine.MAX_HOLD_MS
 import sapienz.allison.disclab.capture.CapturePhase
 import sapienz.allison.disclab.capture.CaptureState
 import sapienz.allison.disclab.capture.DeviceInfo
+import sapienz.allison.disclab.capture.GripRecord
 import sapienz.allison.disclab.capture.MOCK_OFFSET_NS
 import sapienz.allison.disclab.capture.MOCK_PRESS_MS
 import sapienz.allison.disclab.capture.MOCK_PRESS_NS
 import sapienz.allison.disclab.capture.MOCK_RELEASE_MS
 import sapienz.allison.disclab.capture.MOCK_RELEASE_NS
 import sapienz.allison.disclab.capture.MotionStream
+import sapienz.allison.disclab.capture.RecordingCalibration
 import sapienz.allison.disclab.capture.RecordingJson
+import sapienz.allison.disclab.capture.RotationSample
 import sapienz.allison.disclab.capture.ThrowKey
 import sapienz.allison.disclab.capture.ThrowOutcome
 import sapienz.allison.disclab.capture.mockSamples
@@ -74,6 +84,349 @@ class MainViewModelTest {
                 periodNs = 10_000_000,
             ),
         )
+    }
+
+    /** Recorder with an accelerometer and a game rotation vector. */
+    private fun calibratingRecorder() = FakeRecorder(MotionStream.ACCELEROMETER, MotionStream.GAME_ROTATION_VECTOR)
+
+    /** Gives [recorder] the sample [poseAt] returns every 10 ms from [fromMs] through [toMs], with a frame after each. */
+    private fun MainViewModel.frames(recorder: FakeRecorder, fromMs: Long, toMs: Long, poseAt: (Long) -> RotationSample) {
+        for (t in fromMs..toMs step 10) {
+            recorder.rotation = poseAt(t)
+            onFrame()
+        }
+    }
+
+    private val MainViewModel.step get() = uiState.value.calibrationStep
+
+    /** Takes a full calibration: the aim at [headingDeg] from 0 to 500 ms, and a grip tilted 35 degrees from 1000 to 1500 ms. */
+    private fun MainViewModel.calibrate(recorder: FakeRecorder, headingDeg: Double = 120.0) {
+        onCalibrate()
+        onAimPreviewChange(true)
+        frames(recorder, 0, 500) { mockPose(headingDeg, timeMs = it) }
+        onStepConfirm()
+        frames(recorder, 1_000, 1_500) { mockOrientation(tiltDeg = 35.0, timeMs = it) }
+        onStepConfirm()
+    }
+
+    @Test
+    fun calibratingOpensTheAimStepAndDisarmsCapture() {
+        val viewModel = viewModel(calibratingRecorder())
+        viewModel.onArm()
+
+        viewModel.onCalibrate()
+        viewModel.onAimPreviewChange(true)
+
+        assertEquals(CapturePhase.Idle, viewModel.capture.phase)
+        assertEquals(CalibrationStep(StepKind.AIM, 1, 2, StepStatus.WAITING), viewModel.step)
+    }
+
+    @Test
+    fun calibratingIsIgnoredWhileAThrowIsRecorded() {
+        val viewModel = viewModel(calibratingRecorder())
+        viewModel.onArm()
+        viewModel.onThrowKey(ThrowKey.Down(MOCK_PRESS_MS, repeatCount = 0))
+
+        viewModel.onCalibrate()
+        viewModel.onAimPreviewChange(true)
+        viewModel.onAimAgain()
+
+        assertTrue(viewModel.capture.phase is CapturePhase.Recording)
+        assertNull(viewModel.step)
+    }
+
+    @Test
+    fun aFullCalibrationTakesTheAimThenTheGrip() {
+        val recorder = calibratingRecorder()
+        val viewModel = viewModel(recorder)
+        viewModel.onCalibrate()
+        viewModel.onAimPreviewChange(true)
+        viewModel.frames(recorder, 0, 500) { mockPose(120.0, timeMs = it) }
+        assertEquals(CalibrationStep(StepKind.AIM, 1, 2, StepStatus.READY, canConfirm = true), viewModel.step)
+
+        viewModel.onStepConfirm()
+
+        assertEquals(CalibrationStep(StepKind.GRIP, 2, 2, StepStatus.WAITING), viewModel.step)
+        assertEquals(120.0, viewModel.uiState.value.aim!!.headingDeg, 1e-3)
+        viewModel.frames(recorder, 1_000, 1_500) { mockOrientation(tiltDeg = 35.0, timeMs = it) }
+        assertEquals(CalibrationStep(StepKind.GRIP, 2, 2, StepStatus.READY, canConfirm = true), viewModel.step)
+
+        viewModel.onStepConfirm()
+
+        val state = viewModel.uiState.value
+        assertNull(state.calibrationStep)
+        assertEquals(120.0, state.aim!!.headingDeg, 1e-3)
+        assertEquals(35.0, state.grip!!.screenTiltDeg, 1e-3)
+        assertEquals(1_500_000_000L, state.grip!!.takenAtNs)
+    }
+
+    @Test
+    fun aConfirmBeforeThePoseIsSteadyChangesNothing() {
+        val recorder = calibratingRecorder()
+        val viewModel = viewModel(recorder)
+        viewModel.onCalibrate()
+        viewModel.onAimPreviewChange(true)
+        viewModel.frames(recorder, 0, 200) { mockPose(120.0, timeMs = it) }
+
+        viewModel.onStepConfirm()
+
+        assertEquals(CalibrationStep(StepKind.AIM, 1, 2, StepStatus.UNSTEADY), viewModel.step)
+        assertNull(viewModel.uiState.value.aim)
+    }
+
+    @Test
+    fun aPhoneLyingFlatIsAskedToStandUpForTheAim() {
+        val recorder = calibratingRecorder()
+        val viewModel = viewModel(recorder)
+        viewModel.onCalibrate()
+        viewModel.onAimPreviewChange(true)
+        viewModel.frames(recorder, 0, 1000) { RotationSample(it * 1_000_000, 0f, 0f, 0f, 1f) }
+
+        viewModel.onStepConfirm()
+
+        assertEquals(CalibrationStep(StepKind.AIM, 1, 2, StepStatus.NOT_UPRIGHT), viewModel.step)
+        assertNull(viewModel.uiState.value.aim)
+    }
+
+    @Test
+    fun cancellingTheGripStepKeepsTheAim() {
+        val recorder = calibratingRecorder()
+        val viewModel = viewModel(recorder)
+        viewModel.onCalibrate()
+        viewModel.onAimPreviewChange(true)
+        viewModel.frames(recorder, 0, 500) { mockPose(120.0, timeMs = it) }
+        viewModel.onStepConfirm()
+
+        viewModel.onStepCancel()
+
+        assertNull(viewModel.step)
+        assertEquals(120.0, viewModel.uiState.value.aim!!.headingDeg, 1e-3)
+        assertNull(viewModel.uiState.value.grip)
+    }
+
+    @Test
+    fun aimingAgainTakesOneStepAndKeepsTheGrip() {
+        val recorder = calibratingRecorder()
+        val viewModel = viewModel(recorder)
+        viewModel.calibrate(recorder)
+        val grip = viewModel.uiState.value.grip
+
+        viewModel.onAimAgain()
+        assertEquals(CalibrationStep(StepKind.AIM, 1, 1, StepStatus.WAITING), viewModel.step)
+        viewModel.frames(recorder, 2_000, 2_500) { mockPose(60.0, timeMs = it) }
+        viewModel.onStepConfirm()
+
+        assertNull(viewModel.step)
+        assertEquals(60.0, viewModel.uiState.value.aim!!.headingDeg, 1e-3)
+        assertSame(grip, viewModel.uiState.value.grip)
+    }
+
+    @Test
+    fun calibratingAgainClearsTheCalibration() {
+        val recorder = calibratingRecorder()
+        val viewModel = viewModel(recorder)
+        viewModel.calibrate(recorder)
+
+        viewModel.onCalibrate()
+        viewModel.onAimPreviewChange(true)
+
+        assertEquals(CalibrationStep(StepKind.AIM, 1, 2, StepStatus.WAITING), viewModel.step)
+        assertNull(viewModel.uiState.value.aim)
+        assertNull(viewModel.uiState.value.grip)
+    }
+
+    @Test
+    fun stoppingTheScreenClearsTheCalibrationAndSaysSo() {
+        val recorder = calibratingRecorder()
+        val viewModel = viewModel(recorder)
+        viewModel.calibrate(recorder)
+        viewModel.frames(recorder, 2_000, 2_000) { mockPose(120.0, timeMs = it) }
+        assertTrue(viewModel.uiState.value.readout != null)
+
+        viewModel.onScreenStopped()
+
+        val state = viewModel.uiState.value
+        assertNull(state.aim)
+        assertNull(state.grip)
+        assertNull(state.readout)
+        assertNull(state.calibrationStep)
+        assertTrue(state.calibrationLost)
+        viewModel.onCalibrate()
+        viewModel.onAimPreviewChange(true)
+        assertFalse(viewModel.uiState.value.calibrationLost)
+    }
+
+    @Test
+    fun stoppingTheScreenDuringTheGripStepRestartsAtTheAim() {
+        val recorder = calibratingRecorder()
+        val viewModel = viewModel(recorder)
+        viewModel.onCalibrate()
+        viewModel.onAimPreviewChange(true)
+        viewModel.frames(recorder, 0, 500) { mockPose(120.0, timeMs = it) }
+        viewModel.onStepConfirm()
+
+        viewModel.onScreenStopped()
+
+        assertEquals(CalibrationStep(StepKind.AIM, 1, 2, StepStatus.WAITING), viewModel.step)
+        assertNull(viewModel.uiState.value.aim)
+        assertFalse(viewModel.uiState.value.calibrationLost)
+    }
+
+    @Test
+    fun volumeDownConfirmsTheOpenStepAndIsConsumedUntilReleased() {
+        val recorder = calibratingRecorder()
+        val viewModel = viewModel(recorder)
+        viewModel.onCalibrate()
+        viewModel.onAimPreviewChange(true)
+        viewModel.frames(recorder, 0, 500) { mockPose(120.0, timeMs = it) }
+
+        assertTrue(viewModel.onCalibrationKey(ThrowKey.Down(1_000, repeatCount = 0)))
+        assertEquals(StepKind.GRIP, viewModel.step!!.kind)
+        viewModel.frames(recorder, 1_000, 1_500) { mockOrientation(tiltDeg = 35.0, timeMs = it) }
+        // A repeat of the same press doesn't confirm the grip.
+        assertTrue(viewModel.onCalibrationKey(ThrowKey.Down(1_600, repeatCount = 1)))
+        assertEquals(StepKind.GRIP, viewModel.step!!.kind)
+        assertTrue(viewModel.onCalibrationKey(ThrowKey.Up(1_700, canceled = false)))
+
+        assertTrue(viewModel.onCalibrationKey(ThrowKey.Down(1_800, repeatCount = 0)))
+        assertNull(viewModel.step)
+        assertEquals(35.0, viewModel.uiState.value.grip!!.screenTiltDeg, 1e-3)
+        assertTrue(viewModel.onCalibrationKey(ThrowKey.Up(1_900, canceled = false)))
+
+        assertFalse(viewModel.onCalibrationKey(ThrowKey.Down(2_000, repeatCount = 0)))
+        assertFalse(viewModel.onCalibrationKey(ThrowKey.Up(2_100, canceled = false)))
+    }
+
+    @Test
+    fun volumeDownOnAnUnsteadyStepIsConsumedWithoutAConfirm() {
+        val recorder = calibratingRecorder()
+        val viewModel = viewModel(recorder)
+        viewModel.onCalibrate()
+        viewModel.onAimPreviewChange(true)
+        viewModel.frames(recorder, 0, 200) { mockPose(120.0, timeMs = it) }
+
+        assertTrue(viewModel.onCalibrationKey(ThrowKey.Down(1_000, repeatCount = 0)))
+        assertTrue(viewModel.onCalibrationKey(ThrowKey.Up(1_100, canceled = false)))
+
+        assertEquals(StepKind.AIM, viewModel.step!!.kind)
+        assertNull(viewModel.uiState.value.aim)
+    }
+
+    @Test
+    fun theAimIsNotConfirmedWithoutACameraPreview() {
+        val recorder = calibratingRecorder()
+        val viewModel = viewModel(recorder)
+        viewModel.onCalibrate()
+        viewModel.frames(recorder, 0, 500) { mockPose(120.0, timeMs = it) }
+        assertEquals(CalibrationStep(StepKind.AIM, 1, 2, StepStatus.READY, canConfirm = false), viewModel.step)
+
+        viewModel.onStepConfirm()
+        assertTrue(viewModel.onCalibrationKey(ThrowKey.Down(1_000, repeatCount = 0)))
+        assertTrue(viewModel.onCalibrationKey(ThrowKey.Up(1_100, canceled = false)))
+
+        assertEquals(StepKind.AIM, viewModel.step!!.kind)
+        assertNull(viewModel.uiState.value.aim)
+        viewModel.onAimPreviewChange(true)
+        assertTrue(viewModel.step!!.canConfirm)
+        assertTrue(viewModel.onCalibrationKey(ThrowKey.Down(1_200, repeatCount = 0)))
+        assertEquals(120.0, viewModel.uiState.value.aim!!.headingDeg, 1e-3)
+    }
+
+    @Test
+    fun aimingAgainWithoutAGripTakesBothSteps() {
+        val viewModel = viewModel(calibratingRecorder())
+
+        viewModel.onAimAgain()
+
+        assertEquals(CalibrationStep(StepKind.AIM, 1, 2, StepStatus.WAITING), viewModel.step)
+    }
+
+    @Test
+    fun stoppingTheScreenDuringANewAimRestartsAFullCalibration() {
+        val recorder = calibratingRecorder()
+        val viewModel = viewModel(recorder)
+        viewModel.calibrate(recorder)
+        viewModel.onAimAgain()
+
+        viewModel.onScreenStopped()
+
+        assertEquals(CalibrationStep(StepKind.AIM, 1, 2, StepStatus.WAITING), viewModel.step)
+        assertNull(viewModel.uiState.value.grip)
+    }
+
+    @Test
+    fun stoppingTheScreenWithoutACalibrationReportsNothingLost() {
+        val viewModel = viewModel(calibratingRecorder())
+
+        viewModel.onScreenStopped()
+
+        assertFalse(viewModel.uiState.value.calibrationLost)
+    }
+
+    @Test
+    fun theReadoutAsksForANewAimAfterTwoAndAHalfMinutes() {
+        val recorder = calibratingRecorder()
+        val viewModel = viewModel(recorder)
+        viewModel.calibrate(recorder)
+
+        viewModel.frames(recorder, 500 + 149_900, 500 + 149_900) { mockPose(120.0, timeMs = it) }
+        assertFalse(viewModel.uiState.value.readout!!.refreshDue)
+        viewModel.frames(recorder, 500 + 150_000, 500 + 150_000) { mockPose(120.0, timeMs = it) }
+        assertTrue(viewModel.uiState.value.readout!!.refreshDue)
+    }
+
+    @Test
+    fun withoutARotationSensorTheStepSaysSo() {
+        val viewModel = viewModel()
+
+        viewModel.onCalibrate()
+        viewModel.onAimPreviewChange(true)
+        viewModel.onFrame()
+
+        assertEquals(CalibrationStep(StepKind.AIM, 1, 2, StepStatus.NO_SENSOR), viewModel.step)
+    }
+
+    @Test
+    fun theReadoutComparesTheCameraWithTheAim() {
+        val recorder = calibratingRecorder()
+        val viewModel = viewModel(recorder)
+        viewModel.calibrate(recorder)
+
+        viewModel.frames(recorder, 2_000, 2_000) { mockPose(140.0, timeMs = it) }
+        assertEquals(20.0, viewModel.uiState.value.readout!!.headingDeg!!, 1e-3)
+        viewModel.frames(recorder, 2_100, 2_100) { mockPose(100.0, timeMs = it) }
+        assertEquals(-20.0, viewModel.uiState.value.readout!!.headingDeg!!, 1e-3)
+        viewModel.frames(recorder, 2_200, 2_200) { RotationSample(it * 1_000_000, 0f, 0f, 0f, 1f) }
+        assertNull(viewModel.uiState.value.readout!!.headingDeg)
+    }
+
+    @Test
+    fun theReadoutIsPublishedAtMostEveryTenthOfASecond() {
+        val recorder = calibratingRecorder()
+        val viewModel = viewModel(recorder)
+        viewModel.calibrate(recorder)
+        viewModel.frames(recorder, 2_000, 2_000) { mockPose(120.0, timeMs = it) }
+
+        viewModel.frames(recorder, 2_050, 2_050) { mockPose(130.0, timeMs = it) }
+        assertEquals(0.0, viewModel.uiState.value.readout!!.headingDeg!!, 1e-3)
+        viewModel.frames(recorder, 2_100, 2_100) { mockPose(130.0, timeMs = it) }
+        assertEquals(10.0, viewModel.uiState.value.readout!!.headingDeg!!, 1e-3)
+    }
+
+    @Test
+    fun theReadoutAsksForANewAimAtTheRefreshAge() {
+        val recorder = calibratingRecorder()
+        val viewModel = viewModel(recorder)
+        viewModel.calibrate(recorder)
+        val refreshMs = AimReadout.REFRESH_NS / 1_000_000
+        // Takes the aim's time from the step: the end of its steady window at 500 ms.
+        viewModel.frames(recorder, 500 + refreshMs - 1_000, 500 + refreshMs - 1_000) { mockPose(120.0, timeMs = it) }
+        assertEquals(refreshMs / 1_000 - 1, viewModel.uiState.value.readout!!.ageS)
+        assertFalse(viewModel.uiState.value.readout!!.refreshDue)
+
+        viewModel.frames(recorder, 500 + refreshMs, 500 + refreshMs) { mockPose(120.0, timeMs = it) }
+
+        assertTrue(viewModel.uiState.value.readout!!.refreshDue)
     }
 
     @Test
@@ -149,6 +502,69 @@ class MainViewModelTest {
         // 500 ms of pre-roll, 600 ms of hold and 200 ms of tail at 100 Hz, both ends included.
         assertEquals(131, recording.streams.single().timestampsNs.size)
         assertEquals(listOf("gyroscope", "game_rotation_vector"), recording.missingStreams)
+    }
+
+    /** Recorder with an accelerometer, a game rotation vector and the mock throw's samples. */
+    private fun throwingRecorder() = calibratingRecorder().apply {
+        offsetNs = MOCK_OFFSET_NS
+        samples = recorderWithSamples().samples
+    }
+
+    @Test
+    fun aCapturedThrowRecordsTheWholeCalibrationInEffect() = runTest {
+        val recorder = throwingRecorder()
+        val viewModel = viewModel(recorder)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        assertEquals(RecordingCalibration(aim = null, grip = null), viewModel.lastRecording!!.calibration)
+        assertFalse(viewModel.uiState.value.lastRecording!!.hasAim)
+        viewModel.onCalibrate()
+        viewModel.onAimPreviewChange(true)
+        viewModel.frames(recorder, 0, 500) { mockPose(120.0, elevationDeg = 5.0, timeMs = it) }
+        viewModel.onStepConfirm()
+        viewModel.frames(recorder, 1_000, 1_500) { mockOrientation(tiltDeg = 35.0, yawDeg = 20.0, timeMs = it) }
+        viewModel.onStepConfirm()
+
+        viewModel.throwOnce()
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        val aim = state.aim!!
+        val grip = state.grip!!
+        assertEquals(AimRecord(aim.headingDeg, aim.elevationDeg, aim.takenAtNs), viewModel.lastRecording!!.calibration.aim)
+        assertEquals(GripRecord(grip.x, grip.y, grip.z, grip.w, grip.takenAtNs), viewModel.lastRecording!!.calibration.grip)
+        assertTrue(state.lastRecording!!.hasAim)
+        assertTrue(state.lastRecording!!.hasGrip)
+    }
+
+    @Test
+    fun aThrowKeepsTheCalibrationOfItsPressWhenTheScreenStopsDuringTheTail() = runTest {
+        val recorder = throwingRecorder()
+        val viewModel = viewModel(recorder)
+        viewModel.calibrate(recorder)
+        val aim = viewModel.uiState.value.aim!!
+        viewModel.onArm()
+        viewModel.onThrowKey(ThrowKey.Down(MOCK_PRESS_MS, repeatCount = 0))
+        viewModel.onThrowKey(ThrowKey.Up(MOCK_RELEASE_MS, canceled = false))
+
+        viewModel.onScreenStopped()
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.aim)
+        assertEquals(aim.headingDeg, viewModel.lastRecording!!.calibration.aim!!.headingDeg, 0.0)
+        assertTrue(viewModel.lastRecording!!.calibration.grip != null)
+    }
+
+    @Test
+    fun calibratingIsIgnoredWhileTheTailIsRecorded() {
+        val viewModel = viewModel(calibratingRecorder())
+        viewModel.throwOnce()
+
+        viewModel.onCalibrate()
+        viewModel.onAimAgain()
+
+        assertTrue(viewModel.capture.phase is CapturePhase.Finalizing)
+        assertNull(viewModel.step)
     }
 
     @Test

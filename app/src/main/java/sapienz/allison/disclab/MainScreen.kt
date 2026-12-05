@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import sapienz.allison.disclab.calibration.AimReadout
 import sapienz.allison.disclab.capture.CancelReason
 import sapienz.allison.disclab.capture.CaptureMachine
 import sapienz.allison.disclab.capture.CapturePhase
@@ -38,12 +39,14 @@ import sapienz.allison.disclab.capture.ThrowOutcome
 import sapienz.allison.disclab.ui.theme.DiscLabTheme
 
 /**
- * Renders [state] and forwards button taps to [onArm], [onDisarm] and [onExport], and the export
- * switch to [onExportEnabledChange].
+ * Renders [state] and forwards button taps to [onCalibrate], [onAimAgain], [onArm], [onDisarm] and
+ * [onExport], and the export switch to [onExportEnabledChange].
  */
 @Composable
 fun MainScreen(
     state: MainUiState,
+    onCalibrate: () -> Unit,
+    onAimAgain: () -> Unit,
     onArm: () -> Unit,
     onDisarm: () -> Unit,
     onExportEnabledChange: (Boolean) -> Unit,
@@ -67,6 +70,14 @@ fun MainScreen(
             text = stringResource(R.string.tagline),
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(32.dp))
+        // Calibrating is disabled while recording or finalizing.
+        Calibration(
+            state = state,
+            enabled = capture.phase == CapturePhase.Idle || capture.phase == CapturePhase.Ready,
+            onCalibrate = onCalibrate,
+            onAimAgain = onAimAgain,
         )
         Spacer(Modifier.height(32.dp))
         Text(
@@ -113,6 +124,65 @@ fun MainScreen(
 }
 
 /**
+ * Shows the calibration's state, the aim and the grip, the readout against the aim and the
+ * calibrate and aim-again buttons, which are enabled when [enabled].
+ */
+@Composable
+private fun Calibration(state: MainUiState, enabled: Boolean, onCalibrate: () -> Unit, onAimAgain: () -> Unit) {
+    val aim = state.aim
+    val grip = state.grip
+    val small = MaterialTheme.typography.bodySmall
+    Text(
+        text = stringResource(
+            when {
+                aim != null && grip != null -> R.string.calibration_done
+                aim != null -> R.string.calibration_aim_only
+                else -> R.string.calibration_none
+            },
+        ),
+        style = MaterialTheme.typography.titleMedium,
+        textAlign = TextAlign.Center,
+    )
+    if (state.calibrationLost) {
+        Text(text = stringResource(R.string.calibration_lost), style = small, textAlign = TextAlign.Center)
+    }
+    if (aim != null) Text(text = stringResource(R.string.aim_set, aim.headingDeg, aim.elevationDeg), style = small)
+    if (grip != null) Text(text = stringResource(R.string.grip_set, grip.screenTiltDeg), style = small)
+    state.readout?.let { readout ->
+        Text(text = stringResource(R.string.aim_age, readout.ageS / 60, readout.ageS % 60), style = small)
+        val heading = readout.headingDeg
+        Text(
+            text = if (heading != null) {
+                stringResource(R.string.readout_heading, heading)
+            } else {
+                stringResource(R.string.readout_not_upright)
+            },
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        if (readout.refreshDue) {
+            val refreshS = AimReadout.REFRESH_NS / 1_000_000_000L
+            Text(
+                text = stringResource(R.string.aim_refresh_due, refreshS / 60, refreshS % 60),
+                color = MaterialTheme.colorScheme.error,
+                style = small,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedButton(onClick = onCalibrate, enabled = enabled) {
+            Text(text = stringResource(if (aim == null && grip == null) R.string.calibrate else R.string.calibrate_again))
+        }
+        if (aim != null) {
+            OutlinedButton(onClick = onAimAgain, enabled = enabled) {
+                Text(text = stringResource(R.string.aim_again))
+            }
+        }
+    }
+}
+
+/**
  * Shows the developer export switch and, while [enabled], the export button and [status]; the
  * button is enabled when [hasRecording] is true and no export is running.
  */
@@ -152,8 +222,9 @@ private fun Export(
 }
 
 /**
- * Shows the ID, format version, JSON size, hold time and clock offset of [summary], the figures of
- * each of its streams, and whether the press and the release lie inside every stream.
+ * Shows the ID, format version, JSON size, hold time, clock offset and calibration of [summary],
+ * the figures of each of its streams, and whether the press and the release lie inside every
+ * stream.
  */
 @Composable
 private fun Recording(summary: RecordingSummary) {
@@ -169,6 +240,16 @@ private fun Recording(summary: RecordingSummary) {
     )
     Text(text = stringResource(R.string.held_for, summary.heldMs), style = small)
     Text(text = stringResource(R.string.recording_clock_offset, summary.keyClockOffsetMs), style = small)
+    Text(
+        text = stringResource(
+            when {
+                summary.hasAim && summary.hasGrip -> R.string.recording_calibration_done
+                summary.hasAim -> R.string.recording_calibration_aim
+                else -> R.string.recording_calibration_none
+            },
+        ),
+        style = small,
+    )
     for (stream in summary.streams) {
         Spacer(Modifier.height(8.dp))
         Text(text = samplingLine(stream), style = small)
@@ -325,6 +406,8 @@ private fun MainScreenPreview() {
                     lastThrow = ThrowOutcome.Captured(pressTimeMs = 812_400, releaseTimeMs = 813_040),
                 ),
             ),
+            onCalibrate = {},
+            onAimAgain = {},
             onArm = {},
             onDisarm = {},
             onExportEnabledChange = {},

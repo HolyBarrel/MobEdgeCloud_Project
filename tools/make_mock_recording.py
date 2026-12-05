@@ -1,4 +1,4 @@
-"""Writes tools/fixtures/mock_recording.json, a synthetic recording in format version 1.
+"""Writes tools/fixtures/mock_recording.json, a synthetic recording in format version 2.
 
 The fixture is a mock: its motion comes from the formulas below, not from a phone.
 
@@ -63,9 +63,10 @@ def _stream(name: str, unit: str, components: list[str], period_ns: int, sample)
 
 
 def mock_recording() -> dict:
-    """Returns the mock recording: a 600 ms hold with a push along x and a turn about z."""
+    """Returns the mock recording: a 600 ms hold with a push along x and a turn about z, and a mock
+    calibration with an aim taken 5 s and a grip taken 2 s before the press."""
     return {
-        "formatVersion": 1,
+        "formatVersion": 2,
         "recordingId": "00000000-0000-4000-8000-000000000000",
         "createdAtUtc": "1970-01-01T00:00:00Z",
         "app": {"versionName": "mock", "versionCode": 0},
@@ -100,7 +101,10 @@ def mock_recording() -> dict:
             ),
         ],
         "missingStreams": [],
-        "calibration": None,
+        "calibration": {
+            "aim": {"headingDeg": 0.0, "elevationDeg": 0.0, "takenAtNs": PRESS_NS - 5_000 * MS},
+            "grip": {"x": 0.0, "y": 0.0, "z": 0.0, "w": 1.0, "takenAtNs": PRESS_NS - 2_000 * MS},
+        },
     }
 
 

@@ -8,6 +8,41 @@
     <string name="phase_recording">Recording. Let go of volume-down to release.</string>
     <string name="phase_finalizing">Released. Recording the tail.</string>
     <string name="arm_capture">Arm capture</string>
+
+    <!-- Calibration -->
+    <string name="calibration_none">Calibration: none</string>
+    <string name="calibration_aim_only">Calibration: aim set, grip missing</string>
+    <string name="calibration_done">Calibration: aim and grip set</string>
+    <string name="calibration_lost">The calibration was cleared, because leaving the app restarts the sensors.</string>
+    <string name="calibrate">Calibrate</string>
+    <string name="calibrate_again">Calibrate again</string>
+    <string name="aim_again">Aim again</string>
+    <string name="aim_set">Aim: heading %1$.1f°, camera %2$+.1f° from level</string>
+    <string name="grip_set">Grip: the screen is %1$.0f° from the disc\'s plane</string>
+    <string name="aim_age">Aim taken %1$d min %2$02d s ago</string>
+    <string name="readout_heading">Camera vs aim: %1$+.1f° (left is positive)</string>
+    <string name="readout_not_upright">Camera vs aim: hold the phone upright</string>
+    <string name="aim_refresh_due">The aim is over %1$d min %2$02d s old, and the heading drifts. Aim again from your throwing spot.</string>
+
+    <!-- Calibration steps -->
+    <string name="step_title">%1$s · %2$d of %3$d</string>
+    <string name="step_cancel">Cancel</string>
+    <string name="step_status_no_sensor">This phone has no game rotation vector sensor, so it can\'t calibrate.</string>
+    <string name="step_status_waiting">Waiting for the orientation sensor…</string>
+    <string name="step_status_not_upright">Hold the phone upright, like taking a photo</string>
+    <string name="step_status_ready">Steady. Press volume-down or tap Confirm.</string>
+    <string name="aim_title">Aim</string>
+    <string name="aim_confirm">Confirm aim</string>
+    <string name="aim_hint">Point the crosshair at a landmark as far away as you can, such as a door or a tree. Throw from where you stand now.</string>
+    <string name="aim_status_unsteady">Hold steady on the landmark</string>
+    <string name="grip_title">Grip</string>
+    <string name="grip_confirm">Confirm grip</string>
+    <string name="grip_hint">Hold the phone in your throwing grip, with the disc flat, and keep still.</string>
+    <string name="grip_status_unsteady">Hold the grip still</string>
+    <string name="aim_camera_denied">The aim step needs the camera to show where the phone points. Nothing is recorded or saved.</string>
+    <string name="aim_allow_camera">Allow camera</string>
+    <string name="aim_open_settings">Open settings</string>
+    <string name="aim_camera_unavailable">The back camera can\'t be opened.</string>
     <string name="disarm_capture">Disarm</string>
 
     <!-- Last throw -->
@@ -37,6 +72,9 @@
     <string name="recording_id">Recording %1$s, format %2$d, JSON bytes: %3$d</string>
     <string name="held_for">Held for %1$d ms</string>
     <string name="recording_clock_offset">Sensor clock = key clock + %1$d ms</string>
+    <string name="recording_calibration_done">Calibration: aim and grip</string>
+    <string name="recording_calibration_aim">Calibration: aim only</string>
+    <string name="recording_calibration_none">Calibration: none</string>
     <string name="recording_press_release_inside">Press and release inside every stream: %1$s</string>
 
     <!-- One stream of a recording; the parts of a line are joined with ", " -->

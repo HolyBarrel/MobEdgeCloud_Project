@@ -31,7 +31,7 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
   - Batch 2 is planned as #60–#65, in this order:
     - #61: the `aero-1` flight with lift, drag and bank curvature. Implemented and checked offline; its phone check is in the batch 2 session. Since #65 the model is `aero-2`.
     - #65: turn and fade (`aero-2`), brought forward from Stage 6 at the user's request (6 Dec 2026). The disc's spin comes from the hand's turn rate about the disc's axis at the release, from the gyroscope and the grip, which the user asked to use. On 14 calibrated throws it was clockwise every time, as a right-handed backhand spins, at 1.4–9.1 rad/s, and it grew with the peak speed. The user chose to keep the own `aero-1` rather than a library (flying-discs, FrisPy) for now.
-    - #62: tuning the launch angle and the knots on the final flight shape.
+    - #62: tuning the launch angle, the driver's glide (its best lift-to-drag ratio, 2.1 now) and the knots on the final flight shape.
     - #60: hard throws.
     - #63: the release-speed overlay.
     - #64: the sensor-to-formula diagram.

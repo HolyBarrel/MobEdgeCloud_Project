@@ -89,11 +89,11 @@ DRIVER = Disc(
     diameter_m=0.211,
     lift_0=0.09,
     lift_slope=1.8,
-    drag_0=0.07,
-    drag_slope=2.5,
+    drag_0=0.05,
+    drag_slope=1.8,
     min_drag_angle_rad=math.radians(-3.0),
     pitch_0=-0.02,
-    pitch_slope=0.3,
+    pitch_slope=0.35,
     inertia_kg_m2=0.0014,
 )
 
@@ -136,6 +136,20 @@ class Flight:
     flight_time_s: float
     distance_m: float
     max_height_m: float
+
+
+def best_glide(disc: Disc) -> tuple[float, float]:
+    """Returns the disc's best lift-to-drag ratio and the angle of attack in degrees where it lies.
+
+    The angle is searched in steps of 0.01 degrees from -10 to 40 degrees.
+    """
+    best = (-math.inf, 0.0)
+    for step in range(-1000, 4001):
+        alpha = math.radians(step / 100.0)
+        drag = disc.drag_0 + disc.drag_slope * (alpha - disc.min_drag_angle_rad) ** 2
+        if drag > 0.0:
+            best = max(best, ((disc.lift_0 + disc.lift_slope * alpha) / drag, step / 100.0))
+    return best
 
 
 def initial_velocity(launch: Launch) -> Vector:

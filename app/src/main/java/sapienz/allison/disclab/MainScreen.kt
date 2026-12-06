@@ -60,6 +60,7 @@ import sapienz.allison.disclab.capture.StreamSummary
 import sapienz.allison.disclab.capture.ThrowOutcome
 import sapienz.allison.disclab.network.EdgeAddress
 import sapienz.allison.disclab.ui.theme.DiscLabTheme
+import kotlin.math.abs
 
 /**
  * Renders [state] and forwards button taps to [onCalibrate], [onAimAgain], [onArm], [onDisarm],
@@ -389,6 +390,16 @@ private fun Computed(send: SendState.Computed) {
             release.directionVsAimDeg,
             release.bankVsGripDeg,
             release.launchAngleDeg,
+        ),
+        style = small,
+    )
+    Text(
+        text = stringResource(
+            R.string.send_disc,
+            release.discLaunchAngleDeg,
+            release.discBankDeg,
+            abs(release.spinRadS),
+            stringResource(if (release.spinRadS < 0.0) R.string.spin_clockwise else R.string.spin_counterclockwise),
         ),
         style = small,
     )

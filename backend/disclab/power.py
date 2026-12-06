@@ -11,7 +11,7 @@ import math
 import numpy as np
 
 # The Enhanced mapping's knots: the phone's peak speed and the virtual disc's release speed, in m/s.
-ENHANCED_KNOTS = ((2.0, 8.0), (3.0, 12.0), (4.5, 18.0), (6.5, 24.0))
+ENHANCED_KNOTS = ((2.0, 15.0), (3.0, 19.0), (4.5, 22.0), (6.0, 24.0))
 # The peak speed in m/s below which a gesture is too small to be a throw.
 TOO_SMALL_PEAK_SPEED = 1.5
 

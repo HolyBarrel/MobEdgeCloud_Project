@@ -17,7 +17,8 @@ class ThrowApiTest {
     private val computed = """
         {"apiVersion":1,"throwId":"mock-id","tier":"edge",
          "release":{"alpha":0.25,"peakSpeedMps":4.37,"effectiveSpeedMps":4.31,"virtualSpeedMps":17.481,
-          "directionVsAimDeg":8.0,"launchAngleDeg":14.0,"bankVsGripDeg":-21.5,"peakTimeMs":-80.0,"effectiveTimeMs":-60.0},
+          "directionVsAimDeg":8.0,"launchAngleDeg":14.0,"bankVsGripDeg":-21.5,"peakTimeMs":-80.0,"effectiveTimeMs":-60.0,
+          "discLaunchAngleDeg":5.6,"discBankDeg":-10.75,"handTurnRadS":-6.2,"spinRadS":-62.0},
          "flight":{"model":"ballistic-1","launchHeadingDeg":8.0,"sampleIntervalMs":20,
           "samples":[[0.0,0.0,0.0,1.0],[1.0557,17.732,2.492,0.0]],"landingM":[17.732,2.492],
           "distanceM":17.906,"flightTimeS":1.0557,"maxHeightM":1.912},
@@ -30,8 +31,9 @@ class ThrowApiTest {
 
         assertTrue(body.contains("\"recording\":$recordingJson,"))
         val expected = """
-            {"throwId":"mock-id","recording":$recordingJson,"release":{"alpha":0.0},
-             "power":{"knots":[[2.0,8.0],[3.0,12.0],[4.5,18.0],[6.5,24.0]]},
+            {"throwId":"mock-id","recording":$recordingJson,
+             "release":{"alpha":0.0,"launchScale":0.4,"launchLimitsDeg":[-5.0,20.0],"bankScale":0.5},
+             "power":{"knots":[[2.0,15.0],[3.0,19.0],[4.5,22.0],[6.0,24.0]]},
              "launch":{"teeM":[0.0,0.0],"forwardHeadingDeg":0.0,"releaseHeightM":1.0}}
         """.trimIndent()
         assertEquals(Json.parseToJsonElement(expected), Json.parseToJsonElement(body))
@@ -57,6 +59,9 @@ class ThrowApiTest {
                 directionVsAimDeg = 8.0,
                 launchAngleDeg = 14.0,
                 bankVsGripDeg = -21.5,
+                discLaunchAngleDeg = 5.6,
+                discBankDeg = -10.75,
+                spinRadS = -62.0,
             ),
             flight = FlightResult(
                 distanceM = 17.906,

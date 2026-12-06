@@ -93,8 +93,8 @@ class MainViewModelTest {
     /** Returns the throw API's answer to the computed throw [throwId]. */
     private fun computedAnswer(throwId: String) = """
         {"apiVersion":1,"throwId":"$throwId","tier":"edge",
-         "release":{"alpha":0.25,"peakSpeedMps":4.37,"virtualSpeedMps":17.481,"directionVsAimDeg":8.0,
-          "launchAngleDeg":14.0,"bankVsGripDeg":-21.5},
+         "release":{"alpha":0.0,"peakSpeedMps":4.37,"virtualSpeedMps":21.247,"directionVsAimDeg":8.0,
+          "launchAngleDeg":14.0,"bankVsGripDeg":-21.5,"discLaunchAngleDeg":5.6,"discBankDeg":-10.75,"spinRadS":-62.0},
          "flight":{"distanceM":17.906,"flightTimeS":1.0557,"maxHeightM":1.912,
           "samples":[[0.0,0.0,0.0,1.0],[0.5,8.4,1.2,1.9],[1.0557,17.732,2.492,0.0]]},
          "timings":{"motionMs":3.73,"flightMs":0.8,"totalMs":5.72}}

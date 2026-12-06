@@ -146,6 +146,16 @@ def _angle(value: float | None) -> str:
     return "-" if value is None else f"{round(value, 1) + 0.0:+.1f}"
 
 
+def _number(quantity: str, value: float | None) -> str:
+    """Returns a value of one of the set's quantities as text, by its unit."""
+    unit = throw_set.QUANTITIES[quantity]
+    if unit == "m/s":
+        return _speed(value)
+    if unit == "m":
+        return "-" if value is None else f"{value:.1f}"
+    return _angle(value)
+
+
 def _release_at(alpha: float) -> str:
     """Returns where the releases of alpha lie, as text."""
     if alpha == 0.0:
@@ -175,7 +185,7 @@ def format_set(folder: Path, result: throw_set.SetReport, alpha: float = 1.0) ->
 
     label_width = max([len("label")] + [len(throw.label) for throw in result.throws])
     name_width = max([len("file")] + [len(throw.name) for throw in estimated])
-    columns = ["speed", "peak", "launch", "direction", "heading", "bank", "dir/aim", "bank/grip"]
+    columns = ["speed", "peak", "launch", "direction", "heading", "bank", "dir/aim", "bank/grip", "distance", "land y"]
     if estimated:
         lines.append(
             f"  {'label':<{label_width}}  {'file':<{name_width}}  "
@@ -183,8 +193,7 @@ def format_set(folder: Path, result: throw_set.SetReport, alpha: float = 1.0) ->
         )
     for throw in estimated:
         values = throw.values()
-        cells = [_speed(values["speed"]), _speed(values["peakSpeed"])]
-        cells += [_angle(values[quantity]) for quantity in list(throw_set.QUANTITIES)[2:]]
+        cells = [_number(quantity, values[quantity]) for quantity in throw_set.QUANTITIES]
         lines.append(
             f"  {throw.label:<{label_width}}  {throw.name:<{name_width}}  "
             + "  ".join(f"{cell:>9}" for cell in cells)
@@ -199,14 +208,14 @@ def format_set(folder: Path, result: throw_set.SetReport, alpha: float = 1.0) ->
     )
     for summary in result.labels:
         cells = []
-        for index, quantity in enumerate(throw_set.QUANTITIES):
+        for quantity in throw_set.QUANTITIES:
             entry = summary.stats[quantity]
-            number = _speed if index < 2 else _angle
             if entry is None:
                 cells.append("-")
             else:
-                deviation = "-" if entry[1] is None else f"{entry[1]:.2f}" if index < 2 else f"{entry[1]:.1f}"
-                cells.append(f"{number(entry[0])} ({deviation})")
+                places = 2 if throw_set.QUANTITIES[quantity] == "m/s" else 1
+                deviation = "-" if entry[1] is None else f"{entry[1]:.{places}f}"
+                cells.append(f"{_number(quantity, entry[0])} ({deviation})")
         lines.append(
             f"  {summary.label:<{label_width}}  {summary.count:>2}  "
             + "  ".join(f"{cell:>14}" for cell in cells)

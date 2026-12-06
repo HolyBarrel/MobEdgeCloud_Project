@@ -18,12 +18,12 @@ class EnhancedMappingTest(unittest.TestCase):
             self.assertAlmostEqual(virtual, power.virtual_speed(peak), msg=f"peak {peak} m/s")
 
     def test_the_speeds_between_the_knots_are_interpolated_linearly(self) -> None:
-        self.assertAlmostEqual(10.0, power.virtual_speed(2.5))
-        self.assertAlmostEqual(16.0, power.virtual_speed(4.0))
-        self.assertAlmostEqual(19.5, power.virtual_speed(5.0))
+        self.assertAlmostEqual(17.0, power.virtual_speed(2.5))
+        self.assertAlmostEqual(21.0, power.virtual_speed(4.0))
+        self.assertAlmostEqual(22.0 + 2.0 / 3.0, power.virtual_speed(5.0))
 
-    def test_the_lower_segments_have_slope_4_and_the_upper_slope_3(self) -> None:
-        for low, high, slope in ((2.0, 3.0, 4.0), (3.0, 4.5, 4.0), (4.5, 6.5, 3.0)):
+    def test_the_segments_flatten_from_slope_4_to_2_and_4_over_3(self) -> None:
+        for low, high, slope in ((2.0, 3.0, 4.0), (3.0, 4.5, 2.0), (4.5, 6.0, 4.0 / 3.0)):
             rise = power.virtual_speed(high - 0.1) - power.virtual_speed(low + 0.1)
             self.assertAlmostEqual(slope, rise / (high - low - 0.2), msg=f"{low}-{high} m/s")
 
@@ -38,13 +38,13 @@ class EnhancedMappingTest(unittest.TestCase):
         self.assertEqual(sorted(speeds), speeds)
 
     def test_a_peak_above_the_last_knot_is_capped(self) -> None:
-        self.assertEqual(24.0, power.virtual_speed(6.5))
+        self.assertEqual(24.0, power.virtual_speed(6.0))
         self.assertEqual(24.0, power.virtual_speed(7.0))
         self.assertEqual(24.0, power.virtual_speed(12.0))
 
     def test_a_peak_below_the_first_knot_is_held_at_the_lowest_speed(self) -> None:
-        self.assertEqual(8.0, power.virtual_speed(1.5))
-        self.assertEqual(8.0, power.virtual_speed(1.99))
+        self.assertEqual(15.0, power.virtual_speed(1.5))
+        self.assertEqual(15.0, power.virtual_speed(1.99))
 
     def test_a_gesture_that_is_too_small_has_no_speed(self) -> None:
         self.assertIsNone(power.virtual_speed(1.49))

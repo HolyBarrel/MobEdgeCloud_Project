@@ -12,11 +12,13 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from disclab import release, rotation
+from disclab import flight, power, release, rotation, throw
 from disclab.recording import validate
 
 # The label of the throws that the others are compared with.
 NEUTRAL = "neutral"
+# The height of the release above the ground in m, as the app sends it.
+RELEASE_HEIGHT_M = 1.0
 # The quantities that are summarized per label, with their units.
 QUANTITIES = {
     "speed": "m/s",
@@ -27,6 +29,8 @@ QUANTITIES = {
     "bankVsNeutralDeg": "deg",
     "directionVsAimDeg": "deg",
     "bankVsGripDeg": "deg",
+    "distanceM": "m",
+    "landingYM": "m",
 }
 
 
@@ -39,7 +43,10 @@ class Throw:
     from the mean of the set's neutral throws, and the bank against neutral takes the mean neutral
     orientation at the release as the flat disc. The three are None when the set has no estimated
     neutral throw or the release has no direction. calibrated is the release against the
-    recording's own calibration.
+    recording's own calibration. flight is the throw flown on the range from the tee at
+    RELEASE_HEIGHT_M: its speed through the knots, its launch angle and bank through the angle
+    mapping, its direction and bank against the aim and the grip, or against neutral without them,
+    and its spin from the hand's turn; it is None for a throw that is too small or has no direction.
     """
 
     label: str
@@ -50,6 +57,7 @@ class Throw:
     heading_vs_neutral_deg: float | None = None
     bank_vs_neutral_deg: float | None = None
     calibrated: release.Calibrated = release.Calibrated(None, None)
+    flight: flight.Flight | None = None
 
     def values(self) -> dict[str, float | None]:
         """Returns the summarized quantities of an estimated throw by name."""
@@ -62,6 +70,8 @@ class Throw:
             "bankVsNeutralDeg": self.bank_vs_neutral_deg,
             "directionVsAimDeg": self.calibrated.direction_vs_aim_deg,
             "bankVsGripDeg": self.calibrated.bank_vs_grip_deg,
+            "distanceM": self.flight.distance_m if self.flight else None,
+            "landingYM": self.flight.landing[1] if self.flight else None,
         }
 
 
@@ -111,7 +121,23 @@ def _summary(label: str, throws: list[Throw]) -> LabelSummary:
     return LabelSummary(label, len(throws), stats)
 
 
-def analyze(recordings, alpha: float = 1.0) -> SetReport:
+def _fly(
+    estimate: release.Release, direction_deg: float | None, bank_deg: float | None, knots, angles: throw.AngleMapping
+) -> flight.Flight | None:
+    """Returns the flight of an estimated throw with the direction and the phone's bank given, or None."""
+    speed = power.virtual_speed(estimate.peak_speed, knots)
+    if speed is None or estimate.launch_angle_deg is None or direction_deg is None:
+        return None
+    launch = flight.Launch(
+        (0.0, 0.0, RELEASE_HEIGHT_M), speed, direction_deg, angles.launch(estimate.launch_angle_deg),
+        angles.bank(bank_deg or 0.0), throw.disc_spin(estimate.hand_turn_rad_s),
+    )
+    return flight.simulate(launch)
+
+
+def analyze(
+    recordings, alpha: float = 1.0, knots=power.ENHANCED_KNOTS, angles: throw.AngleMapping = throw.DEFAULT_ANGLES
+) -> SetReport:
     """Returns the report of a set with every release at the effective release of alpha.
 
     recordings yields the label, the name and the parsed JSON value of each recording. A value
@@ -148,7 +174,10 @@ def analyze(recordings, alpha: float = 1.0) -> SetReport:
             if mean_direction is not None and estimate.direction_deg is not None:
                 direction = _wrap(estimate.direction_deg - mean_direction)
         calibrated = release.calibrated(recording, estimate, alpha)
-        throws.append(Throw(label, name, problems, estimate, direction, heading, bank, calibrated))
+        aimed = calibrated.direction_vs_aim_deg if calibrated.direction_vs_aim_deg is not None else direction
+        tilted = calibrated.bank_vs_grip_deg if calibrated.bank_vs_grip_deg is not None else bank
+        path = _fly(estimate, aimed, tilted, knots, angles)
+        throws.append(Throw(label, name, problems, estimate, direction, heading, bank, calibrated, path))
 
     # Lists the neutral label first and the others in their order of appearance.
     names = list(dict.fromkeys(throw.label for throw in throws))

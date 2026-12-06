@@ -26,7 +26,16 @@ object ThrowApi {
     const val ALPHA = 0.0
 
     /** The Enhanced knots: pairs of the phone's peak speed and the disc's release speed. */
-    val ENHANCED_KNOTS = listOf(2.0 to 8.0, 3.0 to 12.0, 4.5 to 18.0, 6.5 to 24.0)
+    val ENHANCED_KNOTS = listOf(2.0 to 15.0, 3.0 to 19.0, 4.5 to 22.0, 6.0 to 24.0)
+
+    /** The disc's launch angle as a fraction of the phone's. */
+    const val LAUNCH_SCALE = 0.4
+
+    /** The lowest and the highest launch angle of the disc in degrees. */
+    val LAUNCH_LIMITS_DEG = -5.0 to 20.0
+
+    /** The disc's bank as a fraction of the phone's bank against the grip. */
+    const val BANK_SCALE = 0.5
 
     /** Height of the release above the ground in m. */
     const val RELEASE_HEIGHT_M = 1.0
@@ -38,15 +47,19 @@ object ThrowApi {
 
     /**
      * Returns the request body of the throw [throwId] with the recording's JSON text
-     * [recordingJson] copied verbatim, [ALPHA], [ENHANCED_KNOTS] and the range's launch: the tee at
-     * the origin, the forward heading 0 and [RELEASE_HEIGHT_M].
+     * [recordingJson] copied verbatim, [ALPHA], the angle mapping ([LAUNCH_SCALE], [LAUNCH_LIMITS_DEG]
+     * and [BANK_SCALE]), [ENHANCED_KNOTS] and the range's launch: the tee at the origin, the forward
+     * heading 0 and [RELEASE_HEIGHT_M].
      */
     fun requestBody(throwId: String, recordingJson: String): String {
         val knots = ENHANCED_KNOTS.joinToString(",") { (peak, virtual) -> "[$peak,$virtual]" }
         return buildString(recordingJson.length + 256) {
             append("{\"throwId\":").append(JsonPrimitive(throwId))
             append(",\"recording\":").append(recordingJson)
-            append(",\"release\":{\"alpha\":").append(ALPHA).append('}')
+            append(",\"release\":{\"alpha\":").append(ALPHA)
+            append(",\"launchScale\":").append(LAUNCH_SCALE)
+            append(",\"launchLimitsDeg\":[").append(LAUNCH_LIMITS_DEG.first).append(',').append(LAUNCH_LIMITS_DEG.second)
+            append("],\"bankScale\":").append(BANK_SCALE).append('}')
             append(",\"power\":{\"knots\":[").append(knots).append("]}")
             append(",\"launch\":{\"teeM\":[0.0,0.0],\"forwardHeadingDeg\":0.0,\"releaseHeightM\":")
             append(RELEASE_HEIGHT_M).append("}}")
@@ -106,10 +119,16 @@ data class ReleaseResult(
     val virtualSpeedMps: Double,
     /** The throw's horizontal direction against the aim in degrees, positive to the left. */
     val directionVsAimDeg: Double,
-    /** The throw's angle above the horizontal in degrees. */
+    /** The phone's angle above the horizontal at the release in degrees. */
     val launchAngleDeg: Double,
-    /** The disc's tilt about the launch direction against the grip in degrees, positive with the right edge down. */
+    /** The phone's tilt about the launch direction against the grip in degrees, positive with the right edge down. */
     val bankVsGripDeg: Double,
+    /** The disc's launch angle in degrees, mapped from the phone's. */
+    val discLaunchAngleDeg: Double,
+    /** The disc's bank in degrees, mapped from the phone's. */
+    val discBankDeg: Double,
+    /** The disc's spin in rad/s, positive counterclockwise seen from above. */
+    val spinRadS: Double,
 )
 
 /** The flight from the release to the first ground contact; decoding fails for [samples] that are empty or out of time order. */

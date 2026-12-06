@@ -44,7 +44,7 @@ def request_for(recording: dict, alpha: float = 0.25, forward_heading_deg: float
     return {
         "throwId": recording.get("recordingId", "missing"),
         "recording": recording,
-        "release": {"alpha": alpha},
+        "release": {"alpha": alpha, "launchScale": 0.4, "launchLimitsDeg": [-5.0, 20.0], "bankScale": 0.5},
         "power": {"knots": [list(knot) for knot in power.ENHANCED_KNOTS]},
         "launch": {"teeM": [0.0, 0.0], "forwardHeadingDeg": forward_heading_deg, "releaseHeightM": 1.0},
     }
@@ -110,6 +110,8 @@ class ThrowApiTest(unittest.TestCase):
                 "bankVsGripDeg": expected.bank_vs_grip_deg,
                 "peakTimeMs": expected.peak_time_ms,
                 "effectiveTimeMs": expected.effective_time_ms,
+                "discLaunchAngleDeg": expected.disc_launch_angle_deg,
+                "discBankDeg": expected.disc_bank_deg,
                 "handTurnRadS": expected.hand_turn_rad_s,
                 "spinRadS": expected.spin_rad_s,
             },
@@ -149,10 +151,14 @@ class ThrowApiTest(unittest.TestCase):
         self.assertLess(right["flight"]["landingM"][1], 0.0)
 
     def test_the_forward_heading_turns_the_flight(self) -> None:
-        _, answer = self.post(request_for(recording(speed=4.0, direction_deg=30.0), forward_heading_deg=90.0))
-        x, y = answer["flight"]["landingM"]
+        source = recording(speed=4.0, direction_deg=30.0)
+        _, ahead = self.post(request_for(source))
+        _, turned = self.post(request_for(source, forward_heading_deg=90.0))
+        x, y = ahead["flight"]["landingM"]
 
-        self.assertAlmostEqual(90.0, math.degrees(math.atan2(y, x)), delta=0.2)
+        # A quarter turn to the left moves the landing (x, y) to (-y, x).
+        self.assertAlmostEqual(-y, turned["flight"]["landingM"][0], delta=1e-6)
+        self.assertAlmostEqual(x, turned["flight"]["landingM"][1], delta=1e-6)
 
     def test_the_same_request_gets_the_same_flight(self) -> None:
         body = request_for(recording(speed=4.0, direction_deg=40.0, brake=0.3))
@@ -201,6 +207,10 @@ class ThrowApiTest(unittest.TestCase):
 
         cases = {
             "release.alpha": changed(lambda b: b["release"].update(alpha=1.5)),
+            "in order": changed(lambda b: b["release"].update(launchLimitsDeg=[20.0, -5.0])),
+            "within [-45, 45]": changed(lambda b: b["release"].update(launchLimitsDeg=[-5.0, 50.0])),
+            "release.launchScale": changed(lambda b: b["release"].update(launchScale=2.5)),
+            "release.bankScale": changed(lambda b: b["release"].pop("bankScale")),
             "launch": changed(lambda b: b.pop("launch")),
             "extra": changed(lambda b: b.update(extra=1)),
             "increase": changed(lambda b: b["power"].update(knots=[[3, 8], [2, 12]])),

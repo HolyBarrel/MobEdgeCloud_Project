@@ -28,9 +28,9 @@ ignores. Opening `http://<address>/openapi.json` in the phone's browser
 shows the API's description, which checks that the phone reaches the PC.
 
 The app searches for the announcement when it starts and on "Find PC", saves the address of the
-first server found, and sends each captured throw there with the values of the example below,
-except `release.alpha`, which it sends as 0: the effective release at the swing's speed peak. The
-address can also be entered by hand; an Android emulator, whose network carries no mDNS from the
+first server found, and sends each captured throw there with the values of the example below:
+alpha 0, the effective release at the swing's speed peak, the tuned angle mapping and the Enhanced
+knots. The address can also be entered by hand; an Android emulator, whose network carries no mDNS from the
 PC, reaches the PC at `10.0.2.2:8000`.
 
 ## Request
@@ -41,8 +41,8 @@ PC, reaches the PC at `10.0.2.2:8000`.
 {
   "throwId": "3f2a9c1e-5b7d-4e0a-9c1f-2d6b8a4e7f10",
   "recording": { "formatVersion": 2, "recordingId": "3f2a9c1e-5b7d-4e0a-9c1f-2d6b8a4e7f10", "...": "..." },
-  "release": { "alpha": 0.25 },
-  "power": { "knots": [[2.0, 8.0], [3.0, 12.0], [4.5, 18.0], [6.5, 24.0]] },
+  "release": { "alpha": 0.0, "launchScale": 0.4, "launchLimitsDeg": [-5.0, 20.0], "bankScale": 0.5 },
+  "power": { "knots": [[2.0, 15.0], [3.0, 19.0], [4.5, 22.0], [6.0, 24.0]] },
   "launch": { "teeM": [0.0, 0.0], "forwardHeadingDeg": 0.0, "releaseHeightM": 1.0 }
 }
 ```
@@ -52,6 +52,9 @@ PC, reaches the PC at `10.0.2.2:8000`.
 | `throwId` | string | The recording's `recordingId`, 1 to 100 characters. |
 | `recording` | object | The captured throw in format version 2 (`docs/recording-format.md`), with both calibration steps. |
 | `release.alpha` | number in [0, 1] | Where the effective release lies: 0 is the swing's speed peak and 1 the key-up. |
+| `release.launchScale` | number in [0, 2] | The disc's launch angle as a fraction of the phone's. |
+| `release.launchLimitsDeg` | [lowest, highest] | The limits of the disc's launch angle in degrees, in order within [−45, 45]. |
+| `release.bankScale` | number in [0, 2] | The disc's bank as a fraction of the phone's bank against the grip. |
 | `power.knots` | array of [peak, virtual] | The pairs that map the phone's peak speed onto the disc's release speed, both in m/s. At least two pairs, with increasing peak speeds and virtual speeds that never decrease and are at most 100 m/s. |
 | `launch.teeM` | [x, y] | The tee in m. |
 | `launch.forwardHeadingDeg` | number | The heading that the aim stands for, in degrees. |
@@ -72,15 +75,17 @@ Status 200, with a JSON body. The trajectory is shortened to three samples and t
   "throwId": "3f2a9c1e-5b7d-4e0a-9c1f-2d6b8a4e7f10",
   "tier": "edge",
   "release": {
-    "alpha": 0.25,
+    "alpha": 0.0,
     "peakSpeedMps": 4.370,
-    "effectiveSpeedMps": 4.310,
-    "virtualSpeedMps": 17.481,
+    "effectiveSpeedMps": 4.370,
+    "virtualSpeedMps": 21.740,
     "directionVsAimDeg": 8.0,
     "launchAngleDeg": 14.0,
     "bankVsGripDeg": -21.5,
     "peakTimeMs": -80.0,
-    "effectiveTimeMs": -60.0,
+    "effectiveTimeMs": -80.0,
+    "discLaunchAngleDeg": 5.6,
+    "discBankDeg": -10.75,
     "handTurnRadS": -6.2,
     "spinRadS": -62.0
   },
@@ -110,6 +115,7 @@ Status 200, with a JSON body. The trajectory is shortened to three samples and t
 | `release.bankVsGripDeg` | The disc's tilt about the launch direction against the grip, in degrees, positive with the right edge down. |
 | `release.peakTimeMs`, `release.effectiveTimeMs` | When the speed peaked and when the effective release lies, in ms relative to the recording's `releaseTimeNs` (the key-up), at most 0. |
 | `release.handTurnRadS` | The phone's turn rate about the disc's axis at the effective release, in rad/s, positive counterclockwise seen from the disc's upper face; a right-handed backhand turns clockwise. |
+| `release.discLaunchAngleDeg`, `release.discBankDeg` | The disc's launch angle and bank in degrees, mapped from the phone's by the request's scales and limits; the flight starts with them. |
 | `release.spinRadS` | The disc's spin in rad/s: 10 times the hand's turn, kept between 30 and 100 rad/s, in the turn's direction, or clockwise for a turn below 0.5 rad/s. |
 | `flight.model` | The name and version of the flight model. |
 | `flight.launchHeadingDeg` | `forwardHeadingDeg` plus `directionVsAimDeg`, in degrees in [−180, 180). |
@@ -130,9 +136,10 @@ Status 200, with a JSON body. The trajectory is shortened to three samples and t
   175 g and 21.1 cm across, in air of 1.225 kg/m³. The disc keeps its attitude from the release:
   its plane holds the launch direction and is tilted about it by the bank. At an angle of attack α
   in rad, the angle between the velocity and the disc's plane, the lift coefficient is
-  0.09 + 1.8 α and the drag coefficient 0.07 + 2.5 (α + 3°)². Lift acts at right angles to the
+  0.09 + 1.8 α and the drag coefficient 0.05 + 1.8 (α + 3°)², for a best lift-to-drag ratio of
+  2.96 at 6.7°. Lift acts at right angles to the
   velocity toward the disc's upper face, so a banked disc curves toward its lowered edge. The disc's
-  pitching moment, nose-up positive with the coefficient −0.02 + 0.3 α, turns its axis by
+  pitching moment, nose-up positive with the coefficient −0.02 + 0.35 α, turns its axis by
   gyroscopic precession at the moment divided by its spin's angular momentum (moment of inertia
   0.0014 kg·m²). For a clockwise spin, a nose-down moment at high speed lowers the right edge (the
   turn) and a nose-up moment at low speed the left edge (the fade). The coefficients are estimates,

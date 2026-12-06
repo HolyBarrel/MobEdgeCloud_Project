@@ -125,6 +125,24 @@ class ThrowSetTest(unittest.TestCase):
         self.assertIsNone(result.labels[0].stats["directionVsNeutralDeg"])
         self.assertAlmostEqual(5.0, result.labels[0].stats["speed"][0], delta=0.02)
 
+    def test_each_estimated_throw_is_flown_on_the_range(self) -> None:
+        left, right = self.throw("l1.json").values(), self.throw("r1.json").values()
+        neutral, strong = self.label("neutral").stats["distanceM"], self.throw("s1.json").values()
+
+        self.assertGreater(left["landingYM"], 0.0)
+        self.assertLess(right["landingYM"], 0.0)
+        self.assertIsNotNone(neutral)
+        self.assertGreater(strong["distanceM"], neutral[0])
+        self.assertEqual(self.throw("l1.json").flight.distance_m, left["distanceM"])
+
+    def test_a_throw_too_small_to_count_is_not_flown(self) -> None:
+        result = throw_set.analyze([("neutral", "n.json", mock(speed=1.4, swing_ms=150))])
+        only = result.throws[0]
+
+        self.assertIsNotNone(only.estimate)
+        self.assertIsNone(only.flight)
+        self.assertIsNone(only.values()["distanceM"])
+
     def test_a_calibrated_set_is_measured_against_its_aim_and_grip(self) -> None:
         def calibrated(**changes) -> dict:
             gesture = synthetic.Gesture(neutral_pose=TILTED, **changes)
@@ -143,6 +161,8 @@ class ThrowSetTest(unittest.TestCase):
         self.assertAlmostEqual(-25.0, values["r.json"]["directionVsAimDeg"], delta=0.1)
         self.assertAlmostEqual(-20.0, values["h.json"]["bankVsGripDeg"], delta=0.1)
         self.assertIsNone(values["l.json"]["directionVsNeutralDeg"])
+        self.assertGreater(values["l.json"]["landingYM"], 0.0)
+        self.assertLess(values["r.json"]["landingYM"], 0.0)
 
     def test_an_uncalibrated_set_has_nothing_against_a_calibration(self) -> None:
         values = self.throw("l1.json").values()
@@ -222,6 +242,9 @@ class SetReportTest(unittest.TestCase):
         self.assertEqual(11, len(figures["recordings"]))
         left = next(entry for entry in figures["recordings"] if entry["file"] == "left/l1.json")
         self.assertAlmostEqual(20.0, left["directionVsNeutralDeg"], delta=0.1)
+        self.assertGreater(left["landingYM"], 0.0)
+        self.assertIn("distance", out)
+        self.assertIn("land y", out)
         strong = next(entry for entry in figures["labels"] if entry["label"] == "strong")
         self.assertEqual(1, strong["count"])
         self.assertIsNone(strong["stats"]["speed"]["std"])

@@ -223,6 +223,19 @@ def lateral(speed: float = 20.0, spin: float = -60.0, disc: flight.Disc = flight
     return min(y for _, y, _ in path.positions), path.landing[1], path
 
 
+class GlideTest(unittest.TestCase):
+    def test_the_driver_glides_at_a_lift_to_drag_ratio_of_about_3(self) -> None:
+        ratio, angle = flight.best_glide(flight.DRIVER)
+
+        self.assertAlmostEqual(2.96, ratio, delta=0.01)
+        self.assertAlmostEqual(6.7, angle, delta=0.1)
+
+    def test_less_drag_glides_better(self) -> None:
+        slicker = dataclasses.replace(flight.DRIVER, drag_0=0.04)
+
+        self.assertGreater(flight.best_glide(slicker)[0], flight.best_glide(flight.DRIVER)[0])
+
+
 class TurnAndFadeTest(unittest.TestCase):
     def test_without_a_pitching_moment_the_spin_changes_nothing(self) -> None:
         steady = dataclasses.replace(flight.DRIVER, pitch_0=0.0, pitch_slope=0.0)

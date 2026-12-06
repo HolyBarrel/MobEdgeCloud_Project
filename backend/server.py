@@ -61,9 +61,22 @@ Pair = Annotated[list[float], Field(min_length=2, max_length=2)]
 
 
 class ReleaseConfig(_Strict):
-    """Where the effective release lies: alpha of the way from the speed peak to the key-up."""
+    """Where the effective release lies, alpha of the way from the speed peak to the key-up, and the
+    mapping of the phone's launch angle and bank onto the disc's: a scale for each, and the launch
+    angle's limits in degrees."""
 
     alpha: float = Field(ge=0.0, le=1.0)
+    launchScale: float = Field(ge=0.0, le=2.0)
+    launchLimitsDeg: Pair
+    bankScale: float = Field(ge=0.0, le=2.0)
+
+    @field_validator("launchLimitsDeg")
+    @classmethod
+    def _ordered(cls, limits: list[float]) -> list[float]:
+        """Returns limits that lie in order within [-45, 45] degrees and raises ValueError otherwise."""
+        if not -45.0 <= limits[0] <= limits[1] <= 45.0:
+            raise ValueError("the launch limits must be in order and within [-45, 45] degrees")
+        return limits
 
 
 class PowerConfig(_Strict):
@@ -155,6 +168,8 @@ def answer(
             "bankVsGripDeg": result.bank_vs_grip_deg,
             "peakTimeMs": result.peak_time_ms,
             "effectiveTimeMs": result.effective_time_ms,
+            "discLaunchAngleDeg": result.disc_launch_angle_deg,
+            "discBankDeg": result.disc_bank_deg,
             "handTurnRadS": result.hand_turn_rad_s,
             "spinRadS": result.spin_rad_s,
         },
@@ -233,7 +248,13 @@ async def post_throw(request: Request) -> Response:
 
     motion_started = time.perf_counter_ns()
     try:
-        result = throw.release_of(parsed.recording, parsed.release.alpha, [tuple(k) for k in parsed.power.knots])
+        angles = throw.AngleMapping(
+            launch_scale=parsed.release.launchScale,
+            launch_min_deg=parsed.release.launchLimitsDeg[0],
+            launch_max_deg=parsed.release.launchLimitsDeg[1],
+            bank_scale=parsed.release.bankScale,
+        )
+        result = throw.release_of(parsed.recording, parsed.release.alpha, [tuple(k) for k in parsed.power.knots], angles)
     except throw.Rejected as rejected:
         save(parsed.throwId, parsed.recording)
         log.info("throw %s rejected (%s): %s", parsed.throwId, rejected.kind, rejected.reason)

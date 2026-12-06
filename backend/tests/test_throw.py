@@ -37,8 +37,10 @@ class ReleaseOfTest(unittest.TestCase):
         self.assertAlmostEqual(12.0, result.launch_angle_deg, delta=ANGLE_TOLERANCE_DEG)
         self.assertAlmostEqual(-20.0, result.bank_vs_grip_deg, delta=ANGLE_TOLERANCE_DEG)
         self.assertAlmostEqual(power.virtual_speed(result.peak_speed), result.virtual_speed, places=9)
-        self.assertAlmostEqual(16.0, result.virtual_speed, delta=0.1)
+        self.assertAlmostEqual(power.virtual_speed(4.0), result.virtual_speed, delta=0.1)
         self.assertEqual(0.25, result.alpha)
+        self.assertAlmostEqual(0.4 * result.launch_angle_deg, result.disc_launch_angle_deg, places=9)
+        self.assertAlmostEqual(0.5 * result.bank_vs_grip_deg, result.disc_bank_deg, places=9)
 
     def test_the_release_is_the_estimate_at_alpha(self) -> None:
         recording = calibrated(speed=4.0, direction_deg=50.0, brake=0.3, turn_rate=-4.0)
@@ -149,6 +151,28 @@ class ReleaseOfTest(unittest.TestCase):
             throw.release_of(recording, 0.25, [(3.0, 8.0), (2.0, 12.0)])
 
 
+class AngleMappingTest(unittest.TestCase):
+    def test_the_launch_angle_is_scaled_and_kept_within_its_limits(self) -> None:
+        angles = throw.DEFAULT_ANGLES
+
+        self.assertAlmostEqual(10.0, angles.launch(25.0))
+        self.assertAlmostEqual(-2.0, angles.launch(-5.0))
+        self.assertEqual(20.0, angles.launch(60.0))
+        self.assertEqual(-5.0, angles.launch(-30.0))
+
+    def test_the_launch_mapping_has_no_jump(self) -> None:
+        angles = throw.DEFAULT_ANGLES
+        values = [angles.launch(phone / 10.0) for phone in range(-900, 901)]
+
+        self.assertTrue(all(abs(b - a) <= 0.4 * 0.1 + 1e-12 for a, b in zip(values, values[1:])))
+        self.assertEqual(sorted(values), values)
+
+    def test_the_bank_is_scaled(self) -> None:
+        self.assertEqual(-23.0, throw.DEFAULT_ANGLES.bank(-46.0))
+        self.assertEqual(13.0, throw.DEFAULT_ANGLES.bank(26.0))
+        self.assertEqual(-46.0, throw.AngleMapping(bank_scale=1.0).bank(-46.0))
+
+
 class DiscSpinTest(unittest.TestCase):
     def test_the_spin_is_ten_times_the_hand_turn_within_its_limits(self) -> None:
         self.assertEqual(-60.0, throw.disc_spin(-6.0))
@@ -172,15 +196,15 @@ class DiscSpinTest(unittest.TestCase):
 class LaunchOfTest(unittest.TestCase):
     def release(self, direction_vs_aim_deg: float) -> throw.ThrowRelease:
         """Returns a release with the direction and fixed other values."""
-        return throw.ThrowRelease(0.25, 4.0, 3.9, 16.0, direction_vs_aim_deg, 12.0, -5.0, -100.0, -75.0)
+        return throw.ThrowRelease(0.25, 4.0, 3.9, 16.0, direction_vs_aim_deg, 12.0, -5.0, -100.0, -75.0, 4.8, -2.5)
 
     def test_the_launch_starts_at_the_tee_and_the_release_height(self) -> None:
         launch = throw.launch_of(self.release(10.0), (3.0, -2.0), 0.0, 1.2)
 
         self.assertEqual((3.0, -2.0, 1.2), launch.position)
         self.assertEqual(16.0, launch.speed)
-        self.assertEqual(12.0, launch.launch_angle_deg)
-        self.assertEqual(-5.0, launch.bank_deg)
+        self.assertEqual(4.8, launch.launch_angle_deg)
+        self.assertEqual(-2.5, launch.bank_deg)
 
     def test_the_launch_heading_is_the_forward_heading_plus_the_direction(self) -> None:
         self.assertAlmostEqual(10.0, throw.launch_of(self.release(10.0), (0.0, 0.0), 0.0, 1.0).heading_deg)

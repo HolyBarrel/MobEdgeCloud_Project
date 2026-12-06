@@ -30,7 +30,8 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
   - Batch 1 (#56–#58) is done, confirmed in the phone session of 6 Dec 2026. The PC computes each throw. The phone finds the PC over mDNS, sends each captured throw, shows its result and timings, and plays the flight on a top-down view. The session's last throws are in `recordings/range1`.
   - Next is batch 2: lift, drag and bank curvature, the release-speed overlay and the distance tuning of the knots, when the user asks.
   - For batch 3 the user asked (6 Dec 2026) for real design work on the top view's flight path.
-  - Open: whether a throw that clips the accelerometer should count. The user thinks it should; a clipped recording kept by the server's `--save` will show where the clipping falls.
+  - #60 (batch 2): hard throws count. A clipped throw's power comes from its peak angular speed (about 0.52 m × rad/s over 27 throws, correlation 0.84), and the still window may come from the pre-roll when the hold has none. A clipped throw's direction waits for a labeled set of hard throws.
+  - The user asked (6 Dec 2026) for an intuitive diagram of the sensor captures and how they relate to the formulas. It isn't made yet.
 - Don't start a later stage unless asked. Implement one issue at a time, and only when asked.
 - The backend is in `backend/`: the Python package `disclab` of pure functions, `backend/report.py`, and `backend/server.py`, which serves the throw API (`docs/throw-api.md`).
 - Tests (JVM unless noted):
@@ -530,5 +531,5 @@ As the user described it (30 Nov 2026, updated 2 and 4 Dec 2026). The diagram is
    - Implement the stage's issues on its branch one at a time. After each commit, push the branch to `origin` and check that it arrived.
    - Then update the issue. Tick only the "Done when" items that were actually verified, and comment with the commit, the changes, any deviations from the plan, what was verified (and where), and what's still open.
 10. Diagrams are PlantUML sources in `docs/diagrams/*.puml`, each with an exported SVG of the same name committed beside it, which GitHub shows.
-    - Diagram only the core app flows. `dev-workflow` is the exception, because the user asked for it.
+    - Diagram only the core app flows. `dev-workflow` and the sensor-to-formula diagram are the exceptions, because the user asked for them.
     - Export the SVG again whenever its source changes, with (PowerShell, from the repo root) `& "$env:JAVA_HOME\bin\java.exe" -jar "$env:USERPROFILE\plantuml.jar" -tsvg -nometadata docs\diagrams`. The PlantUML jar is in the user's home folder, not in the repo. Graphviz isn't installed, and sequence and activity diagrams don't need it.

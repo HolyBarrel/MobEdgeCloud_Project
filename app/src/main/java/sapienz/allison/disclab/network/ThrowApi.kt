@@ -22,8 +22,8 @@ object ThrowApi {
     /** Path of the throw endpoint. */
     const val PATH = "/v1/throws"
 
-    /** Where the effective release lies, as a fraction of the way from the swing's speed peak to the key-up. */
-    const val ALPHA = 0.25
+    /** Where the effective release lies, as a fraction of the way from the swing's speed peak to the key-up: the peak. */
+    const val ALPHA = 0.0
 
     /** The Enhanced knots: pairs of the phone's peak speed and the disc's release speed. */
     val ENHANCED_KNOTS = listOf(2.0 to 8.0, 3.0 to 12.0, 4.5 to 18.0, 6.5 to 24.0)

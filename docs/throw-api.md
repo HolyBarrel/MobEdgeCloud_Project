@@ -28,7 +28,8 @@ ignores. Opening `http://<address>/openapi.json` in the phone's browser
 shows the API's description, which checks that the phone reaches the PC.
 
 The app searches for the announcement when it starts and on "Find PC", saves the address of the
-first server found, and sends each captured throw there with the values of the example below. The
+first server found, and sends each captured throw there with the values of the example below,
+except `release.alpha`, which it sends as 0: the effective release at the swing's speed peak. The
 address can also be entered by hand; an Android emulator, whose network carries no mDNS from the
 PC, reaches the PC at `10.0.2.2:8000`.
 

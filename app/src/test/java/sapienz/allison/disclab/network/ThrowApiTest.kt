@@ -30,7 +30,7 @@ class ThrowApiTest {
 
         assertTrue(body.contains("\"recording\":$recordingJson,"))
         val expected = """
-            {"throwId":"mock-id","recording":$recordingJson,"release":{"alpha":0.25},
+            {"throwId":"mock-id","recording":$recordingJson,"release":{"alpha":0.0},
              "power":{"knots":[[2.0,8.0],[3.0,12.0],[4.5,18.0],[6.5,24.0]]},
              "launch":{"teeM":[0.0,0.0],"forwardHeadingDeg":0.0,"releaseHeightM":1.0}}
         """.trimIndent()

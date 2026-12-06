@@ -43,6 +43,12 @@ import sapienz.allison.disclab.capture.ThrowKey
 import sapienz.allison.disclab.capture.ThrowOutcome
 import sapienz.allison.disclab.capture.ThrowRecording
 import sapienz.allison.disclab.capture.recordingFileName
+import sapienz.allison.disclab.network.Answer
+import sapienz.allison.disclab.network.EdgeAddress
+import sapienz.allison.disclab.network.ThrowApi
+import sapienz.allison.disclab.network.ThrowClient
+import sapienz.allison.disclab.network.ThrowResult
+import sapienz.allison.disclab.settings.SettingsStore
 import java.io.IOException
 import java.time.Instant
 import java.util.UUID
@@ -73,6 +79,40 @@ data class MainUiState(
     val readout: AimReadout? = null,
     /** Whether a calibration was cleared because the sensor session stopped. */
     val calibrationLost: Boolean = false,
+    /** The edge PC's saved address as "host:port"; empty when none is set. */
+    val edgeAddress: String = "",
+    /** Progress or result of the throw sent last; null before the first. */
+    val send: SendState? = null,
+)
+
+/** Progress or result of sending a throw to the edge PC. */
+sealed interface SendState {
+    /** The throw [throwId] is being sent to [address] and computed there. */
+    data class Sending(val throwId: String, val address: String) : SendState
+
+    /** The throw [throwId] was computed as [result], and the phone measured [timings]. */
+    data class Computed(val throwId: String, val result: ThrowResult, val timings: SendTimings) : SendState
+
+    /** The server refused the throw [throwId] with the error [kind] for [reason]; it isn't sent again. */
+    data class Refused(val throwId: String, val kind: String, val reason: String) : SendState
+
+    /**
+     * The throw [throwId], or a recording file without one, wasn't computed, as [message] says;
+     * [canSendAgain] is true after a failed connection or a timeout.
+     */
+    data class Failed(val throwId: String?, val message: String, val canSendAgain: Boolean) : SendState
+}
+
+/**
+ * The phone's figures of one computed throw: the request's round trip [roundTripMs], the time
+ * [releaseToResultMs] from the key-up to the result, null for a recording read from a file, and the
+ * sizes [requestBytes] and [responseBytes] of the bodies.
+ */
+data class SendTimings(
+    val roundTripMs: Double,
+    val releaseToResultMs: Double?,
+    val requestBytes: Int,
+    val responseBytes: Int,
 )
 
 /** Progress or result of an export. */
@@ -89,17 +129,23 @@ sealed interface ExportStatus {
 
 /**
  * Runs [CaptureMachine] on incoming events, drives [recorder], builds a [ThrowRecording] for each
- * captured throw, exports it to [store] on request, runs the calibration steps and the aim readout
- * on [recorder]'s orientation samples and publishes [uiState].
+ * captured throw, exports it to [store] on request, sends it to the edge PC whose address
+ * [settings] holds through [throwClient], runs the calibration steps and the aim readout on
+ * [recorder]'s orientation samples and publishes [uiState].
  *
  * [app] and [device] are copied into each recording, [newRecordingId] returns its ID and
- * [wallClockMs] returns its creation time in ms since the Unix epoch. Exports run on [ioDispatcher].
+ * [wallClockMs] returns its creation time in ms since the Unix epoch. [elapsedRealtimeNs] returns
+ * the time in ns on the sample clock (elapsedRealtimeNanos base). Exports and the reading of
+ * recording files run on [ioDispatcher].
  */
 class MainViewModel(
     private val recorder: MotionRecorder,
     private val store: RecordingStore,
+    private val settings: SettingsStore,
+    private val throwClient: ThrowClient,
     private val app: AppInfo,
     private val device: DeviceInfo,
+    private val elapsedRealtimeNs: () -> Long,
     private val newRecordingId: () -> String = { UUID.randomUUID().toString() },
     private val wallClockMs: () -> Long = System::currentTimeMillis,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -149,9 +195,21 @@ class MainViewModel(
     /** Calibration in effect at the press of the throw being recorded. */
     private var throwCalibration = RecordingCalibration(aim = null, grip = null)
 
+    /** Request of the throw sent last; null before the first and after a recording file couldn't be read. */
+    private var sentThrow: FrozenThrow? = null
+
+    /** Coroutine that sends [sentThrow]; null before the first send. */
+    private var sendJob: Job? = null
+
     /** Whether the device has a game rotation vector sensor. */
     private val hasRotationSensor =
         recorder.sensors.any { it.stream == MotionStream.GAME_ROTATION_VECTOR && it.details != null }
+
+    init {
+        viewModelScope.launch {
+            settings.edgeAddress.collect { address -> _uiState.update { it.copy(edgeAddress = address) } }
+        }
+    }
 
     /** Arms capture. */
     fun onArm() = handle(CaptureEvent.Arm)
@@ -192,6 +250,43 @@ class MainViewModel(
                 }
             }
             if (lastRecording === recording) _uiState.update { it.copy(exportStatus = status) }
+        }
+    }
+
+    /** Saves the edge PC's address in [text], or clears it when [text] is blank; does nothing when [text] is no address. */
+    fun onEdgeAddressSave(text: String) {
+        val address = if (text.isBlank()) "" else EdgeAddress.parse(text)?.toString() ?: return
+        viewModelScope.launch { settings.setEdgeAddress(address) }
+    }
+
+    /** Sends the request of the throw sent last again after a failed connection or a timeout; does nothing otherwise. */
+    fun onSendAgain() {
+        val request = sentThrow ?: return
+        val state = _uiState.value.send
+        if (state is SendState.Failed && state.canSendAgain) send(request)
+    }
+
+    /**
+     * Reads the newest recording file in [store] and sends it like a fresh throw; does nothing while
+     * the export is off or without an edge address.
+     */
+    fun onSendNewestExport() {
+        if (!_uiState.value.exportEnabled || edgeAddress() == null) return
+        viewModelScope.launch {
+            val request = try {
+                withContext(ioDispatcher) {
+                    val json = store.newest()
+                    val throwId = RecordingJson.decode(json).recordingId
+                    FrozenThrow(throwId, ThrowApi.requestBody(throwId, json).encodeToByteArray(), releaseTimeNs = null)
+                }
+            } catch (e: IOException) {
+                unsent(e)
+                return@launch
+            } catch (e: IllegalArgumentException) {
+                unsent(e)
+                return@launch
+            }
+            send(request)
         }
     }
 
@@ -376,6 +471,61 @@ class MainViewModel(
             )
         }
         updatePhaseTimer(after.phase)
+        val recording = lastRecording
+        val json = lastRecordingJson
+        if (recording != null && recording !== previous && json != null && edgeAddress() != null) {
+            val body = ThrowApi.requestBody(recording.recordingId, json).encodeToByteArray()
+            send(FrozenThrow(recording.recordingId, body, recording.releaseTimeNs))
+        }
+    }
+
+    /** Returns the saved edge address, or null without one. */
+    private fun edgeAddress(): EdgeAddress? = EdgeAddress.parse(_uiState.value.edgeAddress)
+
+    /**
+     * Sends [request] to the edge address in place of any pending request and publishes its result
+     * while it is still the request sent last; does nothing without an edge address.
+     */
+    private fun send(request: FrozenThrow) {
+        val address = edgeAddress() ?: return
+        sendJob?.cancel()
+        sentThrow = request
+        _uiState.update { it.copy(send = SendState.Sending(request.throwId, address.toString())) }
+        sendJob = viewModelScope.launch {
+            val startNs = elapsedRealtimeNs()
+            val state = try {
+                val reply = throwClient.post(address.throwsUrl, request.body)
+                val resultNs = elapsedRealtimeNs()
+                when (val answer = ThrowApi.decode(reply.status, reply.body.decodeToString(), request.throwId)) {
+                    is Answer.Computed -> SendState.Computed(
+                        request.throwId,
+                        answer.result,
+                        SendTimings(
+                            roundTripMs = (resultNs - startNs) / 1e6,
+                            releaseToResultMs = request.releaseTimeNs?.let { (resultNs - it) / 1e6 },
+                            requestBytes = request.body.size,
+                            responseBytes = reply.body.size,
+                        ),
+                    )
+
+                    is Answer.Refused -> SendState.Refused(request.throwId, answer.kind, answer.reason)
+                    is Answer.Unreadable -> SendState.Failed(request.throwId, answer.message, canSendAgain = false)
+                }
+            } catch (e: IOException) {
+                SendState.Failed(request.throwId, "${e.javaClass.simpleName}: ${e.message}", canSendAgain = true)
+            } catch (e: IllegalArgumentException) {
+                SendState.Failed(request.throwId, e.message ?: e.toString(), canSendAgain = false)
+            }
+            if (sentThrow === request) _uiState.update { it.copy(send = state) }
+        }
+    }
+
+    /** Abandons the pending request and publishes that a recording file couldn't be sent because of [error]. */
+    private fun unsent(error: Exception) {
+        sendJob?.cancel()
+        sentThrow = null
+        val message = error.message ?: error.toString()
+        _uiState.update { it.copy(send = SendState.Failed(throwId = null, message = message, canSendAgain = false)) }
     }
 
     /**
@@ -455,6 +605,12 @@ class MainViewModel(
             else -> null
         }
     }
+
+    /**
+     * The frozen request of one throw: its [throwId], the request [body] and the recording's key-up
+     * time [releaseTimeNs] in ns (elapsedRealtimeNanos base), null for a recording read from a file.
+     */
+    private class FrozenThrow(val throwId: String, val body: ByteArray, val releaseTimeNs: Long?)
 
     private companion object {
         /** Time in ms allowed for the last tail samples to be delivered. */

@@ -1,0 +1,118 @@
+package sapienz.allison.disclab.network
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Tests [ThrowApi]'s request body and answer decoding, and [EdgeAddress.parse], on mock JSON texts. */
+class ThrowApiTest {
+    /** A mock recording's JSON text. */
+    private val recordingJson = """{"formatVersion":2,"recordingId":"mock-id","values":[[0.5,null,-1.25E-4]]}"""
+
+    /** The documented answer to a computed throw, with fields the app doesn't read. */
+    private val computed = """
+        {"apiVersion":1,"throwId":"mock-id","tier":"edge",
+         "release":{"alpha":0.25,"peakSpeedMps":4.37,"effectiveSpeedMps":4.31,"virtualSpeedMps":17.481,
+          "directionVsAimDeg":8.0,"launchAngleDeg":14.0,"bankVsGripDeg":-21.5,"peakTimeMs":-80.0,"effectiveTimeMs":-60.0},
+         "flight":{"model":"ballistic-1","launchHeadingDeg":8.0,"sampleIntervalMs":20,
+          "samples":[[0.0,0.0,0.0,1.0],[1.0557,17.732,2.492,0.0]],"landingM":[17.732,2.492],
+          "distanceM":17.906,"flightTimeS":1.0557,"maxHeightM":1.912},
+         "timings":{"motionMs":3.73,"flightMs":0.8,"totalMs":5.72}}
+    """.trimIndent()
+
+    @Test
+    fun theRequestHoldsTheRecordingVerbatimWithTheRangeSettings() {
+        val body = ThrowApi.requestBody("mock-id", recordingJson)
+
+        assertTrue(body.contains("\"recording\":$recordingJson,"))
+        val expected = """
+            {"throwId":"mock-id","recording":$recordingJson,"release":{"alpha":0.25},
+             "power":{"knots":[[2.0,8.0],[3.0,12.0],[4.5,18.0],[6.5,24.0]]},
+             "launch":{"teeM":[0.0,0.0],"forwardHeadingDeg":0.0,"releaseHeightM":1.0}}
+        """.trimIndent()
+        assertEquals(Json.parseToJsonElement(expected), Json.parseToJsonElement(body))
+    }
+
+    @Test
+    fun theThrowIdIsAJsonString() {
+        val body = ThrowApi.requestBody("a\"b\\c", "{}")
+
+        assertEquals(JsonPrimitive("a\"b\\c"), Json.parseToJsonElement(body).jsonObject["throwId"])
+    }
+
+    @Test
+    fun aComputedThrowIsDecodedWithItsFigures() {
+        val expected = ThrowResult(
+            apiVersion = 1,
+            throwId = "mock-id",
+            tier = "edge",
+            release = ReleaseResult(
+                alpha = 0.25,
+                peakSpeedMps = 4.37,
+                virtualSpeedMps = 17.481,
+                directionVsAimDeg = 8.0,
+                launchAngleDeg = 14.0,
+                bankVsGripDeg = -21.5,
+            ),
+            flight = FlightResult(distanceM = 17.906, flightTimeS = 1.0557, maxHeightM = 1.912),
+            timings = ServerTimings(motionMs = 3.73, flightMs = 0.8, totalMs = 5.72),
+        )
+
+        assertEquals(Answer.Computed(expected), ThrowApi.decode(200, computed, "mock-id"))
+    }
+
+    @Test
+    fun anAnswerForAnotherThrowOrApiVersionIsUnreadable() {
+        val otherVersion = computed.replace("\"apiVersion\":1", "\"apiVersion\":2")
+
+        assertEquals(Answer.Unreadable("HTTP 200 for the throw mock-id"), ThrowApi.decode(200, computed, "other-id"))
+        assertEquals(Answer.Unreadable("HTTP 200 with API version 2"), ThrowApi.decode(200, otherVersion, "mock-id"))
+    }
+
+    @Test
+    fun aRefusalIsDecodedWithItsKindAndReason() {
+        val tooSmall = """
+            {"apiVersion":1,"throwId":"mock-id",
+             "error":{"kind":"tooSmall","reason":"the peak speed of 1.40 m/s is below 1.5 m/s"}}
+        """.trimIndent()
+        val badRequest = """{"apiVersion":1,"throwId":null,"error":{"kind":"badRequest","reason":"not JSON"}}"""
+
+        assertEquals(
+            Answer.Refused(422, "tooSmall", "the peak speed of 1.40 m/s is below 1.5 m/s"),
+            ThrowApi.decode(422, tooSmall, "mock-id"),
+        )
+        assertEquals(Answer.Refused(400, "badRequest", "not JSON"), ThrowApi.decode(400, badRequest, "mock-id"))
+    }
+
+    @Test
+    fun anAnswerOutsideTheApiIsUnreadable() {
+        val serverError = ThrowApi.decode(500, "Internal Server Error", "mock-id")
+        val missingFields = ThrowApi.decode(200, """{"apiVersion":1,"throwId":"mock-id"}""", "mock-id")
+
+        assertTrue(serverError is Answer.Unreadable && serverError.message.startsWith("HTTP 500: "))
+        assertTrue(missingFields is Answer.Unreadable && missingFields.message.startsWith("HTTP 200: "))
+    }
+
+    @Test
+    fun anAddressIsAHostWithAnOptionalPort() {
+        assertEquals(EdgeAddress("192.168.5.200", 8000), EdgeAddress.parse("192.168.5.200:8000"))
+        assertEquals(EdgeAddress("10.0.2.2", 8000), EdgeAddress.parse(" 10.0.2.2 "))
+        assertEquals(EdgeAddress("my-pc.local", 65_535), EdgeAddress.parse("my-pc.local:65535"))
+        assertEquals("10.0.2.2:8000", EdgeAddress("10.0.2.2", 8000).toString())
+        assertEquals("http://10.0.2.2:8000/v1/throws", EdgeAddress("10.0.2.2", 8000).throwsUrl)
+    }
+
+    @Test
+    fun otherTextIsNoAddress() {
+        val texts = listOf(
+            "", " ", ":8000", "10.0.2.2:", "10.0.2.2:0", "10.0.2.2:65536", "10.0.2.2:123456", "10.0.2.2:80a",
+            "http://10.0.2.2:8000", "10.0.2.2/v1", "10..0.2.2", ".10.0.2.2", "my pc:8000", "[::1]:8000",
+        )
+
+        for (text in texts) assertNull(text, EdgeAddress.parse(text))
+    }
+}

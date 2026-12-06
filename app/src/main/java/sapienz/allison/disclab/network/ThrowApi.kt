@@ -1,0 +1,169 @@
+package sapienz.allison.disclab.network
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import java.io.IOException
+
+/**
+ * Version [VERSION] of the throw API: the request body of a throw on the driving range and the
+ * decoding of its answer. Speeds are in m/s, angles in degrees and durations in ms.
+ */
+object ThrowApi {
+    /** Version of the API. */
+    const val VERSION = 1
+
+    /** Path of the throw endpoint. */
+    const val PATH = "/v1/throws"
+
+    /** Where the effective release lies, as a fraction of the way from the swing's speed peak to the key-up. */
+    const val ALPHA = 0.25
+
+    /** The Enhanced knots: pairs of the phone's peak speed and the disc's release speed. */
+    val ENHANCED_KNOTS = listOf(2.0 to 8.0, 3.0 to 12.0, 4.5 to 18.0, 6.5 to 24.0)
+
+    /** Height of the release above the ground in m. */
+    const val RELEASE_HEIGHT_M = 1.0
+
+    /** Longest part in characters of an unreadable answer that a message quotes. */
+    private const val QUOTED_CHARS = 200
+
+    private val answerJson = Json { ignoreUnknownKeys = true }
+
+    /**
+     * Returns the request body of the throw [throwId] with the recording's JSON text
+     * [recordingJson] copied verbatim, [ALPHA], [ENHANCED_KNOTS] and the range's launch: the tee at
+     * the origin, the forward heading 0 and [RELEASE_HEIGHT_M].
+     */
+    fun requestBody(throwId: String, recordingJson: String): String {
+        val knots = ENHANCED_KNOTS.joinToString(",") { (peak, virtual) -> "[$peak,$virtual]" }
+        return buildString(recordingJson.length + 256) {
+            append("{\"throwId\":").append(JsonPrimitive(throwId))
+            append(",\"recording\":").append(recordingJson)
+            append(",\"release\":{\"alpha\":").append(ALPHA).append('}')
+            append(",\"power\":{\"knots\":[").append(knots).append("]}")
+            append(",\"launch\":{\"teeM\":[0.0,0.0],\"forwardHeadingDeg\":0.0,\"releaseHeightM\":")
+            append(RELEASE_HEIGHT_M).append("}}")
+        }
+    }
+
+    /** Returns the answer with the HTTP status [status] and the body [body] to the request of the throw [throwId]. */
+    fun decode(status: Int, body: String, throwId: String): Answer = try {
+        if (status == 200) {
+            val result = answerJson.decodeFromString(ThrowResult.serializer(), body)
+            when {
+                result.apiVersion != VERSION -> Answer.Unreadable("HTTP 200 with API version ${result.apiVersion}")
+                result.throwId != throwId -> Answer.Unreadable("HTTP 200 for the throw ${result.throwId}")
+                else -> Answer.Computed(result)
+            }
+        } else {
+            val error = answerJson.decodeFromString(ErrorAnswer.serializer(), body).error
+            Answer.Refused(status, error.kind, error.reason)
+        }
+    } catch (e: IllegalArgumentException) {
+        Answer.Unreadable("HTTP $status: ${(e.message ?: body).take(QUOTED_CHARS)}")
+    }
+}
+
+/** A decoded answer of the throw API. */
+sealed interface Answer {
+    /** The throw was computed as [result]. */
+    data class Computed(val result: ThrowResult) : Answer
+
+    /** The server refused the throw with the HTTP status [status] and the error [kind] for [reason]. */
+    data class Refused(val status: Int, val kind: String, val reason: String) : Answer
+
+    /** The answer can't be used, as [message] says. */
+    data class Unreadable(val message: String) : Answer
+}
+
+/** A computed throw: the [release] of the virtual disc, its [flight] and the server's [timings]. */
+@Serializable
+data class ThrowResult(
+    val apiVersion: Int,
+    val throwId: String,
+    /** Where the throw was computed, such as "edge". */
+    val tier: String,
+    val release: ReleaseResult,
+    val flight: FlightResult,
+    val timings: ServerTimings,
+)
+
+/** The release of the virtual disc. */
+@Serializable
+data class ReleaseResult(
+    /** Where the effective release lies between the speed peak (0) and the key-up (1). */
+    val alpha: Double,
+    /** The phone's largest speed before the key-up in m/s. */
+    val peakSpeedMps: Double,
+    /** The disc's release speed in m/s. */
+    val virtualSpeedMps: Double,
+    /** The throw's horizontal direction against the aim in degrees, positive to the left. */
+    val directionVsAimDeg: Double,
+    /** The throw's angle above the horizontal in degrees. */
+    val launchAngleDeg: Double,
+    /** The disc's tilt about the launch direction against the grip in degrees, positive with the right edge down. */
+    val bankVsGripDeg: Double,
+)
+
+/** The flight from the release to the first ground contact. */
+@Serializable
+data class FlightResult(
+    /** Horizontal distance from the release point to the landing in m. */
+    val distanceM: Double,
+    /** Time from the release to the landing in s. */
+    val flightTimeS: Double,
+    /** Largest height above the ground in m. */
+    val maxHeightM: Double,
+)
+
+/** The server's durations in ms on its own clock: the motion analysis, the flight and the whole request. */
+@Serializable
+data class ServerTimings(val motionMs: Double, val flightMs: Double, val totalMs: Double)
+
+/** An error answer of the throw API. */
+@Serializable
+private data class ErrorAnswer(val error: ErrorDetails)
+
+/** The [kind] and the [reason] of an error answer. */
+@Serializable
+private data class ErrorDetails(val kind: String, val reason: String)
+
+/** The HTTP answer to a request: its [status] code and its [body] as received. */
+class HttpReply(val status: Int, val body: ByteArray)
+
+/** Sends throw requests over HTTP. */
+fun interface ThrowClient {
+    /**
+     * Posts the JSON [body] to [url] and returns the answer; throws [IOException] when the
+     * connection fails or times out, and [IllegalArgumentException] when [url] is not an HTTP URL.
+     */
+    suspend fun post(url: String, body: ByteArray): HttpReply
+}
+
+/** The edge PC's [host] and [port]. */
+data class EdgeAddress(val host: String, val port: Int) {
+    /** URL of the throw endpoint. */
+    val throwsUrl: String get() = "http://$host:$port${ThrowApi.PATH}"
+
+    /** Returns the address as "host:port". */
+    override fun toString() = "$host:$port"
+
+    companion object {
+        /** Port of the throw API when an address names none. */
+        const val DEFAULT_PORT = 8000
+
+        /** A host of dot-separated letters, digits and hyphens, and an optional port of 1 to 5 digits. */
+        private val PATTERN = Regex("([A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*)(?::([0-9]{1,5}))?")
+
+        /**
+         * Returns the address in [text], "host" or "host:port" with surrounding blanks ignored and
+         * [DEFAULT_PORT] without a port; null when [text] is not one or its port is outside 1–65535.
+         */
+        fun parse(text: String): EdgeAddress? {
+            val match = PATTERN.matchEntire(text.trim()) ?: return null
+            val port = match.groupValues[2].ifEmpty { null }?.toInt() ?: DEFAULT_PORT
+            return if (port in 1..65_535) EdgeAddress(match.groupValues[1], port) else null
+        }
+    }
+}

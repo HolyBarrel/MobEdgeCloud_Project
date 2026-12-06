@@ -15,6 +15,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import sapienz.allison.disclab.capture.ThrowRecording
 
 /** Tests [MainActivity] with injected volume-down events and real sensors. */
 @RunWith(AndroidJUnit4::class)
@@ -28,6 +29,7 @@ class MainActivityTest {
         composeRule.onNodeWithText("No throws yet.").assertExists()
         composeRule.onNodeWithText("Sensors on", substring = true).assertExists()
         composeRule.onNodeWithText("while in the background: 0", substring = true).assertExists()
+        composeRule.onNodeWithText("Edge PC").assertExists()
 
         composeRule.onNodeWithText("Arm capture").performClick()
         composeRule.onNodeWithText("Disarm").assertIsEnabled()
@@ -46,7 +48,7 @@ class MainActivityTest {
             composeRule.onAllNodesWithText("Last throw: captured").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Held for", substring = true).assertExists()
-        composeRule.onNodeWithText("format 1", substring = true).assertExists()
+        composeRule.onNodeWithText("format ${ThrowRecording.FORMAT_VERSION}", substring = true).assertExists()
         composeRule.onAllNodesWithText("samples", substring = true).onFirst().assertExists()
         composeRule.onAllNodesWithText("requested", substring = true).onFirst().assertExists()
         composeRule.onAllNodesWithText("pre-roll", substring = true).onFirst().assertExists()

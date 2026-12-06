@@ -1,0 +1,66 @@
+package sapienz.allison.disclab.network
+
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/**
+ * [ThrowClient] on OkHttp with bounded timeouts: [CONNECT_TIMEOUT_S] to connect,
+ * [READ_WRITE_TIMEOUT_S] between two reads or writes and [CALL_TIMEOUT_S] for the whole call.
+ * Cancelling the calling coroutine cancels the call.
+ */
+class OkHttpThrowClient : ThrowClient {
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(CONNECT_TIMEOUT_S, TimeUnit.SECONDS)
+        .readTimeout(READ_WRITE_TIMEOUT_S, TimeUnit.SECONDS)
+        .writeTimeout(READ_WRITE_TIMEOUT_S, TimeUnit.SECONDS)
+        .callTimeout(CALL_TIMEOUT_S, TimeUnit.SECONDS)
+        .build()
+
+    override suspend fun post(url: String, body: ByteArray): HttpReply {
+        val request = Request.Builder().url(url).post(body.toRequestBody(JSON)).build()
+        val call = client.newCall(request)
+        return suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(
+                object : Callback {
+                    override fun onFailure(call: Call, e: IOException) = continuation.resumeWithException(e)
+
+                    override fun onResponse(call: Call, response: Response) {
+                        // Reads the whole body on OkHttp's thread before the caller resumes.
+                        val reply = try {
+                            response.use { HttpReply(it.code, it.body.bytes()) }
+                        } catch (e: IOException) {
+                            continuation.resumeWithException(e)
+                            return
+                        }
+                        continuation.resume(reply)
+                    }
+                },
+            )
+        }
+    }
+
+    private companion object {
+        /** Longest time in s to connect to the server. */
+        const val CONNECT_TIMEOUT_S = 3L
+
+        /** Longest time in s between two reads or two writes. */
+        const val READ_WRITE_TIMEOUT_S = 5L
+
+        /** Longest time in s for the whole call. */
+        const val CALL_TIMEOUT_S = 10L
+
+        /** Media type of the request body. */
+        val JSON = "application/json".toMediaType()
+    }
+}

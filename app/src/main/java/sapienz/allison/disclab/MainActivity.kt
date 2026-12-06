@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.hardware.SensorManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -12,6 +13,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
@@ -35,13 +37,17 @@ import sapienz.allison.disclab.capture.DeviceInfo
 import sapienz.allison.disclab.capture.FileRecordingStore
 import sapienz.allison.disclab.capture.SensorRecorder
 import sapienz.allison.disclab.capture.ThrowKey
+import sapienz.allison.disclab.network.OkHttpThrowClient
+import sapienz.allison.disclab.settings.PreferencesSettingsStore
+import sapienz.allison.disclab.settings.settingsDataStore
 import sapienz.allison.disclab.ui.theme.DiscLabTheme
 
 /** Hosts [MainScreen], [AimScreen] and [GripScreen] and forwards key, lifecycle and focus events to [MainViewModel]. */
 class MainActivity : ComponentActivity() {
     /**
-     * ViewModel created with a [SensorRecorder] and a [FileRecordingStore] on the application
-     * context, the installed app version and the device's model and Android version.
+     * ViewModel created with a [SensorRecorder], a [FileRecordingStore] and the settings on the
+     * application context, an [OkHttpThrowClient], the installed app version, the device's model
+     * and Android version, and the elapsedRealtimeNanos clock.
      */
     private val viewModel: MainViewModel by viewModels {
         viewModelFactory {
@@ -53,6 +59,8 @@ class MainActivity : ComponentActivity() {
                     recorder = SensorRecorder(sensorManager),
                     // Resolves the app-specific external files directory at each export.
                     store = FileRecordingStore { appContext.getExternalFilesDir(null) },
+                    settings = PreferencesSettingsStore(appContext.settingsDataStore),
+                    throwClient = OkHttpThrowClient(),
                     app = AppInfo(
                         versionName = packageInfo.versionName.orEmpty(),
                         versionCode = PackageInfoCompat.getLongVersionCode(packageInfo),
@@ -63,6 +71,7 @@ class MainActivity : ComponentActivity() {
                         androidRelease = Build.VERSION.RELEASE,
                         sdkInt = Build.VERSION.SDK_INT,
                     ),
+                    elapsedRealtimeNs = SystemClock::elapsedRealtimeNanos,
                 )
             }
         }
@@ -103,9 +112,14 @@ class MainActivity : ComponentActivity() {
                             onAimAgain = viewModel::onAimAgain,
                             onArm = viewModel::onArm,
                             onDisarm = viewModel::onDisarm,
+                            onEdgeAddressSave = viewModel::onEdgeAddressSave,
+                            onSendAgain = viewModel::onSendAgain,
                             onExportEnabledChange = viewModel::onExportEnabledChange,
                             onExport = viewModel::onExportLastRecording,
-                            modifier = Modifier.padding(innerPadding),
+                            onSendNewestExport = viewModel::onSendNewestExport,
+                            modifier = Modifier
+                                .padding(innerPadding)
+                                .consumeWindowInsets(innerPadding),
                         )
                     }
                 }

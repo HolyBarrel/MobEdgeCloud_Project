@@ -15,6 +15,9 @@ the addresses the phone can use, such as `192.168.5.200:8000`. The PC's firewall
 in; Windows asks the first time. Opening `http://<address>/openapi.json` in the phone's browser
 shows the API's description, which checks that the phone reaches the PC.
 
+The app sends each captured throw to the address saved in the "Edge PC" field of its main screen,
+with the values of the example below. An Android emulator reaches the PC at `10.0.2.2:8000`.
+
 ## Request
 
 `POST /v1/throws`, with a UTF-8 JSON body of at most 2 000 000 bytes. A body without a `Content-Length`, sent in chunks, is read only until it passes that limit.

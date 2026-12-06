@@ -45,6 +45,30 @@
     <string name="aim_camera_unavailable">The back camera can\'t be opened.</string>
     <string name="disarm_capture">Disarm</string>
 
+    <!-- Edge PC -->
+    <string name="edge_title">Edge PC</string>
+    <string name="edge_address_label">Address (host:port)</string>
+    <string name="edge_address_example">192.168.1.20:8000</string>
+    <string name="edge_save">Save</string>
+    <string name="edge_none">Without an address, throws stay on the phone.</string>
+    <string name="edge_ready">Each captured throw goes to %1$s.</string>
+    <string name="edge_local_network_denied">Reaching the PC needs the permission to find and connect to devices on the local network.</string>
+    <string name="edge_allow_local_network">Allow local network</string>
+    <string name="edge_open_settings">Open settings</string>
+    <string name="send_sending">Throw %1$s: sending to %2$s…</string>
+    <string name="send_computed">Throw %1$s, computed on the %2$s:</string>
+    <string name="send_flight">%1$.1f m in %2$.2f s, highest %3$.1f m</string>
+    <string name="send_speeds">Disc %1$.1f m/s from a phone peak of %2$.2f m/s, alpha %3$.2f</string>
+    <string name="send_angles">Direction %1$+.1f° vs aim, bank %2$+.1f° vs grip, launch angle %3$+.1f°</string>
+    <string name="send_round_trip">Round trip %1$.0f ms</string>
+    <string name="send_round_trip_from_release">Round trip %1$.0f ms, release to result %2$.0f ms</string>
+    <string name="send_server_times">Server: motion %1$.1f ms, flight %2$.1f ms, total %3$.1f ms</string>
+    <string name="send_sizes">Bytes: request %1$d, answer %2$d</string>
+    <string name="send_refused">Throw %1$s refused (%2$s): %3$s</string>
+    <string name="send_failed">Throw %1$s not computed: %2$s</string>
+    <string name="send_failed_file">Nothing sent: %1$s</string>
+    <string name="send_again">Send again</string>
+
     <!-- Last throw -->
     <string name="no_throws_yet">No throws yet.</string>
     <string name="last_throw_captured">Last throw: captured</string>
@@ -95,4 +119,5 @@
     <string name="export_running">Exporting…</string>
     <string name="export_saved">Exported to %1$s</string>
     <string name="export_failed">Export failed: %1$s</string>
+    <string name="send_newest_export">Send newest export</string>
 </resources>

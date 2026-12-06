@@ -30,7 +30,7 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
   - Batch 1 (#56–#58) is done, confirmed in the phone session of 6 Dec 2026. The PC computes each throw. The phone finds the PC over mDNS, sends each captured throw, shows its result and timings, and plays the flight on a top-down view. The session's last throws are in `recordings/range1`.
   - Batch 2 is planned as #60–#65, in this order:
     - #61: the `aero-1` flight with lift, drag and bank curvature. Implemented and checked offline; its phone check is in the batch 2 session.
-    - #65: an assumed turn and fade from spin (`aero-2`), brought forward from Stage 6 at the user's request (6 Dec 2026). The user chose to keep the own `aero-1` rather than a library (flying-discs, FrisPy) for now.
+    - #65: turn and fade (`aero-2`), brought forward from Stage 6 at the user's request (6 Dec 2026). The disc's spin comes from the hand's turn rate about the disc's axis at the release, from the gyroscope and the grip, which the user asked to use. On 14 calibrated throws it was clockwise every time, as a right-handed backhand spins, at 1.4–9.1 rad/s, and it grew with the peak speed. The user chose to keep the own `aero-1` rather than a library (flying-discs, FrisPy) for now.
     - #62: tuning the launch angle and the knots on the final flight shape.
     - #60: hard throws.
     - #63: the release-speed overlay.
@@ -363,7 +363,7 @@ Build this against exported recordings before wiring it into gameplay.
   5. Take direction and launch angle from the motion, and bank from orientation plus the grip offset. The direction is averaged over a short window that ends at the release (40 ms).
   6. Bound the inputs, and reject invalid, clipped or too-small gestures. Samples at a sensor's range limit count as clipped.
 - Start with a fixed release height. Nose angle comes later.
-- Don't double-integrate position. Spin comes from the technique and disc profile, because a phone held in the hand can't measure a released disc's spin.
+- Don't double-integrate position. A phone held in the hand can't measure a released disc's spin, but the hand's turn rate about the disc's axis at the release indicates it: the disc's spin comes from that rate times an estimated factor, and its direction from the rate's sign (#65).
 - Samples before or after the release may help filtering, but they never move the release event.
 - **Feasibility gate:** a labeled set from one phone and one technique, captured in one sensor session with the app kept open and compared with its own neutral throws, must show repeatable power and direction with the spread reported, gentle and strong throws that can be told apart, and correct responses to left/right and to opposite bank angles. The tolerances are fixed on a pilot set before a separate set is judged. The Stage 2 sets pass the power separation (2.14) and every calibrated sign at the speed peak; the power variation (0.21 against 0.20) and the direction spread (23° at the peak against 10°, from the two right throws) don't pass, so the gate stays an ongoing check in Stage 3 (v4 §3.5).
 - Fallbacks, unused so far: a bounded mapping from motion features to power if the velocity is unstable, and the phone's heading at the release, from its orientation, if the integrated direction is. The report shows both directions.
@@ -491,7 +491,7 @@ These come from the design conversation. Don't re-propose a rejected option with
 - Aiming uses a physical landmark, because the player can't look at a virtual target while throwing. This applies in virtual mode too.
 - **Release is a physical button (volume-down), as the user proposed.** This replaced backend automatic release detection, which was rejected as ambiguous and harder to build.
 - A flat, disc-like grip was rejected because a phone can't be held like a disc. Instead the player uses a comfortable grip and the app calibrates the neutral offset.
-- Spin is approximated: from the profile first, with a wrist-gyroscope contribution possibly added later. Hyzer/anhyzer, direction and power matter more.
+- Spin is approximated: from the profile first, with a wrist-gyroscope contribution possibly added later. On 6 Dec 2026 the user chose the gyroscope's indication for #65. Hyzer/anhyzer, direction and power matter more.
 - The user wanted physics that grows incrementally toward a simplified advanced model; the stage list above sequences it. The user also leaned toward playback triggered by the viewing orientation, but the plan starts with manual playback and adds the orientation trigger as a refinement.
 - Rejected for throw mechanics: GPS (it's only for weather and hole metadata), magnetometer or compass headings, and continuous ARCore tracking during the throw.
 - Device identity uses an app-scoped identifier with real anonymous auth, not a hardware fingerprint. Raw sensor recording is a developer setting, off by default.

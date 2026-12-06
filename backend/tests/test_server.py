@@ -13,8 +13,10 @@ import copy
 import functools
 import json
 import math
+import tempfile
 import unittest
 import warnings
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
@@ -72,6 +74,20 @@ class ThrowApiTest(unittest.TestCase):
         self.assertEqual(kind, answer["error"]["kind"])
         self.assertIn(reason, answer["error"]["reason"])
         return answer
+
+    def test_the_log_line_holds_the_landing_side_direction_bank_and_launch_angle(self) -> None:
+        source = recording(speed=4.0, direction_deg=50.0, launch_angle_deg=12.0, bank_deg=-20.0)
+
+        with self.assertLogs("disclab.server", level="INFO") as logs:
+            code, answer = self.post(request_for(source))
+
+        self.assertEqual(200, code, answer)
+        release, line = answer["release"], logs.output[-1]
+        self.assertIn(f"y {answer['flight']['landingM'][1]:+.1f} m;", line)
+        self.assertIn(f"direction {release['directionVsAimDeg']:+.1f}° vs aim", line)
+        self.assertIn(f"bank {release['bankVsGripDeg']:+.1f}° vs grip", line)
+        self.assertIn(f"launch {release['launchAngleDeg']:+.1f}°", line)
+        self.assertIn(f"peak {release['peakSpeedMps']:.2f} m/s at {release['peakTimeMs']:+.0f} ms", line)
 
     def test_a_throw_is_answered_with_its_release_flight_and_durations(self) -> None:
         source = recording(speed=4.0, direction_deg=50.0, launch_angle_deg=12.0, bank_deg=-20.0, brake=0.3)
@@ -335,6 +351,57 @@ class ThrowApiTest(unittest.TestCase):
 
         json.loads(answer.content, parse_constant=server._reject_constant)
         self.assertEqual("application/json", answer.headers["content-type"])
+
+
+class SaveTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.client = TestClient(server.app)
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        server.app.state.save_dir = Path(folder.name) / "session"
+        self.addCleanup(setattr, server.app.state, "save_dir", None)
+
+    def post(self, body: dict) -> int:
+        """Posts body as JSON and returns the status."""
+        content = json.dumps(body).encode("utf-8")
+        return self.client.post(PATH, content=content, headers={"content-type": "application/json"}).status_code
+
+    def saved(self) -> dict[str, dict]:
+        """Returns each saved recording by its file name."""
+        folder = server.app.state.save_dir
+        return {p.name: json.loads(p.read_text(encoding="utf-8")) for p in folder.glob("*")} if folder.exists() else {}
+
+    def test_a_computed_and_a_refused_throw_are_saved_with_their_recordings(self) -> None:
+        computed = recording()
+        refused = recording()
+        refused["recordingId"] = "11111111-0000-4000-8000-000000000001"
+        refused["calibration"]["aim"] = None
+
+        self.assertEqual(200, self.post(request_for(computed)))
+        self.assertEqual(422, self.post(request_for(refused)))
+
+        expected = {
+            "throw-19700101T000000Z-00000000.json": computed,
+            "throw-19700101T000000Z-11111111.json": refused,
+        }
+        self.assertEqual(expected, self.saved())
+
+    def test_a_request_that_breaks_the_format_saves_nothing(self) -> None:
+        body = request_for(recording())
+        body["throwId"] = "another-id"
+
+        self.assertEqual(400, self.post(body))
+        self.assertEqual({}, self.saved())
+
+    def test_the_file_name_keeps_letters_and_digits_only(self) -> None:
+        self.assertEqual(
+            "throw-20261206T221300Z-ab12.json",
+            server.recording_file_name("../ab/12:cd", {"createdAtUtc": "2026-12-06T22:13:00Z"}),
+        )
+        self.assertEqual("throw-unknown-ab12cd34.json", server.recording_file_name("ab12cd34-ef", {}))
 
 
 def adapters(*addresses) -> list[SimpleNamespace]:

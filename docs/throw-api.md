@@ -17,7 +17,14 @@ and mDNS in; Windows asks the first time, and allowing Python on private network
 While it runs, the server announces itself over mDNS on the interface of each printed address, as
 the DNS-SD service `DiscLab on <computer name>` of the type `_disclab._tcp`, with that address,
 the port and the TXT record `api=1`, `tier=edge` and `path=/v1/throws`. `--no-announce` turns the
-announcement off. Opening `http://<address>/openapi.json` in the phone's browser
+announcement off.
+
+Each throw logs one line: its distance, flight time and sideways landing, its direction against the
+aim, bank against the grip and launch angle, the peak speed and when it came before the key-up, the
+disc's speed, the server's durations and the sizes. With `--save FOLDER` the server also writes the
+recording of every request that passes the format checks, computed or refused, into `FOLDER`,
+named as the app names its exports. Recordings are private: keep them under `recordings/`, which git
+ignores. Opening `http://<address>/openapi.json` in the phone's browser
 shows the API's description, which checks that the phone reaches the PC.
 
 The app searches for the announcement when it starts and on "Find PC", saves the address of the

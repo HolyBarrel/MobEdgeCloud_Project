@@ -4,11 +4,12 @@ The phone posts a throw recording to /v1/throws, and the server answers with the
 ballistic flight and its own durations. The server keeps no data between requests.
 
 Usage:
-    python backend/server.py [--host HOST] [--port PORT] [--tier TIER] [--no-announce]
+    python backend/server.py [--host HOST] [--port PORT] [--tier TIER] [--no-announce] [--save FOLDER]
 
 The host defaults to 0.0.0.0, every network interface, and the port to 8000. On start it prints
 the addresses the phone can use and announces itself on the interface of each of them as a
-DNS-SD service of the type _disclab._tcp, which the app finds over mDNS.
+DNS-SD service of the type _disclab._tcp, which the app finds over mDNS. With --save it writes
+every recording it receives in a usable request into FOLDER.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ import logging
 import re
 import socket
 import time
+from pathlib import Path
 from typing import Annotated, Any
 
 import ifaddr
@@ -43,6 +45,8 @@ BAD_REQUEST = "badRequest"
 SERVICE_TYPE = "_disclab._tcp.local."
 # The longest part of the computer's name in characters that the announcement keeps.
 MAX_NAME_CHARS = 40
+# The longest part of a recording's creation time in characters that its file name keeps.
+MAX_TIME_CHARS = 40
 
 log = logging.getLogger("disclab.server")
 
@@ -168,6 +172,33 @@ def answer(
 
 app = FastAPI(title="DiscLab throw API", version=str(API_VERSION))
 app.state.tier = "edge"
+app.state.save_dir = None
+
+
+def recording_file_name(throw_id: str, recording: dict) -> str:
+    """Returns the file name of a received recording, as the app names an export.
+
+    The name is "throw-", the letters and digits of the recording's createdAtUtc (at most
+    MAX_TIME_CHARS of them, or "unknown"), "-", those of the first 8 characters of throw_id, and
+    ".json".
+    """
+    created = recording.get("createdAtUtc")
+    time_part = "".join(c for c in created if c.isalnum())[:MAX_TIME_CHARS] if isinstance(created, str) else ""
+    id_part = "".join(c for c in throw_id[:8] if c.isalnum())
+    return f"throw-{time_part or 'unknown'}-{id_part}.json"
+
+
+def save(throw_id: str, recording: dict) -> None:
+    """Writes recording as compact JSON into app.state.save_dir, when it is set, and logs a failure."""
+    folder = app.state.save_dir
+    if folder is None:
+        return
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        text = json.dumps(recording, separators=(",", ":"), allow_nan=False)
+        (folder / recording_file_name(throw_id, recording)).write_text(text, encoding="utf-8")
+    except OSError as error:
+        log.warning("throw %s not saved: %s", throw_id, error)
 
 
 @app.post(f"/v{API_VERSION}/throws")
@@ -202,6 +233,7 @@ async def post_throw(request: Request) -> Response:
     try:
         result = throw.release_of(parsed.recording, parsed.release.alpha, [tuple(k) for k in parsed.power.knots])
     except throw.Rejected as rejected:
+        save(parsed.throwId, parsed.recording)
         log.info("throw %s rejected (%s): %s", parsed.throwId, rejected.kind, rejected.reason)
         return _error(422, parsed.throwId, rejected.kind, rejected.reason)
     flight_started = time.perf_counter_ns()
@@ -210,6 +242,7 @@ async def post_throw(request: Request) -> Response:
     )
     path = flight.simulate(launch)
     finished = time.perf_counter_ns()
+    save(parsed.throwId, parsed.recording)
 
     timings = {
         "motionMs": _ms(motion_started, flight_started),
@@ -218,9 +251,12 @@ async def post_throw(request: Request) -> Response:
     }
     content = _json(answer(parsed, result, launch, path, request.app.state.tier, timings))
     log.info(
-        "throw %s: %.1f m in %.2f s; motion %.1f ms, flight %.1f ms, total %.1f ms; request %d B, answer %d B",
-        parsed.throwId, path.distance_m, path.flight_time_s, timings["motionMs"], timings["flightMs"],
-        timings["totalMs"], len(body), len(content),
+        "throw %s: %.1f m in %.2f s, y %+.1f m; direction %+.1f° vs aim, bank %+.1f° vs grip, launch %+.1f°; "
+        "peak %.2f m/s at %+.0f ms, disc %.1f m/s; motion %.1f ms, flight %.1f ms, total %.1f ms; "
+        "request %d B, answer %d B",
+        parsed.throwId, path.distance_m, path.flight_time_s, path.landing[1], result.direction_vs_aim_deg,
+        result.bank_vs_grip_deg, result.launch_angle_deg, result.peak_speed, result.peak_time_ms,
+        result.virtual_speed, timings["motionMs"], timings["flightMs"], timings["totalMs"], len(body), len(content),
     )
     return Response(content, media_type="application/json")
 
@@ -280,16 +316,21 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--tier", default="edge", help="the tier named in each answer (default: edge)")
     parser.add_argument("--no-announce", dest="announce", action="store_false",
                         help="don't announce the server on the local network")
+    parser.add_argument("--save", type=Path, metavar="FOLDER",
+                        help="write every recording received in a usable request into FOLDER (default: none)")
     args = parser.parse_args(argv)
 
     import uvicorn
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     app.state.tier = args.tier
+    app.state.save_dir = args.save
     print(f"DiscLab throw API, version {API_VERSION}, tier {args.tier}", flush=True)
     phone_addresses = addresses() if args.host == "0.0.0.0" else [args.host]
     for address in phone_addresses:
         print(f"  phone address: {address}:{args.port}", flush=True)
+    if args.save is not None:
+        print(f"  saving each recording received into {args.save}", flush=True)
     local = [a for a in phone_addresses if not a.startswith("127.")]
     announcements = announce(args.port, local, args.tier) if args.announce else []
     try:

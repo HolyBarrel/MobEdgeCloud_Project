@@ -109,7 +109,8 @@ def launch_of(
 ) -> flight.Launch:
     """Returns the launch of a release from the tee, toward the forward heading, at the release height.
 
-    The launch heading is the forward heading plus the direction against the aim, in [-180, 180).
+    The launch heading is the forward heading plus the direction against the aim, in [-180, 180),
+    and the disc's bank is the release's bank against the grip.
     """
     heading = (forward_heading_deg + throw_release.direction_vs_aim_deg + 180.0) % 360.0 - 180.0
     return flight.Launch(
@@ -117,4 +118,5 @@ def launch_of(
         speed=throw_release.virtual_speed,
         heading_deg=heading,
         launch_angle_deg=throw_release.launch_angle_deg,
+        bank_deg=throw_release.bank_vs_grip_deg,
     )

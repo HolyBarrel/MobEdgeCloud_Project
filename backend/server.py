@@ -157,7 +157,7 @@ def answer(
             "effectiveTimeMs": result.effective_time_ms,
         },
         "flight": {
-            "model": flight.MODEL,
+            "model": path.model,
             "launchHeadingDeg": launch.heading_deg,
             "sampleIntervalMs": round(flight.STEP_S * flight.STEPS_PER_SAMPLE * 1000),
             "samples": samples,

@@ -160,6 +160,7 @@ class LaunchOfTest(unittest.TestCase):
         self.assertEqual((3.0, -2.0, 1.2), launch.position)
         self.assertEqual(16.0, launch.speed)
         self.assertEqual(12.0, launch.launch_angle_deg)
+        self.assertEqual(-5.0, launch.bank_deg)
 
     def test_the_launch_heading_is_the_forward_heading_plus_the_direction(self) -> None:
         self.assertAlmostEqual(10.0, throw.launch_of(self.release(10.0), (0.0, 0.0), 0.0, 1.0).heading_deg)
@@ -172,8 +173,8 @@ class LaunchOfTest(unittest.TestCase):
         self.assertTrue(-180.0 <= heading < 180.0)
 
     def test_a_throw_left_of_the_aim_lands_left_of_the_forward_line(self) -> None:
-        left = flight.simulate(throw.launch_of(self.release(15.0), (0.0, 0.0), 0.0, 1.0))
-        right = flight.simulate(throw.launch_of(self.release(-15.0), (0.0, 0.0), 0.0, 1.0))
+        left = flight.simulate(throw.launch_of(self.release(15.0), (0.0, 0.0), 0.0, 1.0), None)
+        right = flight.simulate(throw.launch_of(self.release(-15.0), (0.0, 0.0), 0.0, 1.0), None)
 
         self.assertGreater(left.landing[1], 0.0)
         self.assertLess(right.landing[1], 0.0)

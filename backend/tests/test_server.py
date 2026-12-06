@@ -114,7 +114,7 @@ class ThrowApiTest(unittest.TestCase):
             answer["release"],
         )
         path = flight.simulate(throw.launch_of(expected, (0.0, 0.0), 0.0, 1.0))
-        self.assertEqual("ballistic-1", answer["flight"]["model"])
+        self.assertEqual("aero-1", answer["flight"]["model"])
         self.assertEqual(expected.direction_vs_aim_deg, answer["flight"]["launchHeadingDeg"])
         self.assertEqual(path.distance_m, answer["flight"]["distanceM"])
         self.assertEqual(path.flight_time_s, answer["flight"]["flightTimeS"])

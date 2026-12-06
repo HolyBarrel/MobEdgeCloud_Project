@@ -51,7 +51,8 @@ class Release:
     force of the still window in m/s^2, and integrated_ms is the time from the start of the
     integration to the key-up. peak_time_ms and effective_time_ms are the times of the peak speed
     and of the effective release in ms relative to the key-up, at most 0, and alpha places the
-    effective release between them.
+    effective release between them. hand_turn_rad_s is the phone's turn rate in rad/s about the
+    disc's axis at the effective release, positive counterclockwise seen from the disc's upper face.
     """
 
     velocity: tuple[float, float, float]
@@ -67,6 +68,7 @@ class Release:
     peak_time_ms: float = 0.0
     effective_time_ms: float = 0.0
     alpha: float = 1.0
+    hand_turn_rad_s: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -179,6 +181,9 @@ def estimate(
         turned = rotation.multiply(at_release, rotation.conjugate(reference))
         disc_up = rotation.rotate(rotation.conjugate(reference), _UP)
     heading = rotation.twist_angle(turned)
+    gyro_times = seconds(streams["gyroscope"]["timestampsNs"])
+    gyro = np.asarray(streams["gyroscope"]["values"], dtype=float)
+    turn_rate = np.array([np.interp(effective, gyro_times, gyro[:, i]) for i in range(3)])
 
     direction = launch_angle = bank = None
     if horizontal_speed >= MIN_SPEED:
@@ -202,5 +207,6 @@ def estimate(
         peak_time_ms=peak_time * 1000.0,
         effective_time_ms=effective * 1000.0,
         alpha=alpha,
+        hand_turn_rad_s=float(np.dot(turn_rate, disc_up)),
     )
 

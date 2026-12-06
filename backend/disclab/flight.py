@@ -8,12 +8,18 @@ Frame, units and signs:
   is the disc's tilt about the launch direction, positive with its right edge down.
 
 Model AERO_MODEL adds lift and drag to gravity: the lift coefficient is linear and the drag
-coefficient quadratic in the angle of attack, and the effects of spin and of the Reynolds number
-are left out. The disc keeps its attitude from the release: its plane holds
-the launch direction and is tilted about it by the bank. The angle of attack is the angle between
-the velocity and the disc's plane, positive when the air meets the disc's lower face. Lift acts at
-right angles to the velocity, toward the disc's upper face, so a banked disc curves toward its
-lowered edge. Model BALLISTIC_MODEL, without a disc, has gravity alone.
+coefficient quadratic in the angle of attack, and the effects of the Reynolds number are left out.
+At the release the disc's plane holds the launch direction and is tilted about it by the bank. The
+angle of attack is the angle between the velocity and the disc's plane, positive when the air
+meets the disc's lower face. Lift acts at right angles to the velocity, toward the disc's upper
+face, so a banked disc curves toward its lowered edge.
+
+A spinning disc's attitude turns by gyroscopic precession: its pitching moment, nose-up positive,
+turns the disc's normal toward its right-hand side at the moment divided by the spin's angular
+momentum. For a disc spinning clockwise seen from above, a nose-down moment at high speed lowers its
+right edge (the turn) and a nose-up moment at low speed its left edge (the fade). Without a spin or
+a pitching moment the disc keeps its attitude from the release. Model BALLISTIC_MODEL, without a
+disc, has gravity alone.
 
 A fixed-step fourth-order Runge-Kutta integration moves the disc. Within a step the height follows
 the parabola through the step's start, its start velocity and its end, which gives the ground
@@ -29,7 +35,7 @@ from dataclasses import dataclass
 from disclab.quality import STANDARD_GRAVITY
 
 # The name and version of the flight model with lift and drag.
-AERO_MODEL = "aero-1"
+AERO_MODEL = "aero-2"
 # The name and version of the flight model with gravity alone.
 BALLISTIC_MODEL = "ballistic-1"
 # The integration step in s.
@@ -44,14 +50,18 @@ MIN_LANDING_GAP_S = 0.001
 AIR_DENSITY = 1.225
 
 Vector = tuple[float, float, float]
+# The state of the disc: its position in m, its velocity in m/s and the unit normal of its upper face.
+State = tuple[float, float, float, float, float, float, float, float, float]
 
 
 @dataclass(frozen=True)
 class Disc:
-    """A disc profile: its name, its mass in kg, its diameter in m, and its lift and drag coefficients.
+    """A disc profile: its name, its mass in kg, its diameter in m, and its aerodynamic coefficients.
 
-    At an angle of attack alpha in rad, the lift coefficient is lift_0 + lift_slope * alpha and the
-    drag coefficient is drag_0 + drag_slope * (alpha - min_drag_angle_rad) ** 2.
+    At an angle of attack alpha in rad, the lift coefficient is lift_0 + lift_slope * alpha, the
+    drag coefficient is drag_0 + drag_slope * (alpha - min_drag_angle_rad) ** 2, and the pitching
+    moment coefficient, nose-up positive, is pitch_0 + pitch_slope * alpha. inertia_kg_m2 is the
+    moment of inertia about the disc's axis.
     """
 
     name: str
@@ -62,6 +72,9 @@ class Disc:
     drag_0: float
     drag_slope: float
     min_drag_angle_rad: float
+    pitch_0: float = 0.0
+    pitch_slope: float = 0.0
+    inertia_kg_m2: float = 0.0
 
     @property
     def area_m2(self) -> float:
@@ -69,7 +82,7 @@ class Disc:
         return math.pi * (self.diameter_m / 2.0) ** 2
 
 
-# A 175 g driver, 21.1 cm across, with estimated lift and drag coefficients.
+# A 175 g driver, 21.1 cm across, with estimated aerodynamic coefficients and moment of inertia.
 DRIVER = Disc(
     name="driver-1",
     mass_kg=0.175,
@@ -79,6 +92,9 @@ DRIVER = Disc(
     drag_0=0.07,
     drag_slope=2.5,
     min_drag_angle_rad=math.radians(-3.0),
+    pitch_0=-0.02,
+    pitch_slope=0.3,
+    inertia_kg_m2=0.0014,
 )
 
 
@@ -88,7 +104,8 @@ class Launch:
 
     position is the release point (x, y, z) in m, with z the height above the ground. speed is
     in m/s, heading_deg is the horizontal direction, launch_angle_deg the angle above the
-    horizontal and bank_deg the disc's tilt about the launch direction.
+    horizontal and bank_deg the disc's tilt about the launch direction. spin_rad_s is the disc's
+    spin about its axis, positive counterclockwise seen from its upper face; 0 keeps its attitude.
     """
 
     position: Vector
@@ -96,6 +113,7 @@ class Launch:
     heading_deg: float
     launch_angle_deg: float
     bank_deg: float = 0.0
+    spin_rad_s: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -104,14 +122,16 @@ class Flight:
 
     model names the flight model. times_s and positions hold the trajectory: one sample every
     20 ms from the release, and the landing point as the last sample, at least 1 ms after the
-    sample before it. landing is the point of the first ground contact, flight_time_s the time
-    from the release to it, distance_m the horizontal distance from the release point to it, and
-    max_height_m the largest height reached.
+    sample before it. normals holds the unit normal of the disc's upper face at each sample.
+    landing is the point of the first ground contact, flight_time_s the time from the release to
+    it, distance_m the horizontal distance from the release point to it, and max_height_m the
+    largest height reached.
     """
 
     model: str
     times_s: tuple[float, ...]
     positions: tuple[Vector, ...]
+    normals: tuple[Vector, ...]
     landing: Vector
     flight_time_s: float
     distance_m: float
@@ -167,26 +187,47 @@ def aero_acceleration(velocity: Vector, normal: Vector, disc: Disc) -> Vector:
     )
 
 
-def _along(base: Vector, h: float, direction: Vector) -> Vector:
-    """Returns base + h * direction."""
-    return (base[0] + h * direction[0], base[1] + h * direction[1], base[2] + h * direction[2])
+def precession_rate(velocity: Vector, normal: Vector, disc: Disc, spin_rad_s: float) -> Vector:
+    """Returns the rate in 1/s at which the disc's unit normal turns under its pitching moment.
+
+    velocity is in m/s, normal is the unit normal of the disc's upper face, and spin_rad_s is the
+    disc's spin, positive counterclockwise seen from its upper face and not 0.
+    """
+    speed = math.sqrt(velocity[0] ** 2 + velocity[1] ** 2 + velocity[2] ** 2)
+    if speed == 0.0:
+        return (0.0, 0.0, 0.0)
+    unit = (velocity[0] / speed, velocity[1] / speed, velocity[2] / speed)
+    along = max(-1.0, min(1.0, unit[0] * normal[0] + unit[1] * normal[1] + unit[2] * normal[2]))
+    # The velocity's part in the disc's plane is the disc's forward direction.
+    forward = (unit[0] - along * normal[0], unit[1] - along * normal[1], unit[2] - along * normal[2])
+    width = math.sqrt(forward[0] ** 2 + forward[1] ** 2 + forward[2] ** 2)
+    if width <= 1e-12:
+        return (0.0, 0.0, 0.0)
+    forward = (forward[0] / width, forward[1] / width, forward[2] / width)
+    right = (
+        forward[1] * normal[2] - forward[2] * normal[1],
+        forward[2] * normal[0] - forward[0] * normal[2],
+        forward[0] * normal[1] - forward[1] * normal[0],
+    )
+    alpha = -math.asin(along)
+    moment = 0.5 * AIR_DENSITY * disc.area_m2 * disc.diameter_m * speed * speed * (disc.pitch_0 + disc.pitch_slope * alpha)
+    rate = moment / (disc.inertia_kg_m2 * spin_rad_s)
+    return (rate * right[0], rate * right[1], rate * right[2])
 
 
-def _step(
-    position: Vector, velocity: Vector, h: float, acceleration: Callable[[Vector], Vector]
-) -> tuple[Vector, Vector]:
-    """Returns the position and the velocity after one Runge-Kutta step of h seconds under acceleration."""
-    k1v = velocity
-    k1a = acceleration(k1v)
-    k2v = _along(velocity, 0.5 * h, k1a)
-    k2a = acceleration(k2v)
-    k3v = _along(velocity, 0.5 * h, k2a)
-    k3a = acceleration(k3v)
-    k4v = _along(velocity, h, k3a)
-    k4a = acceleration(k4v)
-    position = tuple(p + h / 6.0 * (a + 2.0 * b + 2.0 * c + d) for p, a, b, c, d in zip(position, k1v, k2v, k3v, k4v))
-    velocity = tuple(v + h / 6.0 * (a + 2.0 * b + 2.0 * c + d) for v, a, b, c, d in zip(velocity, k1a, k2a, k3a, k4a))
-    return position, velocity
+def _rk4(state: State, h: float, derivative: Callable[[State], State]) -> State:
+    """Returns the state after one fourth-order Runge-Kutta step of h seconds."""
+    k1 = derivative(state)
+    k2 = derivative(tuple(s + 0.5 * h * k for s, k in zip(state, k1)))
+    k3 = derivative(tuple(s + 0.5 * h * k for s, k in zip(state, k2)))
+    k4 = derivative(tuple(s + h * k for s, k in zip(state, k3)))
+    return tuple(s + h / 6.0 * (a + 2.0 * b + 2.0 * c + d) for s, a, b, c, d in zip(state, k1, k2, k3, k4))
+
+
+def _normalized(state: State) -> State:
+    """Returns state with its normal scaled to unit length."""
+    length = math.sqrt(state[6] ** 2 + state[7] ** 2 + state[8] ** 2)
+    return state[:6] + (state[6] / length, state[7] / length, state[8] / length)
 
 
 def _parabola(height: float, rise: float, next_height: float, h: float) -> float:
@@ -225,62 +266,79 @@ def simulate(launch: Launch, disc: Disc | None = DRIVER) -> Flight:
     not move upward lands at once. Raises ValueError for a value that is not finite, a negative
     speed, a release below the ground, or a flight longer than MAX_FLIGHT_S.
     """
-    values = (*launch.position, launch.speed, launch.heading_deg, launch.launch_angle_deg, launch.bank_deg)
+    values = (
+        *launch.position, launch.speed, launch.heading_deg, launch.launch_angle_deg, launch.bank_deg, launch.spin_rad_s,
+    )
     if not all(math.isfinite(value) for value in values):
         raise ValueError("the launch holds a value that is not finite")
     if launch.speed < 0.0:
         raise ValueError(f"the launch speed {launch.speed} m/s is negative")
     if launch.position[2] < 0.0:
         raise ValueError(f"the release height {launch.position[2]} m lies below the ground")
+    precessing = (
+        disc is not None and launch.spin_rad_s != 0.0 and disc.inertia_kg_m2 > 0.0
+        and (disc.pitch_0 != 0.0 or disc.pitch_slope != 0.0)
+    )
     if disc is None:
-        model, acceleration = BALLISTIC_MODEL, ballistic_acceleration
+        model = BALLISTIC_MODEL
+
+        def derivative(state: State) -> State:
+            """Returns the rate of change of state under gravity alone."""
+            return (*state[3:6], *ballistic_acceleration(state[3:6]), 0.0, 0.0, 0.0)
     else:
-        normal = disc_normal(launch)
         model = AERO_MODEL
 
-        def acceleration(velocity: Vector) -> Vector:
-            """Returns the acceleration of the disc with its release attitude at velocity."""
-            return aero_acceleration(velocity, normal, disc)
+        def derivative(state: State) -> State:
+            """Returns the rate of change of state under gravity, lift, drag and precession."""
+            velocity, normal = state[3:6], state[6:9]
+            turn = precession_rate(velocity, normal, disc, launch.spin_rad_s) if precessing else (0.0, 0.0, 0.0)
+            return (*velocity, *aero_acceleration(velocity, normal, disc), *turn)
 
     start = tuple(float(v) for v in launch.position)
-    position, velocity = start, initial_velocity(launch)
-    times, positions = [0.0], [start]
+    state = (*start, *initial_velocity(launch), *disc_normal(launch))
+    times, positions, normals = [0.0], [start], [state[6:9]]
     max_height = start[2]
     steps = 0
     landed_at = None
-    if position[2] <= 0.0 and velocity[2] <= 0.0:
-        landed_at = (0.0, position)
+    if state[2] <= 0.0 and state[5] <= 0.0:
+        landed_at = (0.0, start)
     while landed_at is None:
         if steps * STEP_S >= MAX_FLIGHT_S:
             raise ValueError(f"the flight lasts longer than {MAX_FLIGHT_S:g} s")
-        next_position, next_velocity = _step(position, velocity, STEP_S, acceleration)
-        max_height = max(max_height, _peak(position[2], velocity[2], next_position[2], next_velocity[2], STEP_S))
-        if next_position[2] <= 0.0:
-            fraction = _descent_time(position[2], velocity[2], next_position[2], STEP_S) / STEP_S
+        following = _rk4(state, STEP_S, derivative)
+        if precessing:
+            following = _normalized(following)
+        max_height = max(max_height, _peak(state[2], state[5], following[2], following[5], STEP_S))
+        if following[2] <= 0.0:
+            fraction = _descent_time(state[2], state[5], following[2], STEP_S) / STEP_S
             contact = (
-                position[0] + fraction * (next_position[0] - position[0]),
-                position[1] + fraction * (next_position[1] - position[1]),
+                state[0] + fraction * (following[0] - state[0]),
+                state[1] + fraction * (following[1] - state[1]),
                 0.0,
             )
             landed_at = ((steps + fraction) * STEP_S, contact)
             break
-        position, velocity = next_position, next_velocity
+        state = following
         steps += 1
         if steps % STEPS_PER_SAMPLE == 0:
             times.append(steps * STEP_S)
-            positions.append(position)
+            positions.append(state[:3])
+            normals.append(state[6:9])
     flight_time, landing = landed_at
     if flight_time > 0.0:
         # Leaves out a regular sample that lies too close before the landing to tell them apart.
         if len(times) > 1 and flight_time - times[-1] < MIN_LANDING_GAP_S:
             times.pop()
             positions.pop()
+            normals.pop()
         times.append(float(flight_time))
         positions.append(landing)
+        normals.append(state[6:9])
     return Flight(
         model=model,
         times_s=tuple(times),
         positions=tuple(positions),
+        normals=tuple(normals),
         landing=landing,
         flight_time_s=float(flight_time),
         distance_m=float(math.hypot(landing[0] - start[0], landing[1] - start[1])),

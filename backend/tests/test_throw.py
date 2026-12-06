@@ -149,6 +149,26 @@ class ReleaseOfTest(unittest.TestCase):
             throw.release_of(recording, 0.25, [(3.0, 8.0), (2.0, 12.0)])
 
 
+class DiscSpinTest(unittest.TestCase):
+    def test_the_spin_is_ten_times_the_hand_turn_within_its_limits(self) -> None:
+        self.assertEqual(-60.0, throw.disc_spin(-6.0))
+        self.assertEqual(60.0, throw.disc_spin(6.0))
+        self.assertEqual(-throw.MIN_SPIN, throw.disc_spin(-1.0))
+        self.assertEqual(-throw.MAX_SPIN, throw.disc_spin(-16.6))
+
+    def test_a_turn_too_small_for_its_sign_spins_clockwise(self) -> None:
+        self.assertEqual(-throw.MIN_SPIN, throw.disc_spin(0.2))
+        self.assertEqual(-throw.MIN_SPIN, throw.disc_spin(0.0))
+
+    def test_the_spin_comes_from_the_hand_turn_and_reaches_the_launch(self) -> None:
+        gesture = synthetic.Gesture(speed=4.0, turn_rate=-6.0, neutral_pose=TILTED)
+        result = throw.release_of(synthetic.recording(gesture, synthetic.calibration(gesture, 0.0)), 0.0)
+
+        self.assertAlmostEqual(-6.0, result.hand_turn_rad_s, delta=0.01)
+        self.assertAlmostEqual(-60.0, result.spin_rad_s, delta=0.1)
+        self.assertEqual(result.spin_rad_s, throw.launch_of(result, (0.0, 0.0), 0.0, 1.0).spin_rad_s)
+
+
 class LaunchOfTest(unittest.TestCase):
     def release(self, direction_vs_aim_deg: float) -> throw.ThrowRelease:
         """Returns a release with the direction and fixed other values."""

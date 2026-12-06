@@ -155,6 +155,8 @@ def answer(
             "bankVsGripDeg": result.bank_vs_grip_deg,
             "peakTimeMs": result.peak_time_ms,
             "effectiveTimeMs": result.effective_time_ms,
+            "handTurnRadS": result.hand_turn_rad_s,
+            "spinRadS": result.spin_rad_s,
         },
         "flight": {
             "model": path.model,

@@ -18,6 +18,15 @@ INVALID = "invalidRecording"
 UNCALIBRATED = "uncalibrated"
 UNUSABLE = "unusableMotion"
 TOO_SMALL = "tooSmall"
+# The disc's spin in rad/s per rad/s of the hand's turn about the disc's axis.
+SPIN_PER_HAND_TURN = 10.0
+# The smallest and the largest spin of the disc in rad/s.
+MIN_SPIN = 30.0
+MAX_SPIN = 100.0
+# The smallest hand turn in rad/s whose sign sets the spin's direction.
+MIN_HAND_TURN = 0.5
+# The spin's direction for a smaller hand turn: clockwise seen from above, as a right-handed backhand.
+DEFAULT_SPIN_SIGN = -1.0
 
 
 class Rejected(ValueError):
@@ -37,7 +46,9 @@ class ThrowRelease:
     effective release, both in m/s; virtual_speed is the disc's release speed in m/s mapped from
     the peak speed. direction_vs_aim_deg is positive to the left of the aim, launch_angle_deg is
     above the horizontal, and bank_vs_grip_deg is positive with the right edge down. peak_time_ms
-    and effective_time_ms are relative to the key-up.
+    and effective_time_ms are relative to the key-up. hand_turn_rad_s is the hand's turn rate about
+    the disc's axis and spin_rad_s the disc's spin, both in rad/s and positive counterclockwise seen
+    from the disc's upper face.
     """
 
     alpha: float
@@ -49,6 +60,18 @@ class ThrowRelease:
     bank_vs_grip_deg: float
     peak_time_ms: float
     effective_time_ms: float
+    hand_turn_rad_s: float = 0.0
+    spin_rad_s: float = 0.0
+
+
+def disc_spin(hand_turn_rad_s: float) -> float:
+    """Returns the disc's spin in rad/s from the hand's turn rate about the disc's axis in rad/s.
+
+    The spin is SPIN_PER_HAND_TURN times the turn, kept between MIN_SPIN and MAX_SPIN, in the turn's
+    direction, or in DEFAULT_SPIN_SIGN's for a turn below MIN_HAND_TURN.
+    """
+    sign = math.copysign(1.0, hand_turn_rad_s) if abs(hand_turn_rad_s) >= MIN_HAND_TURN else DEFAULT_SPIN_SIGN
+    return sign * min(max(abs(hand_turn_rad_s) * SPIN_PER_HAND_TURN, MIN_SPIN), MAX_SPIN)
 
 
 def release_of(recording: object, alpha: float, knots=power.ENHANCED_KNOTS) -> ThrowRelease:
@@ -77,7 +100,10 @@ def release_of(recording: object, alpha: float, knots=power.ENHANCED_KNOTS) -> T
         estimate = release.estimate(recording, reference=(grip["x"], grip["y"], grip["z"], grip["w"]), alpha=alpha)
     except ValueError as error:
         raise Rejected(UNUSABLE, str(error)) from error
-    values = (estimate.peak_speed, estimate.speed, estimate.direction_deg, estimate.launch_angle_deg, estimate.bank_deg)
+    values = (
+        estimate.peak_speed, estimate.speed, estimate.direction_deg, estimate.launch_angle_deg, estimate.bank_deg,
+        estimate.hand_turn_rad_s,
+    )
     if not all(value is None or math.isfinite(value) for value in values):
         raise Rejected(UNUSABLE, "the motion gives a speed or an angle that is not finite")
     virtual_speed = power.virtual_speed(estimate.peak_speed, knots)
@@ -101,6 +127,8 @@ def release_of(recording: object, alpha: float, knots=power.ENHANCED_KNOTS) -> T
         bank_vs_grip_deg=estimate.bank_deg,
         peak_time_ms=estimate.peak_time_ms,
         effective_time_ms=estimate.effective_time_ms,
+        hand_turn_rad_s=estimate.hand_turn_rad_s,
+        spin_rad_s=disc_spin(estimate.hand_turn_rad_s),
     )
 
 
@@ -110,7 +138,7 @@ def launch_of(
     """Returns the launch of a release from the tee, toward the forward heading, at the release height.
 
     The launch heading is the forward heading plus the direction against the aim, in [-180, 180),
-    and the disc's bank is the release's bank against the grip.
+    and the disc's bank and spin are the release's.
     """
     heading = (forward_heading_deg + throw_release.direction_vs_aim_deg + 180.0) % 360.0 - 180.0
     return flight.Launch(
@@ -119,4 +147,5 @@ def launch_of(
         heading_deg=heading,
         launch_angle_deg=throw_release.launch_angle_deg,
         bank_deg=throw_release.bank_vs_grip_deg,
+        spin_rad_s=throw_release.spin_rad_s,
     )

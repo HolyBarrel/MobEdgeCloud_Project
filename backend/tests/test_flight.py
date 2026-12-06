@@ -10,6 +10,7 @@ Usage:
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import unittest
 
@@ -145,7 +146,7 @@ class AeroFlightTest(unittest.TestCase):
                 aero = flight.simulate(launch, NO_AIR)
                 plain = flight.simulate(launch, None)
 
-                self.assertEqual("aero-1", aero.model)
+                self.assertEqual(flight.AERO_MODEL, aero.model)
                 self.assertEqual("ballistic-1", plain.model)
                 self.assertEqual(plain.times_s, aero.times_s)
                 for a, b in zip(aero.positions, plain.positions):
@@ -155,7 +156,7 @@ class AeroFlightTest(unittest.TestCase):
     def test_a_flat_disc_thrown_forward_stays_on_the_forward_line(self) -> None:
         path = flight.simulate(flight.Launch((0.0, 0.0, 1.0), 20.0, 0.0, 8.0))
 
-        self.assertEqual("aero-1", path.model)
+        self.assertEqual(flight.AERO_MODEL, path.model)
         self.assertTrue(all(abs(y) < 1e-12 for _, y, _ in path.positions))
 
     def test_opposite_banks_curve_toward_the_lowered_edge_as_mirror_images(self) -> None:
@@ -213,6 +214,58 @@ class AeroFlightTest(unittest.TestCase):
                                  (pitched, (0.0, -math.sin(math.radians(20.0)), math.cos(math.radians(20.0))))):
             for a, e in zip(actual, expected):
                 self.assertAlmostEqual(e, a, delta=1e-12)
+
+
+
+def lateral(speed: float = 20.0, spin: float = -60.0, disc: flight.Disc = flight.DRIVER) -> tuple[float, float, flight.Flight]:
+    """Returns the rightmost y, the landing's y and the flight of a flat throw forward at 8 degrees."""
+    path = flight.simulate(flight.Launch((0.0, 0.0, 1.0), speed, 0.0, 8.0, 0.0, spin), disc)
+    return min(y for _, y, _ in path.positions), path.landing[1], path
+
+
+class TurnAndFadeTest(unittest.TestCase):
+    def test_without_a_pitching_moment_the_spin_changes_nothing(self) -> None:
+        steady = dataclasses.replace(flight.DRIVER, pitch_0=0.0, pitch_slope=0.0)
+        spinning = flight.simulate(flight.Launch((0.0, 0.0, 1.0), 20.0, 10.0, 8.0, -20.0, -60.0), steady)
+        still = flight.simulate(flight.Launch((0.0, 0.0, 1.0), 20.0, 10.0, 8.0, -20.0), steady)
+
+        self.assertEqual(still.positions, spinning.positions)
+
+    def test_a_flat_right_handed_backhand_turns_right_early_and_fades_left_late(self) -> None:
+        rightmost, landing, path = lateral()
+        turned_at = path.times_s[[y for _, y, _ in path.positions].index(rightmost)]
+
+        self.assertLess(rightmost, -0.1)
+        self.assertLess(turned_at, path.flight_time_s - 0.3)
+        self.assertGreater(landing, rightmost + 1.0)
+        self.assertGreater(landing, 0.0)
+
+    def test_a_faster_throw_turns_more(self) -> None:
+        self.assertLess(lateral(speed=24.0)[0], lateral(speed=20.0)[0])
+        self.assertLess(lateral(speed=20.0)[0], lateral(speed=16.0)[0])
+
+    def test_more_spin_flies_straighter(self) -> None:
+        def spread(spin: float) -> float:
+            rightmost, _, path = lateral(spin=spin)
+            return max(y for _, y, _ in path.positions) - rightmost
+
+        self.assertLess(spread(-90.0), spread(-40.0))
+
+    def test_the_opposite_spin_mirrors_the_flight(self) -> None:
+        _, _, clockwise = lateral(spin=-60.0)
+        _, _, counterclockwise = lateral(spin=60.0)
+
+        for (x1, y1, z1), (x2, y2, z2) in zip(clockwise.positions, counterclockwise.positions):
+            self.assertAlmostEqual(x1, x2, delta=1e-9)
+            self.assertAlmostEqual(y1, -y2, delta=1e-9)
+            self.assertAlmostEqual(z1, z2, delta=1e-9)
+
+    def test_the_disc_normal_stays_a_unit_vector(self) -> None:
+        _, _, path = lateral(speed=24.0)
+
+        self.assertEqual(len(path.positions), len(path.normals))
+        for normal in path.normals:
+            self.assertAlmostEqual(1.0, math.sqrt(sum(c * c for c in normal)), delta=1e-12)
 
 
 if __name__ == "__main__":

@@ -166,6 +166,13 @@ class ReleaseTest(unittest.TestCase):
 
         np.testing.assert_allclose(result.velocity, (0.0, 4.0, 0.0), atol=4.0 * SPEED_TOLERANCE)
 
+    def test_the_hand_turn_is_the_turn_rate_about_the_disc_axis(self) -> None:
+        turning = self.estimate(reference=TILTED, turn_rate=-6.0, direction_deg=30.0, neutral_pose=TILTED)
+        still = self.estimate(reference=TILTED, direction_deg=30.0, neutral_pose=TILTED)
+
+        self.assertAlmostEqual(-6.0, turning.hand_turn_rad_s, delta=0.01)
+        self.assertAlmostEqual(0.0, still.hand_turn_rad_s, delta=0.01)
+
     def test_the_bank_is_measured_against_the_reference(self) -> None:
         right_edge_down = self.estimate(reference=TILTED, bank_deg=20.0, direction_deg=30.0, neutral_pose=TILTED)
         left_edge_down = self.estimate(reference=TILTED, bank_deg=-15.0, direction_deg=30.0, neutral_pose=TILTED)

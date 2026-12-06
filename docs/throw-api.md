@@ -80,10 +80,12 @@ Status 200, with a JSON body. The trajectory is shortened to three samples and t
     "launchAngleDeg": 14.0,
     "bankVsGripDeg": -21.5,
     "peakTimeMs": -80.0,
-    "effectiveTimeMs": -60.0
+    "effectiveTimeMs": -60.0,
+    "handTurnRadS": -6.2,
+    "spinRadS": -62.0
   },
   "flight": {
-    "model": "aero-1",
+    "model": "aero-2",
     "launchHeadingDeg": 8.0,
     "sampleIntervalMs": 20,
     "samples": [[0.0, 0.0, 0.0, 1.0], [0.02, 0.336, 0.047, 1.083], [0.04, 0.672, 0.094, 1.161], [1.0557, 17.732, 2.492, 0.0]],
@@ -107,6 +109,8 @@ Status 200, with a JSON body. The trajectory is shortened to three samples and t
 | `release.launchAngleDeg` | The angle of the throw above the horizontal, in degrees. |
 | `release.bankVsGripDeg` | The disc's tilt about the launch direction against the grip, in degrees, positive with the right edge down. |
 | `release.peakTimeMs`, `release.effectiveTimeMs` | When the speed peaked and when the effective release lies, in ms relative to the recording's `releaseTimeNs` (the key-up), at most 0. |
+| `release.handTurnRadS` | The phone's turn rate about the disc's axis at the effective release, in rad/s, positive counterclockwise seen from the disc's upper face; a right-handed backhand turns clockwise. |
+| `release.spinRadS` | The disc's spin in rad/s: 10 times the hand's turn, kept between 30 and 100 rad/s, in the turn's direction, or clockwise for a turn below 0.5 rad/s. |
 | `flight.model` | The name and version of the flight model. |
 | `flight.launchHeadingDeg` | `forwardHeadingDeg` plus `directionVsAimDeg`, in degrees in [−180, 180). |
 | `flight.samples` | The trajectory: `[t, x, y, z]` every `sampleIntervalMs` from the release, then the landing, which is at least 1 ms after the sample before it; a regular sample closer to the landing is left out. `t` is in s from the release, rounded to 0.1 ms, and the positions in m, rounded to 1 mm. |
@@ -122,14 +126,18 @@ Status 200, with a JSON body. The trajectory is shortened to three samples and t
   heading lies further to the left. The flight leaves the tee at `forwardHeadingDeg` plus the
   throw's direction against the aim. On the driving range the tee is the origin and the forward
   heading 0, so x points forward and y to the left.
-- `flight.model` `aero-1` adds lift and drag to gravity (9.80665 m/s²) for one disc, `driver-1`:
+- `flight.model` `aero-2` adds lift, drag and the disc's precession to gravity (9.80665 m/s²) for one disc, `driver-1`:
   175 g and 21.1 cm across, in air of 1.225 kg/m³. The disc keeps its attitude from the release:
   its plane holds the launch direction and is tilted about it by the bank. At an angle of attack α
   in rad, the angle between the velocity and the disc's plane, the lift coefficient is
   0.09 + 1.8 α and the drag coefficient 0.07 + 2.5 (α + 3°)². Lift acts at right angles to the
-  velocity toward the disc's upper face, so a banked disc curves toward its lowered edge. The
-  coefficients are estimates, not measurements of a golf disc. `ballistic-1`, gravity alone,
-  remains in the code as the tests' baseline.
+  velocity toward the disc's upper face, so a banked disc curves toward its lowered edge. The disc's
+  pitching moment, nose-up positive with the coefficient −0.02 + 0.3 α, turns its axis by
+  gyroscopic precession at the moment divided by its spin's angular momentum (moment of inertia
+  0.0014 kg·m²). For a clockwise spin, a nose-down moment at high speed lowers the right edge (the
+  turn) and a nose-up moment at low speed the left edge (the fade). The coefficients are estimates,
+  not measurements of a golf disc. `ballistic-1`, gravity alone, remains in the code as the tests'
+  baseline.
 - The server's times come from its own clock. They are never compared with the phone's clocks.
 
 ## Errors

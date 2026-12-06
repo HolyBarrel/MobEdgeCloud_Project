@@ -110,11 +110,13 @@ class ThrowApiTest(unittest.TestCase):
                 "bankVsGripDeg": expected.bank_vs_grip_deg,
                 "peakTimeMs": expected.peak_time_ms,
                 "effectiveTimeMs": expected.effective_time_ms,
+                "handTurnRadS": expected.hand_turn_rad_s,
+                "spinRadS": expected.spin_rad_s,
             },
             answer["release"],
         )
         path = flight.simulate(throw.launch_of(expected, (0.0, 0.0), 0.0, 1.0))
-        self.assertEqual("aero-1", answer["flight"]["model"])
+        self.assertEqual(flight.AERO_MODEL, answer["flight"]["model"])
         self.assertEqual(expected.direction_vs_aim_deg, answer["flight"]["launchHeadingDeg"])
         self.assertEqual(path.distance_m, answer["flight"]["distanceM"])
         self.assertEqual(path.flight_time_s, answer["flight"]["flightTimeS"])

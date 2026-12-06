@@ -63,7 +63,7 @@ import sapienz.allison.disclab.ui.theme.DiscLabTheme
 
 /**
  * Renders [state] and forwards button taps to [onCalibrate], [onAimAgain], [onArm], [onDisarm],
- * [onFindEdge], [onSendAgain], [onExport] and [onSendNewestExport], the export switch to
+ * [onFindEdge], [onPlay], [onSendAgain], [onExport] and [onSendNewestExport], the export switch to
  * [onExportEnabledChange] and a saved edge address to [onEdgeAddressSave].
  */
 @Composable
@@ -75,6 +75,7 @@ fun MainScreen(
     onDisarm: () -> Unit,
     onEdgeAddressSave: (String) -> Unit,
     onFindEdge: () -> Unit,
+    onPlay: () -> Unit,
     onSendAgain: () -> Unit,
     onExportEnabledChange: (Boolean) -> Unit,
     onExport: () -> Unit,
@@ -139,6 +140,9 @@ fun MainScreen(
                 send = state.send,
                 onSave = onEdgeAddressSave,
                 onFind = onFindEdge,
+                // Playing is disabled while recording or finalizing.
+                canPlay = capture.phase == CapturePhase.Idle || capture.phase == CapturePhase.Ready,
+                onPlay = onPlay,
                 onSendAgain = onSendAgain,
             )
         }
@@ -227,8 +231,8 @@ private fun Calibration(state: MainUiState, enabled: Boolean, onCalibrate: () ->
 /**
  * Shows the edge address field, which saves a valid or blank address through [onSave], the find
  * button, which calls [onFind], with the [search]'s progress or result, and the progress or result
- * [send] of the throw sent last, with a button that calls [onSendAgain] after a failed connection or
- * a timeout. Asks for the local network permission when an address is saved or a search is started
+ * [send] of the throw sent last, with a button that calls [onPlay] for a computed throw, enabled
+ * when [canPlay], and one that calls [onSendAgain] after a failed connection or a timeout. Asks for the local network permission when an address is saved or a search is started
  * without it, starts a search once it is granted, and offers to ask again or to open the app's
  * settings while it is missing.
  */
@@ -239,6 +243,8 @@ private fun Edge(
     send: SendState?,
     onSave: (String) -> Unit,
     onFind: () -> Unit,
+    canPlay: Boolean,
+    onPlay: () -> Unit,
     onSendAgain: () -> Unit,
 ) {
     // Restarts from the saved address whenever it changes.
@@ -319,7 +325,12 @@ private fun Edge(
         )
 
         is SendState.Sending -> Text(text = stringResource(R.string.send_sending, send.throwId.take(8), send.address))
-        is SendState.Computed -> Computed(send)
+        is SendState.Computed -> {
+            Computed(send)
+            Button(onClick = onPlay, enabled = canPlay) {
+                Text(text = stringResource(R.string.send_play))
+            }
+        }
         is SendState.Refused -> Text(
             text = stringResource(R.string.send_refused, send.throwId.take(8), send.kind, send.reason),
             color = MaterialTheme.colorScheme.error,
@@ -638,6 +649,7 @@ private fun MainScreenPreview() {
             onDisarm = {},
             onEdgeAddressSave = {},
             onFindEdge = {},
+            onPlay = {},
             onSendAgain = {},
             onExportEnabledChange = {},
             onExport = {},

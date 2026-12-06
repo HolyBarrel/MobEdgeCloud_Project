@@ -73,6 +73,20 @@
     <string name="send_failed">Throw %1$s not computed: %2$s</string>
     <string name="send_failed_file">Nothing sent: %1$s</string>
     <string name="send_again">Send again</string>
+    <string name="send_play">Play flight</string>
+
+    <!-- Playback -->
+    <string name="playback_back">Back</string>
+    <string name="playback_title">Flight of throw %1$s</string>
+    <string name="playback_hint">Tap the range or Play to fly the disc.</string>
+    <string name="playback_flying">%1$.2f s, height %2$.1f m</string>
+    <string name="playback_landed_left">Landed %1$.1f m from the tee, %2$.1f m left of the forward line.</string>
+    <string name="playback_landed_right">Landed %1$.1f m from the tee, %2$.1f m right of the forward line.</string>
+    <string name="playback_landed_on_line">Landed %1$.1f m from the tee, on the forward line.</string>
+    <string name="playback_play">Play</string>
+    <string name="playback_replay">Replay</string>
+    <string name="playback_distance">%1$.1f m</string>
+    <string name="playback_grid">%1$d m</string>
 
     <!-- Last throw -->
     <string name="no_throws_yet">No throws yet.</string>

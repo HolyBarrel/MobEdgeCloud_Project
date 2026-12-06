@@ -1,6 +1,12 @@
 package sapienz.allison.disclab.network
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import java.io.IOException
@@ -106,7 +112,7 @@ data class ReleaseResult(
     val bankVsGripDeg: Double,
 )
 
-/** The flight from the release to the first ground contact. */
+/** The flight from the release to the first ground contact; decoding fails for [samples] that are empty or out of time order. */
 @Serializable
 data class FlightResult(
     /** Horizontal distance from the release point to the landing in m. */
@@ -115,7 +121,37 @@ data class FlightResult(
     val flightTimeS: Double,
     /** Largest height above the ground in m. */
     val maxHeightM: Double,
-)
+    /** The trajectory from the release to the landing, in time order. */
+    val samples: List<FlightSample>,
+) {
+    init {
+        require(samples.isNotEmpty()) { "the flight has no samples" }
+        require(samples.zipWithNext().all { (a, b) -> a.timeS <= b.timeS }) { "the flight's sample times decrease" }
+    }
+}
+
+/**
+ * A point of a flight: the time [timeS] in s from the release and the position [xM], [yM], [zM]
+ * in m in the course's frame (x forward, y to the left, z up, the tee at the origin).
+ */
+@Serializable(with = FlightSampleSerializer::class)
+data class FlightSample(val timeS: Double, val xM: Double, val yM: Double, val zM: Double)
+
+/** Reads and writes a [FlightSample] as the JSON array [t, x, y, z]. */
+object FlightSampleSerializer : KSerializer<FlightSample> {
+    private val values = ListSerializer(Double.serializer())
+
+    override val descriptor: SerialDescriptor = SerialDescriptor("FlightSample", values.descriptor)
+
+    override fun deserialize(decoder: Decoder): FlightSample {
+        val sample = decoder.decodeSerializableValue(values)
+        require(sample.size == 4) { "a flight sample has 4 values, not ${sample.size}" }
+        return FlightSample(sample[0], sample[1], sample[2], sample[3])
+    }
+
+    override fun serialize(encoder: Encoder, value: FlightSample) =
+        encoder.encodeSerializableValue(values, listOf(value.timeS, value.xM, value.yM, value.zM))
+}
 
 /** The server's durations in ms on its own clock: the motion analysis, the flight and the whole request. */
 @Serializable

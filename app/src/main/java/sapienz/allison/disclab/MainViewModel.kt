@@ -86,6 +86,8 @@ data class MainUiState(
     val search: SearchState? = null,
     /** Progress or result of the throw sent last; null before the first. */
     val send: SendState? = null,
+    /** The computed throw on the playback screen; null while the screen is closed. */
+    val playback: SendState.Computed? = null,
 )
 
 /** Progress or result of a search for the edge PC on the local network. */
@@ -241,8 +243,9 @@ class MainViewModel(
     /** Disarms capture. */
     fun onDisarm() = handle(CaptureEvent.Disarm)
 
-    /** Applies [key]; returns true when the key is consumed. */
+    /** Applies [key]; returns true when the key is consumed. Ignores and doesn't consume it while the playback screen is open. */
     fun onThrowKey(key: ThrowKey): Boolean {
+        if (_uiState.value.playback != null) return false
         val consumed = CaptureMachine.consumesThrowKey(_uiState.value.capture.phase)
         handle(key)
         return consumed
@@ -301,6 +304,17 @@ class MainViewModel(
             _uiState.update { it.copy(search = state) }
         }
     }
+
+    /** Opens the playback of the computed throw on screen; does nothing without one or while a throw is recorded or finalized. */
+    fun onPlaybackOpen() {
+        val state = _uiState.value
+        val computed = state.send as? SendState.Computed ?: return
+        if (state.capture.phase is CapturePhase.Recording || state.capture.phase is CapturePhase.Finalizing) return
+        _uiState.update { it.copy(playback = computed) }
+    }
+
+    /** Closes the playback screen. */
+    fun onPlaybackClose() = _uiState.update { it.copy(playback = null) }
 
     /** Sends the request of the throw sent last again after a failed connection or a timeout; does nothing otherwise. */
     fun onSendAgain() {

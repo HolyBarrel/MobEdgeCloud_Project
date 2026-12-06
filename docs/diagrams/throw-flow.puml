@@ -1,0 +1,70 @@
+@startuml throw-flow
+title DiscLab: one throw on the driving range, end to end
+
+skinparam shadowing false
+skinparam responseMessageBelowArrow true
+skinparam sequenceMessageAlign center
+
+actor Player
+participant "MainActivity\n(Android events)" as Activity
+participant "MainViewModel\n(state holder)" as ViewModel
+participant "SensorRecorder\n(sensor thread)" as Recorder
+participant "OkHttpThrowClient\n(HTTP)" as Client
+participant "server.py\n(edge PC)" as Server
+participant "PlaybackScreen\n(top-down view)" as Playback
+
+== The app starts ==
+ViewModel -> Server : NsdEdgeFinder: mDNS search for _disclab._tcp
+Server --> ViewModel : announcement: the PC's address and port
+note right of ViewModel : saved as the edge address
+
+== Press and release ==
+Player -> Activity : taps "Arm capture", presses volume-down
+Activity -> ViewModel : onThrowKey(Down)
+ViewModel -> Recorder : beginGesture()
+note right of Recorder : the pre-roll and new samples\ngo into the gesture log
+Player -> Activity : lets go of volume-down
+Activity -> ViewModel : onThrowKey(Up)
+note over ViewModel : the key-up is the recorded release
+ViewModel -> ViewModel : start the tail timer (250 ms)
+
+== Capture ==
+ViewModel -> Recorder : finishGesture()
+Recorder --> ViewModel : samples of each stream
+ViewModel -> ViewModel : build the recording (format 2)\nand its JSON text
+
+== Send ==
+ViewModel -> ViewModel : freeze the request: the recording,\nalpha 0.25, the Enhanced knots, the tee
+ViewModel -> Client : post(/v1/throws, request)
+note over ViewModel : SendState.Sending
+Client -> Server : POST /v1/throws
+Server -> Server : validate, estimate the release at alpha,\nmap the peak speed through the knots
+Server -> Server : simulate the ballistic flight\n(20 ms samples and the landing)
+Server --> Client : 200: release, flight, server timings
+Client --> ViewModel : answer
+ViewModel --> Activity : SendState.Computed: the result,\nthe round trip and the release-to-result time
+Activity --> Player : shows the distance, speeds, angles and timings
+
+== Instead of a result ==
+note over ViewModel, Server
+  A refusal (422 or 400) shows its reason and is never sent again.
+  A timeout or a failed connection offers "Send again",
+  which posts the same frozen request again.
+end note
+
+== Playback ==
+Player -> Activity : taps "Play flight"
+Activity -> ViewModel : onPlaybackOpen()
+ViewModel --> Activity : uiState.playback
+Activity -> Playback : shows the range, the tee\nand the forward line
+Player -> Playback : taps the range or Play
+Playback -> Playback : moves the disc by the sample times,\ninterpolated, and draws its path
+Playback --> Player : landing marker with the distance
+Player -> Playback : taps Replay
+Playback -> Playback : flies the same trajectory again
+note right of Playback : nothing is sent again
+Player -> Playback : Back
+Playback -> ViewModel : onPlaybackClose()
+ViewModel --> Activity : main screen, capture still armed
+
+@enduml

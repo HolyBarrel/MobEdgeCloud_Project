@@ -2,6 +2,7 @@ package sapienz.allison.disclab
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -94,7 +95,8 @@ class MainViewModelTest {
         {"apiVersion":1,"throwId":"$throwId","tier":"edge",
          "release":{"alpha":0.25,"peakSpeedMps":4.37,"virtualSpeedMps":17.481,"directionVsAimDeg":8.0,
           "launchAngleDeg":14.0,"bankVsGripDeg":-21.5},
-         "flight":{"distanceM":17.906,"flightTimeS":1.0557,"maxHeightM":1.912},
+         "flight":{"distanceM":17.906,"flightTimeS":1.0557,"maxHeightM":1.912,
+          "samples":[[0.0,0.0,0.0,1.0],[0.5,8.4,1.2,1.9],[1.0557,17.732,2.492,0.0]]},
          "timings":{"motionMs":3.73,"flightMs":0.8,"totalMs":5.72}}
     """.trimIndent()
 
@@ -1008,6 +1010,66 @@ class MainViewModelTest {
         viewModel.onEdgeAddressSave("  ")
         advanceUntilIdle()
         assertEquals("", viewModel.uiState.value.edgeAddress)
+    }
+
+    /** Returns a view model with the edge address set and the answer to its captured mock throw computed. */
+    private fun TestScope.computedThrow(client: FakeThrowClient): MainViewModel {
+        val viewModel = viewModel(recorderWithSamples(), settings = FakeSettings(edge), client = client)
+        runCurrent()
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        client.answer(0, 200, computedAnswer("mock-id"))
+        advanceUntilIdle()
+        return viewModel
+    }
+
+    @Test
+    fun thePlaybackOpensWithTheComputedThrowAndClosesBackToTheArmedCapture() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = computedThrow(client)
+        val computed = viewModel.send as SendState.Computed
+
+        viewModel.onPlaybackOpen()
+        assertSame(computed, viewModel.uiState.value.playback)
+        assertEquals(3, computed.result.flight.samples.size)
+
+        viewModel.onPlaybackClose()
+        viewModel.onPlaybackOpen()
+        viewModel.onPlaybackClose()
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.playback)
+        assertEquals(CapturePhase.Ready, viewModel.capture.phase)
+        assertEquals(1, client.requests.size)
+    }
+
+    @Test
+    fun volumeDownIsNotAThrowWhileThePlaybackShows() = runTest {
+        val viewModel = computedThrow(FakeThrowClient())
+        viewModel.onPlaybackOpen()
+
+        val consumed = viewModel.onThrowKey(ThrowKey.Down(5_000, repeatCount = 0))
+
+        assertFalse(consumed)
+        assertEquals(CapturePhase.Ready, viewModel.capture.phase)
+    }
+
+    @Test
+    fun thePlaybackOpensOnlyForAComputedThrowAndNotDuringAThrow() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = viewModel(recorderWithSamples(), settings = FakeSettings(edge), client = client)
+        runCurrent()
+        viewModel.onPlaybackOpen()
+        assertNull(viewModel.uiState.value.playback)
+
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        client.answer(0, 200, computedAnswer("mock-id"))
+        advanceUntilIdle()
+        viewModel.onThrowKey(ThrowKey.Down(5_000, repeatCount = 0))
+        viewModel.onPlaybackOpen()
+
+        assertNull(viewModel.uiState.value.playback)
     }
 
     @Test

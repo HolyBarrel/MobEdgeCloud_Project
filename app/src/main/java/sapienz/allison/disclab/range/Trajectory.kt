@@ -1,0 +1,33 @@
+package sapienz.allison.disclab.range
+
+import sapienz.allison.disclab.network.FlightSample
+
+/** A flight's [samples], in time order, as positions of the disc at any time. */
+class Trajectory(val samples: List<FlightSample>) {
+    init {
+        require(samples.isNotEmpty()) { "a trajectory needs a sample" }
+    }
+
+    /** Time in s from the release to the landing. */
+    val endS: Double get() = samples.last().timeS
+
+    /**
+     * Returns the disc's position at [timeS] s from the release: interpolated linearly between the
+     * two samples around it, the first sample before it and the last one after the landing.
+     */
+    fun positionAt(timeS: Double): FlightSample {
+        val first = samples.first()
+        val last = samples.last()
+        if (timeS <= first.timeS) return first
+        if (timeS >= last.timeS) return last
+        // The first sample later than timeS, which has one before it at or before timeS.
+        val next = samples.indexOfFirst { it.timeS > timeS }
+        val a = samples[next - 1]
+        val b = samples[next]
+        val f = (timeS - a.timeS) / (b.timeS - a.timeS)
+        return FlightSample(timeS, a.xM + f * (b.xM - a.xM), a.yM + f * (b.yM - a.yM), a.zM + f * (b.zM - a.zM))
+    }
+
+    /** Returns the path flown by [timeS] s from the release: the samples before it and the position at it. */
+    fun pathUntil(timeS: Double): List<FlightSample> = samples.takeWhile { it.timeS < timeS } + positionAt(timeS)
+}

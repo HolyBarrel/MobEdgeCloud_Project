@@ -41,11 +41,15 @@ import sapienz.allison.disclab.capture.SensorRecorder
 import sapienz.allison.disclab.capture.ThrowKey
 import sapienz.allison.disclab.network.NsdEdgeFinder
 import sapienz.allison.disclab.network.OkHttpThrowClient
+import sapienz.allison.disclab.range.PlaybackScreen
 import sapienz.allison.disclab.settings.PreferencesSettingsStore
 import sapienz.allison.disclab.settings.settingsDataStore
 import sapienz.allison.disclab.ui.theme.DiscLabTheme
 
-/** Hosts [MainScreen], [AimScreen] and [GripScreen] and forwards key, lifecycle and focus events to [MainViewModel]. */
+/**
+ * Hosts [MainScreen], [AimScreen], [GripScreen] and [PlaybackScreen] and forwards key, lifecycle and
+ * focus events to [MainViewModel].
+ */
 class MainActivity : ComponentActivity() {
     /**
      * ViewModel created with a [SensorRecorder], a [FileRecordingStore], the settings and an
@@ -96,6 +100,7 @@ class MainActivity : ComponentActivity() {
                 val calibrated = state.aim != null || state.grip != null
                 LaunchedEffect(armed, step != null, calibrated) { holdWindow(armed, step != null, calibrated) }
                 if (step != null || state.aim != null) FrameTicks(onFrame = viewModel::onFrame)
+                val playback = state.playback
                 if (step != null) {
                     when (step.kind) {
                         StepKind.AIM -> AimScreen(
@@ -111,6 +116,8 @@ class MainActivity : ComponentActivity() {
                             onCancel = viewModel::onStepCancel,
                         )
                     }
+                } else if (playback != null) {
+                    PlaybackScreen(computed = playback, onBack = viewModel::onPlaybackClose)
                 } else {
                     Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
                         MainScreen(
@@ -121,6 +128,7 @@ class MainActivity : ComponentActivity() {
                             onDisarm = viewModel::onDisarm,
                             onEdgeAddressSave = viewModel::onEdgeAddressSave,
                             onFindEdge = viewModel::onFindEdge,
+                            onPlay = viewModel::onPlaybackOpen,
                             onSendAgain = viewModel::onSendAgain,
                             onExportEnabledChange = viewModel::onExportEnabledChange,
                             onExport = viewModel::onExportLastRecording,

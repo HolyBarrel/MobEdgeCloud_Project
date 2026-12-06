@@ -58,7 +58,12 @@ class ThrowApiTest {
                 launchAngleDeg = 14.0,
                 bankVsGripDeg = -21.5,
             ),
-            flight = FlightResult(distanceM = 17.906, flightTimeS = 1.0557, maxHeightM = 1.912),
+            flight = FlightResult(
+                distanceM = 17.906,
+                flightTimeS = 1.0557,
+                maxHeightM = 1.912,
+                samples = listOf(FlightSample(0.0, 0.0, 0.0, 1.0), FlightSample(1.0557, 17.732, 2.492, 0.0)),
+            ),
             timings = ServerTimings(motionMs = 3.73, flightMs = 0.8, totalMs = 5.72),
         )
 
@@ -95,6 +100,17 @@ class ThrowApiTest {
 
         assertTrue(serverError is Answer.Unreadable && serverError.message.startsWith("HTTP 500: "))
         assertTrue(missingFields is Answer.Unreadable && missingFields.message.startsWith("HTTP 200: "))
+    }
+
+    @Test
+    fun aFlightWithoutUsableSamplesIsUnreadable() {
+        val samples = "[[0.0,0.0,0.0,1.0],[1.0557,17.732,2.492,0.0]]"
+        val broken = listOf("[]", "[[0.0,0.0,1.0],[1.0557,17.732,2.492,0.0]]", "[[1.0557,17.732,2.492,0.0],[0.0,0.0,0.0,1.0]]")
+
+        for (replacement in broken) {
+            val answer = ThrowApi.decode(200, computed.replace(samples, replacement), "mock-id")
+            assertTrue(replacement, answer is Answer.Unreadable)
+        }
     }
 
     @Test

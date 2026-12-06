@@ -27,9 +27,10 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
   - A real gesture was exported and inspected. Repeated keys, release timing and interruptions were checked on the user's phone, except the notification shade (see "Controller and calibration").
 - **Stage 2 (Controller feasibility)** is done and released as **v0.2.0** (5 Dec 2026), through #44–#51 and #53 of the "Stage 2: Controller feasibility" milestone and pull request #52. The closed issues hold the per-issue verification details; "Stage 2 results" below keeps the figures an agent needs.
 - **Stage 3 (Driving range)** is in progress on `feature/stage3-driving-range`. Its milestone, "Stage 3: Driving range", has three batches that each end in one phone session; batch 1 is #56–#58.
-  - #56 is done: the effective release, the Enhanced knots, the ballistic flight and the throw API on the PC.
-  - #57 is implemented and checked on the emulator: the phone finds the PC over mDNS, sends each captured throw to it and shows its result and timings. It stays open until the phone session.
-  - #58 is implemented and checked on the emulator: the returned flight plays on a top-down view of the range. It stays open until the phone session.
+  - Batch 1 (#56–#58) is done, confirmed in the phone session of 6 Dec 2026. The PC computes each throw. The phone finds the PC over mDNS, sends each captured throw, shows its result and timings, and plays the flight on a top-down view. The session's last throws are in `recordings/range1`.
+  - Next is batch 2: lift, drag and bank curvature, the release-speed overlay and the distance tuning of the knots, when the user asks.
+  - For batch 3 the user asked (6 Dec 2026) for real design work on the top view's flight path.
+  - Open: whether a throw that clips the accelerometer should count. The user thinks it should; a clipped recording kept by the server's `--save` will show where the clipping falls.
 - Don't start a later stage unless asked. Implement one issue at a time, and only when asked.
 - The backend is in `backend/`: the Python package `disclab` of pure functions, `backend/report.py`, and `backend/server.py`, which serves the throw API (`docs/throw-api.md`).
 - Tests (JVM unless noted):

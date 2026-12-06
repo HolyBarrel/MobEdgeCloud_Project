@@ -28,9 +28,10 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
 - **Stage 2 (Controller feasibility)** is done and released as **v0.2.0** (5 Dec 2026), through #44–#51 and #53 of the "Stage 2: Controller feasibility" milestone and pull request #52. The closed issues hold the per-issue verification details; "Stage 2 results" below keeps the figures an agent needs.
 - **Stage 3 (Driving range)** is in progress on `feature/stage3-driving-range`. Its milestone, "Stage 3: Driving range", has three batches that each end in one phone session; batch 1 is #56–#58.
   - Batch 1 (#56–#58) is done, confirmed in the phone session of 6 Dec 2026. The PC computes each throw. The phone finds the PC over mDNS, sends each captured throw, shows its result and timings, and plays the flight on a top-down view. The session's last throws are in `recordings/range1`.
-  - Batch 2 is planned as #60–#64, in this order:
+  - Batch 2 is planned as #60–#65, in this order:
     - #61: the `aero-1` flight with lift, drag and bank curvature. Implemented and checked offline; its phone check is in the batch 2 session.
-    - #62: tuning the launch angle and the knots on it.
+    - #65: an assumed turn and fade from spin (`aero-2`), brought forward from Stage 6 at the user's request (6 Dec 2026). The user chose to keep the own `aero-1` rather than a library (flying-discs, FrisPy) for now.
+    - #62: tuning the launch angle and the knots on the final flight shape.
     - #60: hard throws.
     - #63: the release-speed overlay.
     - #64: the sensor-to-formula diagram.
@@ -394,7 +395,7 @@ All on the user's phone, thrown backhand with the right hand; the full tables ar
      - The profile drag, 0.07, suits a thin disc with a sharp rim.
      - The drag grows by 2.5 per rad² from the zero-lift angle, because a sharp-edged plate's normal force tilts back with the angle.
      - The distances are tuned through the launch angle and the knots in #62.
-  3. **Disc behavior** (Stage 6). Wind, then driver, midrange and putter profiles, simplified spin and stability, turn and fade.
+  3. **Disc behavior** (Stage 6). Wind, then driver, midrange and putter profiles, simplified spin and stability, turn and fade. An assumed turn and fade from spin comes earlier, in Stage 3's batch 2 (#65).
   4. **Obstacles and terrain** (Stage 6). An obstacle ends the flight and drops the disc below the contact point, with no bounce.
 - Choose coefficients, the integrator and the timestep within the increment that needs them.
 - Never build advanced rotational physics to compensate for weak sensor input.

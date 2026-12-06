@@ -21,6 +21,7 @@ import socket
 import time
 from typing import Annotated, Any
 
+import ifaddr
 from fastapi import FastAPI, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from zeroconf import IPVersion, ServiceInfo, Zeroconf
@@ -227,13 +228,11 @@ async def post_throw(request: Request) -> Response:
 def addresses() -> list[str]:
     """Returns this computer's IPv4 addresses that a phone on the network can reach.
 
-    The loopback and the link-local (169.254.x.x) addresses are left out.
+    They are the IPv4 addresses of every network interface, without the loopback and the
+    link-local (169.254.x.x) ones.
     """
-    try:
-        found = socket.gethostbyname_ex(socket.gethostname())[2]
-    except OSError:
-        return []
-    return sorted(a for a in set(found) if not a.startswith(("127.", "169.254.")))
+    found = {ip.ip for adapter in ifaddr.get_adapters() for ip in adapter.ips if isinstance(ip.ip, str)}
+    return sorted(a for a in found if not a.startswith(("127.", "169.254.")))
 
 
 def service_info(port: int, address: str, tier: str, computer_name: str) -> ServiceInfo:

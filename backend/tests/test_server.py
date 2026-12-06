@@ -15,6 +15,7 @@ import json
 import math
 import unittest
 import warnings
+from types import SimpleNamespace
 from unittest import mock
 
 from fastapi.testclient import TestClient
@@ -336,11 +337,30 @@ class ThrowApiTest(unittest.TestCase):
         self.assertEqual("application/json", answer.headers["content-type"])
 
 
+def adapters(*addresses) -> list[SimpleNamespace]:
+    """Returns mock network interfaces, one per tuple of addresses, as ifaddr lists them."""
+    return [SimpleNamespace(ips=[SimpleNamespace(ip=a) for a in interface]) for interface in addresses]
+
+
 class AddressesTest(unittest.TestCase):
-    def test_the_addresses_leave_out_the_loopback_and_link_local_ones(self) -> None:
-        found = ("host", [], ["127.0.0.1", "169.254.83.107", "192.168.5.200", "192.168.5.200"])
-        with mock.patch.object(server.socket, "gethostbyname_ex", return_value=found):
+    def test_the_addresses_are_the_interfaces_ipv4_ones_without_loopback_and_link_local(self) -> None:
+        found = adapters(
+            ("127.0.0.1", ("::1", 0, 0)),
+            ("169.254.83.107",),
+            ("192.168.5.200", ("fe80::1", 0, 3)),
+            ("10.0.0.7", "192.168.5.200"),
+        )
+        with mock.patch.object(server.ifaddr, "get_adapters", return_value=found):
+            self.assertEqual(["10.0.0.7", "192.168.5.200"], server.addresses())
+
+    def test_a_hostname_that_resolves_to_loopback_leaves_the_lan_address(self) -> None:
+        found = adapters(("127.0.0.1",), ("192.168.5.200",))
+        with (
+            mock.patch.object(server.socket, "gethostbyname_ex", return_value=("host", [], ["127.0.1.1"])),
+            mock.patch.object(server.ifaddr, "get_adapters", return_value=found),
+        ):
             self.assertEqual(["192.168.5.200"], server.addresses())
+
 
 class AnnouncementTest(unittest.TestCase):
     def test_the_service_holds_the_address_the_port_and_the_api(self) -> None:

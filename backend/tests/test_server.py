@@ -342,6 +342,27 @@ class AddressesTest(unittest.TestCase):
         with mock.patch.object(server.socket, "gethostbyname_ex", return_value=found):
             self.assertEqual(["192.168.5.200"], server.addresses())
 
+class AnnouncementTest(unittest.TestCase):
+    def test_the_service_holds_the_address_the_port_and_the_api(self) -> None:
+        info = server.service_info(8000, "192.168.1.53", "edge", "DESKTOP-AB12")
+
+        self.assertEqual("_disclab._tcp.local.", info.type)
+        self.assertEqual("DiscLab on DESKTOP-AB12._disclab._tcp.local.", info.name)
+        self.assertEqual("DESKTOP-AB12.local.", info.server)
+        self.assertEqual(["192.168.1.53"], info.parsed_addresses())
+        self.assertEqual(8000, info.port)
+        self.assertEqual({b"api": b"1", b"tier": b"edge", b"path": b"/v1/throws"}, info.properties)
+
+    def test_the_computer_name_becomes_a_short_host_label(self) -> None:
+        long_name = server.service_info(8000, "10.0.0.2", "edge", "Lab's PC.home_lan" + "x" * 60)
+        no_name = server.service_info(8000, "10.0.0.2", "edge", "")
+
+        label = ("Lab-s-PC-home-lan" + "x" * 60)[:40]
+        self.assertEqual(f"DiscLab on {label}._disclab._tcp.local.", long_name.name)
+        self.assertEqual(f"{label}.local.", long_name.server)
+        self.assertEqual("pc.local.", no_name.server)
+
 
 if __name__ == "__main__":
     unittest.main()
+

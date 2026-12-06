@@ -4,10 +4,11 @@ The phone posts a throw recording to /v1/throws, and the server answers with the
 ballistic flight and its own durations. The server keeps no data between requests.
 
 Usage:
-    python backend/server.py [--host HOST] [--port PORT] [--tier TIER]
+    python backend/server.py [--host HOST] [--port PORT] [--tier TIER] [--no-announce]
 
 The host defaults to 0.0.0.0, every network interface, and the port to 8000. On start it prints
-the addresses the phone can use.
+the addresses the phone can use and announces itself on the interface of each of them as a
+DNS-SD service of the type _disclab._tcp, which the app finds over mDNS.
 """
 
 from __future__ import annotations
@@ -15,12 +16,14 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import re
 import socket
 import time
 from typing import Annotated, Any
 
 from fastapi import FastAPI, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from zeroconf import IPVersion, ServiceInfo, Zeroconf
 
 from disclab import flight, power, throw
 
@@ -35,6 +38,10 @@ POSITION_DECIMALS = 3
 MAX_VIRTUAL_SPEED = 100.0
 # The kind of rejection of a request that breaks the API's format.
 BAD_REQUEST = "badRequest"
+# The DNS-SD service type under which the server announces itself on the local network.
+SERVICE_TYPE = "_disclab._tcp.local."
+# The longest part of the computer's name in characters that the announcement keeps.
+MAX_NAME_CHARS = 40
 
 log = logging.getLogger("disclab.server")
 
@@ -229,12 +236,51 @@ def addresses() -> list[str]:
     return sorted(a for a in set(found) if not a.startswith(("127.", "169.254.")))
 
 
+def service_info(port: int, address: str, tier: str, computer_name: str) -> ServiceInfo:
+    """Returns the DNS-SD announcement of the API at address and port.
+
+    The service and its host are named after computer_name, with every character other than a
+    letter, a digit or a hyphen replaced by a hyphen and at most MAX_NAME_CHARS kept. The TXT
+    record holds the API version, the tier and the throw path.
+    """
+    name = re.sub(r"[^A-Za-z0-9-]", "-", computer_name)[:MAX_NAME_CHARS] or "pc"
+    return ServiceInfo(
+        SERVICE_TYPE,
+        f"DiscLab on {name}.{SERVICE_TYPE}",
+        addresses=[socket.inet_aton(address)],
+        port=port,
+        properties={"api": str(API_VERSION), "tier": tier, "path": f"/v{API_VERSION}/throws"},
+        server=f"{name}.local.",
+    )
+
+
+def announce(port: int, phone_addresses: list[str], tier: str) -> list[tuple[Zeroconf, ServiceInfo]]:
+    """Announces the API on the interface of each address in phone_addresses, with that address only.
+
+    Returns each running announcement; an address whose announcement fails is reported and left out.
+    """
+    announcements = []
+    for address in phone_addresses:
+        try:
+            zeroconf = Zeroconf(interfaces=[address], ip_version=IPVersion.V4Only)
+        except OSError as error:
+            print(f"  not announced on {address}: {error}", flush=True)
+            continue
+        info = service_info(port, address, tier, socket.gethostname())
+        zeroconf.register_service(info, allow_name_change=True)
+        print(f"  announced on {address} as {info.name.removesuffix('.' + SERVICE_TYPE)}", flush=True)
+        announcements.append((zeroconf, info))
+    return announcements
+
+
 def main(argv: list[str] | None = None) -> None:
-    """Serves the API until the process is stopped."""
+    """Serves the API until the process is stopped, and announces it while it runs."""
     parser = argparse.ArgumentParser(description="Serves DiscLab's throw API on the local network.")
     parser.add_argument("--host", default="0.0.0.0", help="the interface to listen on (default: all)")
     parser.add_argument("--port", type=int, default=8000, help="the port to listen on (default: 8000)")
     parser.add_argument("--tier", default="edge", help="the tier named in each answer (default: edge)")
+    parser.add_argument("--no-announce", dest="announce", action="store_false",
+                        help="don't announce the server on the local network")
     args = parser.parse_args(argv)
 
     import uvicorn
@@ -242,9 +288,17 @@ def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     app.state.tier = args.tier
     print(f"DiscLab throw API, version {API_VERSION}, tier {args.tier}", flush=True)
-    for address in addresses() if args.host == "0.0.0.0" else [args.host]:
+    phone_addresses = addresses() if args.host == "0.0.0.0" else [args.host]
+    for address in phone_addresses:
         print(f"  phone address: {address}:{args.port}", flush=True)
-    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+    local = [a for a in phone_addresses if not a.startswith("127.")]
+    announcements = announce(args.port, local, args.tier) if args.announce else []
+    try:
+        uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+    finally:
+        for zeroconf, info in announcements:
+            zeroconf.unregister_service(info)
+            zeroconf.close()
 
 
 if __name__ == "__main__":

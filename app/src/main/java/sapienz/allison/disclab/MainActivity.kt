@@ -3,6 +3,8 @@ package sapienz.allison.disclab
 import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.hardware.SensorManager
+import android.net.nsd.NsdManager
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -37,6 +39,7 @@ import sapienz.allison.disclab.capture.DeviceInfo
 import sapienz.allison.disclab.capture.FileRecordingStore
 import sapienz.allison.disclab.capture.SensorRecorder
 import sapienz.allison.disclab.capture.ThrowKey
+import sapienz.allison.disclab.network.NsdEdgeFinder
 import sapienz.allison.disclab.network.OkHttpThrowClient
 import sapienz.allison.disclab.settings.PreferencesSettingsStore
 import sapienz.allison.disclab.settings.settingsDataStore
@@ -45,9 +48,9 @@ import sapienz.allison.disclab.ui.theme.DiscLabTheme
 /** Hosts [MainScreen], [AimScreen] and [GripScreen] and forwards key, lifecycle and focus events to [MainViewModel]. */
 class MainActivity : ComponentActivity() {
     /**
-     * ViewModel created with a [SensorRecorder], a [FileRecordingStore] and the settings on the
-     * application context, an [OkHttpThrowClient], the installed app version, the device's model
-     * and Android version, and the elapsedRealtimeNanos clock.
+     * ViewModel created with a [SensorRecorder], a [FileRecordingStore], the settings and an
+     * [NsdEdgeFinder] on the application context, an [OkHttpThrowClient], the installed app
+     * version, the device's model and Android version, and the elapsedRealtimeNanos clock.
      */
     private val viewModel: MainViewModel by viewModels {
         viewModelFactory {
@@ -61,6 +64,10 @@ class MainActivity : ComponentActivity() {
                     store = FileRecordingStore { appContext.getExternalFilesDir(null) },
                     settings = PreferencesSettingsStore(appContext.settingsDataStore),
                     throwClient = OkHttpThrowClient(),
+                    edgeFinder = NsdEdgeFinder(
+                        nsd = appContext.getSystemService(NsdManager::class.java),
+                        wifi = appContext.getSystemService(WifiManager::class.java),
+                    ),
                     app = AppInfo(
                         versionName = packageInfo.versionName.orEmpty(),
                         versionCode = PackageInfoCompat.getLongVersionCode(packageInfo),
@@ -113,6 +120,7 @@ class MainActivity : ComponentActivity() {
                             onArm = viewModel::onArm,
                             onDisarm = viewModel::onDisarm,
                             onEdgeAddressSave = viewModel::onEdgeAddressSave,
+                            onFindEdge = viewModel::onFindEdge,
                             onSendAgain = viewModel::onSendAgain,
                             onExportEnabledChange = viewModel::onExportEnabledChange,
                             onExport = viewModel::onExportLastRecording,

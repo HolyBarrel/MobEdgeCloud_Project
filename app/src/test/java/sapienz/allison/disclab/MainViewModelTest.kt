@@ -1,5 +1,6 @@
 package sapienz.allison.disclab
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -42,6 +43,7 @@ import sapienz.allison.disclab.capture.ThrowOutcome
 import sapienz.allison.disclab.capture.mockRecording
 import sapienz.allison.disclab.capture.mockSamples
 import sapienz.allison.disclab.capture.mockSensors
+import sapienz.allison.disclab.network.EdgeAddress
 import sapienz.allison.disclab.network.ThrowApi
 import java.io.IOException
 import java.net.SocketTimeoutException
@@ -67,11 +69,13 @@ class MainViewModelTest {
         client: FakeThrowClient = FakeThrowClient(),
         clockNs: () -> Long = { 0L },
         newRecordingId: () -> String = { "mock-id" },
+        finder: FakeEdgeFinder = FakeEdgeFinder(),
     ) = MainViewModel(
         recorder = recorder,
         store = store,
         settings = settings,
         throwClient = client,
+        edgeFinder = finder,
         app = app,
         device = device,
         elapsedRealtimeNs = clockNs,
@@ -1004,6 +1008,62 @@ class MainViewModelTest {
         viewModel.onEdgeAddressSave("  ")
         advanceUntilIdle()
         assertEquals("", viewModel.uiState.value.edgeAddress)
+    }
+
+    @Test
+    fun atTheStartTheEdgePcFoundIsSavedAsTheAddress() = runTest {
+        val settings = FakeSettings("10.0.2.2:8000")
+        val finder = FakeEdgeFinder(EdgeAddress("192.168.1.53", 8000))
+        val viewModel = viewModel(settings = settings, finder = finder)
+        assertEquals(SearchState.Searching, viewModel.uiState.value.search)
+
+        advanceUntilIdle()
+
+        assertEquals(1, finder.searches)
+        assertEquals("192.168.1.53:8000", settings.address.value)
+        assertEquals("192.168.1.53:8000", viewModel.uiState.value.edgeAddress)
+        assertEquals(SearchState.Found("192.168.1.53:8000"), viewModel.uiState.value.search)
+    }
+
+    @Test
+    fun whenNoEdgePcAnswersTheSavedAddressStays() = runTest {
+        val settings = FakeSettings(edge)
+        val viewModel = viewModel(settings = settings)
+
+        advanceUntilIdle()
+
+        assertEquals(edge, settings.address.value)
+        assertEquals(SearchState.NotFound, viewModel.uiState.value.search)
+    }
+
+    @Test
+    fun aSearchIsStartedOnlyWhenNoneRuns() = runTest {
+        val finder = FakeEdgeFinder().apply { pending = CompletableDeferred() }
+        val viewModel = viewModel(finder = finder)
+        runCurrent()
+
+        viewModel.onFindEdge()
+        runCurrent()
+        assertEquals(1, finder.searches)
+
+        finder.pending!!.complete(EdgeAddress("192.168.1.53", 8000))
+        advanceUntilIdle()
+        finder.pending = null
+        viewModel.onFindEdge()
+        advanceUntilIdle()
+
+        assertEquals(2, finder.searches)
+        assertEquals(SearchState.NotFound, viewModel.uiState.value.search)
+    }
+
+    @Test
+    fun aSearchThatCantRunShowsItsReason() = runTest {
+        val finder = FakeEdgeFinder().apply { failure = IOException("the search failed to start (error 0)") }
+        val viewModel = viewModel(finder = finder)
+
+        advanceUntilIdle()
+
+        assertEquals(SearchState.Failed("the search failed to start (error 0)"), viewModel.uiState.value.search)
     }
 
     @Test

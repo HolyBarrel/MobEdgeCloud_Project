@@ -52,7 +52,12 @@
     <string name="edge_save">Save</string>
     <string name="edge_none">Without an address, throws stay on the phone.</string>
     <string name="edge_ready">Each captured throw goes to %1$s.</string>
-    <string name="edge_local_network_denied">Reaching the PC needs the permission to find and connect to devices on the local network.</string>
+    <string name="edge_find">Find PC</string>
+    <string name="search_searching">Searching the local network…</string>
+    <string name="search_found">Found the DiscLab PC at %1$s.</string>
+    <string name="search_not_found">No DiscLab PC answered. Start backend/server.py on a PC on this network, or enter its address.</string>
+    <string name="search_failed">Search failed: %1$s</string>
+    <string name="edge_local_network_denied">Finding and reaching the PC needs the permission to find and connect to devices on the local network.</string>
     <string name="edge_allow_local_network">Allow local network</string>
     <string name="edge_open_settings">Open settings</string>
     <string name="send_sending">Throw %1$s: sending to %2$s…</string>

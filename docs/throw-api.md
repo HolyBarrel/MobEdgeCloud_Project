@@ -12,11 +12,18 @@ tools/.venv/Scripts/python backend/server.py
 
 It listens on every network interface at port 8000 (`--host` and `--port` change them) and prints
 the addresses the phone can use, such as `192.168.5.200:8000`. The PC's firewall must let the port
-in; Windows asks the first time. Opening `http://<address>/openapi.json` in the phone's browser
+and mDNS in; Windows asks the first time, and allowing Python on private networks covers both.
+
+While it runs, the server announces itself over mDNS on the interface of each printed address, as
+the DNS-SD service `DiscLab on <computer name>` of the type `_disclab._tcp`, with that address,
+the port and the TXT record `api=1`, `tier=edge` and `path=/v1/throws`. `--no-announce` turns the
+announcement off. Opening `http://<address>/openapi.json` in the phone's browser
 shows the API's description, which checks that the phone reaches the PC.
 
-The app sends each captured throw to the address saved in the "Edge PC" field of its main screen,
-with the values of the example below. An Android emulator reaches the PC at `10.0.2.2:8000`.
+The app searches for the announcement when it starts and on "Find PC", saves the address of the
+first server found, and sends each captured throw there with the values of the example below. The
+address can also be entered by hand; an Android emulator, whose network carries no mDNS from the
+PC, reaches the PC at `10.0.2.2:8000`.
 
 ## Request
 

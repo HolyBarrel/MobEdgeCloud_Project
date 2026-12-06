@@ -45,6 +45,7 @@ import sapienz.allison.disclab.capture.ThrowRecording
 import sapienz.allison.disclab.capture.recordingFileName
 import sapienz.allison.disclab.network.Answer
 import sapienz.allison.disclab.network.EdgeAddress
+import sapienz.allison.disclab.network.EdgeFinder
 import sapienz.allison.disclab.network.ThrowApi
 import sapienz.allison.disclab.network.ThrowClient
 import sapienz.allison.disclab.network.ThrowResult
@@ -81,9 +82,26 @@ data class MainUiState(
     val calibrationLost: Boolean = false,
     /** The edge PC's saved address as "host:port"; empty when none is set. */
     val edgeAddress: String = "",
+    /** Progress or result of the last search for the edge PC; null before the first. */
+    val search: SearchState? = null,
     /** Progress or result of the throw sent last; null before the first. */
     val send: SendState? = null,
 )
+
+/** Progress or result of a search for the edge PC on the local network. */
+sealed interface SearchState {
+    /** The search is running. */
+    data object Searching : SearchState
+
+    /** The edge PC was found at [address], which is now the saved address. */
+    data class Found(val address: String) : SearchState
+
+    /** No edge PC answered in time. */
+    data object NotFound : SearchState
+
+    /** The search couldn't run, as [message] says. */
+    data class Failed(val message: String) : SearchState
+}
 
 /** Progress or result of sending a throw to the edge PC. */
 sealed interface SendState {
@@ -130,8 +148,9 @@ sealed interface ExportStatus {
 /**
  * Runs [CaptureMachine] on incoming events, drives [recorder], builds a [ThrowRecording] for each
  * captured throw, exports it to [store] on request, sends it to the edge PC whose address
- * [settings] holds through [throwClient], runs the calibration steps and the aim readout on
- * [recorder]'s orientation samples and publishes [uiState].
+ * [settings] holds through [throwClient], searches for the edge PC with [edgeFinder] at the start
+ * and on request, runs the calibration steps and the aim readout on [recorder]'s orientation
+ * samples and publishes [uiState].
  *
  * [app] and [device] are copied into each recording, [newRecordingId] returns its ID and
  * [wallClockMs] returns its creation time in ms since the Unix epoch. [elapsedRealtimeNs] returns
@@ -143,6 +162,7 @@ class MainViewModel(
     private val store: RecordingStore,
     private val settings: SettingsStore,
     private val throwClient: ThrowClient,
+    private val edgeFinder: EdgeFinder,
     private val app: AppInfo,
     private val device: DeviceInfo,
     private val elapsedRealtimeNs: () -> Long,
@@ -201,6 +221,9 @@ class MainViewModel(
     /** Coroutine that sends [sentThrow]; null before the first send. */
     private var sendJob: Job? = null
 
+    /** Coroutine of the search for the edge PC; null before the first search. */
+    private var searchJob: Job? = null
+
     /** Whether the device has a game rotation vector sensor. */
     private val hasRotationSensor =
         recorder.sensors.any { it.stream == MotionStream.GAME_ROTATION_VECTOR && it.details != null }
@@ -209,6 +232,7 @@ class MainViewModel(
         viewModelScope.launch {
             settings.edgeAddress.collect { address -> _uiState.update { it.copy(edgeAddress = address) } }
         }
+        onFindEdge()
     }
 
     /** Arms capture. */
@@ -257,6 +281,25 @@ class MainViewModel(
     fun onEdgeAddressSave(text: String) {
         val address = if (text.isBlank()) "" else EdgeAddress.parse(text)?.toString() ?: return
         viewModelScope.launch { settings.setEdgeAddress(address) }
+    }
+
+    /**
+     * Searches the local network for the edge PC and saves the address of the one found in place of
+     * the saved address; does nothing while a search runs.
+     */
+    fun onFindEdge() {
+        if (searchJob?.isActive == true) return
+        _uiState.update { it.copy(search = SearchState.Searching) }
+        searchJob = viewModelScope.launch {
+            val state = try {
+                val found = edgeFinder.find()?.toString()
+                if (found != null) settings.setEdgeAddress(found)
+                if (found != null) SearchState.Found(found) else SearchState.NotFound
+            } catch (e: IOException) {
+                SearchState.Failed(e.message ?: e.toString())
+            }
+            _uiState.update { it.copy(search = state) }
+        }
     }
 
     /** Sends the request of the throw sent last again after a failed connection or a timeout; does nothing otherwise. */

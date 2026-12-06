@@ -63,8 +63,8 @@ import sapienz.allison.disclab.ui.theme.DiscLabTheme
 
 /**
  * Renders [state] and forwards button taps to [onCalibrate], [onAimAgain], [onArm], [onDisarm],
- * [onSendAgain], [onExport] and [onSendNewestExport], the export switch to [onExportEnabledChange]
- * and a saved edge address to [onEdgeAddressSave].
+ * [onFindEdge], [onSendAgain], [onExport] and [onSendNewestExport], the export switch to
+ * [onExportEnabledChange] and a saved edge address to [onEdgeAddressSave].
  */
 @Composable
 fun MainScreen(
@@ -74,6 +74,7 @@ fun MainScreen(
     onArm: () -> Unit,
     onDisarm: () -> Unit,
     onEdgeAddressSave: (String) -> Unit,
+    onFindEdge: () -> Unit,
     onSendAgain: () -> Unit,
     onExportEnabledChange: (Boolean) -> Unit,
     onExport: () -> Unit,
@@ -132,7 +133,14 @@ fun MainScreen(
         }
         Spacer(Modifier.height(32.dp))
         Column(modifier = Modifier.fillMaxWidth()) {
-            Edge(address = state.edgeAddress, send = state.send, onSave = onEdgeAddressSave, onSendAgain = onSendAgain)
+            Edge(
+                address = state.edgeAddress,
+                search = state.search,
+                send = state.send,
+                onSave = onEdgeAddressSave,
+                onFind = onFindEdge,
+                onSendAgain = onSendAgain,
+            )
         }
         Spacer(Modifier.height(32.dp))
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -217,13 +225,22 @@ private fun Calibration(state: MainUiState, enabled: Boolean, onCalibrate: () ->
 }
 
 /**
- * Shows the edge address field, which saves a valid or blank address through [onSave], and the
- * progress or result [send] of the throw sent last, with a button that calls [onSendAgain] after a
- * failed connection or a timeout. Asks for the local network permission when an address is saved
- * without it, and offers to ask again or to open the app's settings while an address is set.
+ * Shows the edge address field, which saves a valid or blank address through [onSave], the find
+ * button, which calls [onFind], with the [search]'s progress or result, and the progress or result
+ * [send] of the throw sent last, with a button that calls [onSendAgain] after a failed connection or
+ * a timeout. Asks for the local network permission when an address is saved or a search is started
+ * without it, starts a search once it is granted, and offers to ask again or to open the app's
+ * settings while it is missing.
  */
 @Composable
-private fun Edge(address: String, send: SendState?, onSave: (String) -> Unit, onSendAgain: () -> Unit) {
+private fun Edge(
+    address: String,
+    search: SearchState?,
+    send: SendState?,
+    onSave: (String) -> Unit,
+    onFind: () -> Unit,
+    onSendAgain: () -> Unit,
+) {
     // Restarts from the saved address whenever it changes.
     var draft by rememberSaveable(address) { mutableStateOf(address) }
     val parsed = if (draft.isBlank()) "" else EdgeAddress.parse(draft)?.toString()
@@ -231,6 +248,7 @@ private fun Edge(address: String, send: SendState?, onSave: (String) -> Unit, on
     var localNetwork by remember { mutableStateOf(context.hasLocalNetworkAccess()) }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         localNetwork = granted
+        if (granted) onFind()
     }
     // Picks up a permission granted in the system settings.
     LifecycleResumeEffect(Unit) {
@@ -243,6 +261,7 @@ private fun Edge(address: String, send: SendState?, onSave: (String) -> Unit, on
         onSave(draft)
         if (!parsed.isNullOrEmpty() && !localNetwork) request.launch(LOCAL_NETWORK_PERMISSION)
     }
+    val find = { if (localNetwork) onFind() else request.launch(LOCAL_NETWORK_PERMISSION) }
     Text(text = stringResource(R.string.edge_title), style = MaterialTheme.typography.titleSmall)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedTextField(
@@ -260,7 +279,25 @@ private fun Edge(address: String, send: SendState?, onSave: (String) -> Unit, on
             Text(text = stringResource(R.string.edge_save))
         }
     }
-    if (address.isNotEmpty() && !localNetwork) {
+    val small = MaterialTheme.typography.bodySmall
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedButton(onClick = find, enabled = search != SearchState.Searching) {
+            Text(text = stringResource(R.string.edge_find))
+        }
+        if (search != null) {
+            Text(
+                text = when (search) {
+                    SearchState.Searching -> stringResource(R.string.search_searching)
+                    is SearchState.Found -> stringResource(R.string.search_found, search.address)
+                    SearchState.NotFound -> stringResource(R.string.search_not_found)
+                    is SearchState.Failed -> stringResource(R.string.search_failed, search.message)
+                },
+                style = small,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+    if (!localNetwork) {
         Text(text = stringResource(R.string.edge_local_network_denied), color = MaterialTheme.colorScheme.error)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedButton(onClick = { request.launch(LOCAL_NETWORK_PERMISSION) }) {
@@ -271,7 +308,6 @@ private fun Edge(address: String, send: SendState?, onSave: (String) -> Unit, on
             }
         }
     }
-    val small = MaterialTheme.typography.bodySmall
     when (send) {
         null -> Text(
             text = if (address.isEmpty()) {
@@ -601,6 +637,7 @@ private fun MainScreenPreview() {
             onArm = {},
             onDisarm = {},
             onEdgeAddressSave = {},
+            onFindEdge = {},
             onSendAgain = {},
             onExportEnabledChange = {},
             onExport = {},

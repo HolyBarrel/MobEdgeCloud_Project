@@ -28,10 +28,15 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
 - **Stage 2 (Controller feasibility)** is done and released as **v0.2.0** (5 Dec 2026), through #44–#51 and #53 of the "Stage 2: Controller feasibility" milestone and pull request #52. The closed issues hold the per-issue verification details; "Stage 2 results" below keeps the figures an agent needs.
 - **Stage 3 (Driving range)** is in progress on `feature/stage3-driving-range`. Its milestone, "Stage 3: Driving range", has three batches that each end in one phone session; batch 1 is #56–#58.
   - Batch 1 (#56–#58) is done, confirmed in the phone session of 6 Dec 2026. The PC computes each throw. The phone finds the PC over mDNS, sends each captured throw, shows its result and timings, and plays the flight on a top-down view. The session's last throws are in `recordings/range1`.
-  - Next is batch 2: lift, drag and bank curvature, the release-speed overlay and the distance tuning of the knots, when the user asks.
+  - Batch 2 is planned as #60–#64, in this order:
+    - #61: the `aero-1` flight with lift, drag and bank curvature.
+    - #62: tuning the launch angle and the knots on it.
+    - #60: hard throws.
+    - #63: the release-speed overlay.
+    - #64: the sensor-to-formula diagram.
   - For batch 3 the user asked (6 Dec 2026) for real design work on the top view's flight path.
-  - #60 (batch 2): hard throws count. A clipped throw's power comes from its peak angular speed (about 0.52 m × rad/s over 27 throws, correlation 0.84), and the still window may come from the pre-roll when the hold has none. A clipped throw's direction waits for a labeled set of hard throws.
-  - The user asked (6 Dec 2026) for an intuitive diagram of the sensor captures and how they relate to the formulas. It isn't made yet.
+  - #60: hard throws count. A clipped throw's power comes from its peak angular speed (about 0.52 m × rad/s over 27 throws, correlation 0.84), and the still window may come from the pre-roll when the hold has none. A clipped throw's direction waits for a labeled set of hard throws.
+  - #64 is the intuitive diagram of the sensor captures and how they relate to the formulas, which the user asked for on 6 Dec 2026.
 - Don't start a later stage unless asked. Implement one issue at a time, and only when asked.
 - The backend is in `backend/`: the Python package `disclab` of pure functions, `backend/report.py`, and `backend/server.py`, which serves the throw API (`docs/throw-api.md`).
 - Tests (JVM unless noted):

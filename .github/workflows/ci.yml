@@ -59,3 +59,5 @@ jobs:
         run: python tools/test_inspect_recording.py
       - name: Inspect the mock fixture
         run: python tools/inspect_recording.py tools/fixtures/mock_recording.json
+      - name: Run the tests of the sensor-to-formula diagram
+        run: python tools/test_make_sensor_diagram.py

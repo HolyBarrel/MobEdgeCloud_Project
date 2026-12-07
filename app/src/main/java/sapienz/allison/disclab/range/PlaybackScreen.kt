@@ -5,7 +5,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -24,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -48,22 +47,34 @@ import sapienz.allison.disclab.R
 import sapienz.allison.disclab.SendState
 
 /**
- * Full-screen top-down playback of the computed throw [computed] on the range. A tap on the range,
- * Play or Replay flies the disc from the release in real time by the trajectory's sample times and
- * draws its path; after the landing the landing marker shows the distance. An overlay at the top
- * of the range shows the disc's release speed and the power mode before, during and after every
- * play, and the flight is drawn below it. Back and the system back call [onBack]. Playing never
- * sends anything.
+ * Full-screen top-down playback of the computed throw [computed] on the range, with the session's
+ * statistics [stats] of its power mode. A tap on the range, Play or Replay flies the disc from the
+ * release in real time by the trajectory's sample times and draws its path; after the landing the
+ * landing marker shows the distance, and the sheet below the range shows the result, whose details
+ * open above the sheet. An overlay at the top of the range shows the disc's release speed and the
+ * power mode before, during and after every play, and the flight is drawn below it. Back and the
+ * system back call [onBack], and Next throw calls [onNextThrow]. Playing never sends anything.
  */
 @Composable
-fun PlaybackScreen(computed: SendState.Computed, onBack: () -> Unit, modifier: Modifier = Modifier) {
+fun PlaybackScreen(
+    computed: SendState.Computed,
+    stats: ModeStats,
+    onBack: () -> Unit,
+    onNextThrow: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val flight = computed.result.flight
     val trajectory = remember(flight) { Trajectory(flight.samples) }
+    val figures = remember(computed.result) { ResultFigures.of(computed.result) }
     // Number of plays started; each one restarts the flight from the release.
     var plays by remember { mutableIntStateOf(0) }
     var timeS by remember { mutableDoubleStateOf(0.0) }
+    // Whether the result's details show above the sheet.
+    var expanded by remember { mutableStateOf(false) }
+    val onExpandedChange: (Boolean) -> Unit = remember { { expanded = it } }
     LaunchedEffect(plays) {
         if (plays == 0) return@LaunchedEffect
+        expanded = false
         timeS = 0.0
         val startNs = withFrameNanos { it }
         while (timeS < trajectory.endS) {
@@ -73,11 +84,12 @@ fun PlaybackScreen(computed: SendState.Computed, onBack: () -> Unit, modifier: M
     BackHandler(onBack = onBack)
     val flying = plays > 0 && timeS < trajectory.endS
     val landed = plays > 0 && !flying
+    val mode = powerModeName(computed.mode)
     val overlay = ReleaseOverlay.of(
         computed.result,
         stringResource(R.string.playback_release_speed),
         stringResource(R.string.playback_release_caption),
-        stringResource(R.string.power_mode_enhanced),
+        mode,
         LocalConfiguration.current.locales[0],
     )
     // Height in px of the overlay with its padding, which the flight's area stays below.
@@ -100,8 +112,7 @@ fun PlaybackScreen(computed: SendState.Computed, onBack: () -> Unit, modifier: M
         Box(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth()
-                .pointerInput(Unit) { detectTapGestures { plays++ } },
+                .fillMaxWidth(),
         ) {
             RangeCanvas(
                 trajectory = trajectory,
@@ -109,7 +120,9 @@ fun PlaybackScreen(computed: SendState.Computed, onBack: () -> Unit, modifier: M
                 landed = landed,
                 distanceM = flight.distanceM,
                 topInsetPx = overlayHeightPx.toFloat(),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) { detectTapGestures { plays++ } },
             )
             ReleaseSpeed(
                 overlay = overlay,
@@ -118,28 +131,30 @@ fun PlaybackScreen(computed: SendState.Computed, onBack: () -> Unit, modifier: M
                     .onSizeChanged { overlayHeightPx = it.height }
                     .padding(12.dp),
             )
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            val position = trajectory.positionAt(timeS)
-            Text(
-                text = when {
-                    landed -> landingText(flight.distanceM, trajectory.samples.last().yM)
-                    flying -> stringResource(R.string.playback_flying, timeS, position.zM)
-                    else -> stringResource(R.string.playback_hint)
-                },
-                modifier = Modifier.weight(1f),
-                minLines = 2,
+            ResultDetails(
+                visible = landed && expanded,
+                figures = figures,
+                mode = mode,
+                onExpandedChange = onExpandedChange,
+                modifier = Modifier.align(Alignment.BottomCenter),
             )
-            Button(onClick = { plays++ }, enabled = !flying) {
-                Text(text = stringResource(if (plays == 0) R.string.playback_play else R.string.playback_replay))
-            }
         }
+        ResultSheet(
+            line = when {
+                landed -> landingText(flight.distanceM, flight.flightTimeS, trajectory.samples.last().yM)
+                flying -> stringResource(R.string.playback_flying, timeS, trajectory.positionAt(timeS).zM)
+                else -> stringResource(R.string.playback_hint)
+            },
+            stats = stats,
+            mode = mode,
+            landed = landed,
+            expanded = expanded,
+            onExpandedChange = onExpandedChange,
+            playLabel = stringResource(if (plays == 0) R.string.playback_play else R.string.playback_replay),
+            canPlay = !flying,
+            onPlay = { plays++ },
+            onNextThrow = onNextThrow,
+        )
     }
 }
 
@@ -171,12 +186,15 @@ private fun ReleaseSpeed(overlay: ReleaseOverlay, modifier: Modifier = Modifier)
     }
 }
 
-/** Returns where the disc landed: [distanceM] from the tee, and [sideM] to the left (positive) or right of the forward line. */
+/**
+ * Returns where the disc landed: [distanceM] from the tee after [flightTimeS] s, and [sideM] to the
+ * left (positive) or right of the forward line.
+ */
 @Composable
-private fun landingText(distanceM: Double, sideM: Double): String = when {
-    sideM >= ON_LINE_M -> stringResource(R.string.playback_landed_left, distanceM, sideM)
-    sideM <= -ON_LINE_M -> stringResource(R.string.playback_landed_right, distanceM, -sideM)
-    else -> stringResource(R.string.playback_landed_on_line, distanceM)
+private fun landingText(distanceM: Double, flightTimeS: Double, sideM: Double): String = when {
+    sideM >= ON_LINE_M -> stringResource(R.string.playback_landed_left, distanceM, flightTimeS, sideM)
+    sideM <= -ON_LINE_M -> stringResource(R.string.playback_landed_right, distanceM, flightTimeS, -sideM)
+    else -> stringResource(R.string.playback_landed_on_line, distanceM, flightTimeS)
 }
 
 /**

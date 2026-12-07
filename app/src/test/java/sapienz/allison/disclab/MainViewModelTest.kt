@@ -45,7 +45,9 @@ import sapienz.allison.disclab.capture.mockRecording
 import sapienz.allison.disclab.capture.mockSamples
 import sapienz.allison.disclab.capture.mockSensors
 import sapienz.allison.disclab.network.EdgeAddress
+import sapienz.allison.disclab.network.PowerMode
 import sapienz.allison.disclab.network.ThrowApi
+import sapienz.allison.disclab.range.ModeStats
 import java.io.IOException
 import java.net.SocketTimeoutException
 
@@ -1070,6 +1072,69 @@ class MainViewModelTest {
         viewModel.onPlaybackOpen()
 
         assertNull(viewModel.uiState.value.playback)
+    }
+
+    @Test
+    fun nextThrowClosesThePlaybackAndArmsTheCapture() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = computedThrow(client)
+        viewModel.onDisarm()
+        viewModel.onPlaybackOpen()
+
+        viewModel.onNextThrow()
+
+        assertNull(viewModel.uiState.value.playback)
+        assertEquals(CapturePhase.Ready, viewModel.capture.phase)
+        assertEquals(1, client.requests.size)
+    }
+
+    @Test
+    fun aComputedThrowCountsOnceInTheSessionsStatistics() = runTest {
+        val client = FakeThrowClient()
+        val json = RecordingJson.encode(mockRecording(mockSensors(), emptyList()).copy(recordingId = "file-id"))
+        val store = FakeStore().apply { newestJson = json }
+        val viewModel = viewModel(store = store, settings = FakeSettings(edge), client = client)
+        runCurrent()
+        viewModel.onExportEnabledChange(true)
+        assertEquals(ModeStats(), viewModel.uiState.value.stats.of(PowerMode.ENHANCED))
+
+        repeat(2) { index ->
+            viewModel.onSendNewestExport()
+            advanceUntilIdle()
+            client.answer(index, 200, computedAnswer("file-id"))
+            advanceUntilIdle()
+        }
+
+        assertEquals(2, client.requests.size)
+        assertEquals(PowerMode.ENHANCED, (viewModel.send as SendState.Computed).mode)
+        assertEquals(ModeStats(attempts = 1, lastM = 17.906, bestM = 17.906), viewModel.uiState.value.stats.of(PowerMode.ENHANCED))
+    }
+
+    @Test
+    fun refusedAndFailedThrowsDontCountInTheSessionsStatistics() = runTest {
+        val client = FakeThrowClient()
+        var throws = 0
+        val viewModel = viewModel(
+            recorderWithSamples(),
+            settings = FakeSettings(edge),
+            client = client,
+            newRecordingId = { "mock-id-${++throws}" },
+        )
+        runCurrent()
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        val refusal = """{"apiVersion":1,"throwId":"mock-id-1","error":{"kind":"tooSmall","reason":"too slow"}}"""
+        client.answer(0, 422, refusal)
+        advanceUntilIdle()
+
+        viewModel.onThrowKey(ThrowKey.Down(2_000, repeatCount = 0))
+        viewModel.onThrowKey(ThrowKey.Up(2_400, canceled = false))
+        advanceUntilIdle()
+        client.fail(1, SocketTimeoutException("timeout"))
+        advanceUntilIdle()
+
+        assertTrue(viewModel.send is SendState.Failed)
+        assertEquals(ModeStats(), viewModel.uiState.value.stats.of(PowerMode.ENHANCED))
     }
 
     @Test

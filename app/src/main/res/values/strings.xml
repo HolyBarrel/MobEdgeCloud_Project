@@ -86,11 +86,40 @@
     <string name="playback_title">Flight of throw %1$s</string>
     <string name="playback_hint">Tap the range or Play to fly the disc.</string>
     <string name="playback_flying">%1$.2f s, height %2$.1f m</string>
-    <string name="playback_landed_left">Landed %1$.1f m from the tee, %2$.1f m left of the forward line.</string>
-    <string name="playback_landed_right">Landed %1$.1f m from the tee, %2$.1f m right of the forward line.</string>
-    <string name="playback_landed_on_line">Landed %1$.1f m from the tee, on the forward line.</string>
+    <string name="playback_landed_left">%1$.1f m in %2$.2f s, landed %3$.1f m left of the forward line</string>
+    <string name="playback_landed_right">%1$.1f m in %2$.2f s, landed %3$.1f m right of the forward line</string>
+    <string name="playback_landed_on_line">%1$.1f m in %2$.2f s, landed on the forward line</string>
     <string name="playback_play">Play</string>
     <string name="playback_replay">Replay</string>
+    <string name="playback_next_throw">Next throw</string>
+
+    <!-- Result sheet -->
+    <plurals name="sheet_session">
+        <item quantity="one">%1$s: %2$d throw this session, best %3$.1f m</item>
+        <item quantity="other">%1$s: %2$d throws this session, best %3$.1f m</item>
+    </plurals>
+    <string name="sheet_show_details">Details · swipe up</string>
+    <string name="sheet_hide_details">Hide details · swipe down</string>
+    <string name="sheet_measured">Measured by the phone</string>
+    <string name="sheet_simulated">Simulated disc</string>
+    <string name="sheet_peak_speed">Peak speed</string>
+    <string name="sheet_direction">Direction</string>
+    <string name="sheet_bank">Bank</string>
+    <string name="sheet_launch">Launch angle</string>
+    <string name="sheet_release_speed">Release speed</string>
+    <string name="sheet_max_height">Highest point</string>
+    <string name="sheet_power">Power</string>
+    <string name="value_speed_precise">%1$.2f m/s</string>
+    <string name="value_speed">%1$.1f m/s</string>
+    <string name="value_height">%1$.1f m</string>
+    <string name="value_angle">%1$+.1f°</string>
+    <string name="direction_left">%1$.1f° left of the aim</string>
+    <string name="direction_right">%1$.1f° right of the aim</string>
+    <string name="direction_straight">At the aim</string>
+    <string name="bank_hyzer">%1$.1f° hyzer</string>
+    <string name="bank_anhyzer">%1$.1f° anhyzer</string>
+    <string name="bank_flat">Flat</string>
+    <string name="power_amplified">%1$s, %2$.1f× the phone\'s speed</string>
     <string name="playback_distance">%1$.1f m</string>
     <string name="playback_release_speed">%1$.1f m/s</string>
     <string name="playback_release_caption">Release speed · %1$s</string>

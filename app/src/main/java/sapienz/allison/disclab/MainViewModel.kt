@@ -46,9 +46,11 @@ import sapienz.allison.disclab.capture.recordingFileName
 import sapienz.allison.disclab.network.Answer
 import sapienz.allison.disclab.network.EdgeAddress
 import sapienz.allison.disclab.network.EdgeFinder
+import sapienz.allison.disclab.network.PowerMode
 import sapienz.allison.disclab.network.ThrowApi
 import sapienz.allison.disclab.network.ThrowClient
 import sapienz.allison.disclab.network.ThrowResult
+import sapienz.allison.disclab.range.RangeStats
 import sapienz.allison.disclab.settings.SettingsStore
 import java.io.IOException
 import java.time.Instant
@@ -88,6 +90,8 @@ data class MainUiState(
     val send: SendState? = null,
     /** The computed throw on the playback screen; null while the screen is closed. */
     val playback: SendState.Computed? = null,
+    /** The session's statistics on the range. */
+    val stats: RangeStats = RangeStats(),
 )
 
 /** Progress or result of a search for the edge PC on the local network. */
@@ -110,8 +114,13 @@ sealed interface SendState {
     /** The throw [throwId] is being sent to [address] and computed there. */
     data class Sending(val throwId: String, val address: String) : SendState
 
-    /** The throw [throwId] was computed as [result], and the phone measured [timings]. */
-    data class Computed(val throwId: String, val result: ThrowResult, val timings: SendTimings) : SendState
+    /** The throw [throwId], sent in the power mode [mode], was computed as [result], and the phone measured [timings]. */
+    data class Computed(
+        val throwId: String,
+        val result: ThrowResult,
+        val timings: SendTimings,
+        val mode: PowerMode,
+    ) : SendState
 
     /** The server refused the throw [throwId] with the error [kind] for [reason]; it isn't sent again. */
     data class Refused(val throwId: String, val kind: String, val reason: String) : SendState
@@ -316,6 +325,12 @@ class MainViewModel(
     /** Closes the playback screen. */
     fun onPlaybackClose() = _uiState.update { it.copy(playback = null) }
 
+    /** Closes the playback screen and arms capture for the next throw. */
+    fun onNextThrow() {
+        onPlaybackClose()
+        handle(CaptureEvent.Arm)
+    }
+
     /** Sends the request of the throw sent last again after a failed connection or a timeout; does nothing otherwise. */
     fun onSendAgain() {
         val request = sentThrow ?: return
@@ -334,7 +349,12 @@ class MainViewModel(
                 withContext(ioDispatcher) {
                     val json = store.newest()
                     val throwId = RecordingJson.decode(json).recordingId
-                    FrozenThrow(throwId, ThrowApi.requestBody(throwId, json).encodeToByteArray(), releaseTimeNs = null)
+                    FrozenThrow(
+                        throwId,
+                        ThrowApi.requestBody(throwId, json).encodeToByteArray(),
+                        releaseTimeNs = null,
+                        PowerMode.ENHANCED,
+                    )
                 }
             } catch (e: IOException) {
                 unsent(e)
@@ -532,7 +552,7 @@ class MainViewModel(
         val json = lastRecordingJson
         if (recording != null && recording !== previous && json != null && edgeAddress() != null) {
             val body = ThrowApi.requestBody(recording.recordingId, json).encodeToByteArray()
-            send(FrozenThrow(recording.recordingId, body, recording.releaseTimeNs))
+            send(FrozenThrow(recording.recordingId, body, recording.releaseTimeNs, PowerMode.ENHANCED))
         }
     }
 
@@ -563,6 +583,7 @@ class MainViewModel(
                             requestBytes = request.body.size,
                             responseBytes = reply.body.size,
                         ),
+                        request.mode,
                     )
 
                     is Answer.Refused -> SendState.Refused(request.throwId, answer.kind, answer.reason)
@@ -573,9 +594,13 @@ class MainViewModel(
             } catch (e: IllegalArgumentException) {
                 SendState.Failed(request.throwId, e.message ?: e.toString(), canSendAgain = false)
             }
-            if (sentThrow === request) _uiState.update { it.copy(send = state) }
+            if (sentThrow === request) _uiState.update { it.copy(send = state, stats = it.stats.counting(state)) }
         }
     }
+
+    /** Returns these statistics with [state] counted when it is a computed throw. */
+    private fun RangeStats.counting(state: SendState) =
+        if (state is SendState.Computed) with(state.throwId, state.mode, state.result.flight.distanceM) else this
 
     /** Abandons the pending request and publishes that a recording file couldn't be sent because of [error]. */
     private fun unsent(error: Exception) {
@@ -664,10 +689,11 @@ class MainViewModel(
     }
 
     /**
-     * The frozen request of one throw: its [throwId], the request [body] and the recording's key-up
-     * time [releaseTimeNs] in ns (elapsedRealtimeNanos base), null for a recording read from a file.
+     * The frozen request of one throw: its [throwId], the request [body], the recording's key-up
+     * time [releaseTimeNs] in ns (elapsedRealtimeNanos base), null for a recording read from a file,
+     * and the power [mode] of its knots.
      */
-    private class FrozenThrow(val throwId: String, val body: ByteArray, val releaseTimeNs: Long?)
+    private class FrozenThrow(val throwId: String, val body: ByteArray, val releaseTimeNs: Long?, val mode: PowerMode)
 
     private companion object {
         /** Time in ms allowed for the last tail samples to be delivered. */

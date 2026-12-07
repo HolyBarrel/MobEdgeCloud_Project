@@ -90,6 +90,12 @@ object ThrowApi {
     }
 }
 
+/** How the phone's peak speed becomes the disc's release speed. */
+enum class PowerMode {
+    /** The peak speed amplified through [ThrowApi.ENHANCED_KNOTS]. */
+    ENHANCED,
+}
+
 /** A decoded answer of the throw API. */
 sealed interface Answer {
     /** The throw was computed as [result]. */

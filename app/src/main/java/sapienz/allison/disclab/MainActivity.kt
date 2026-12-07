@@ -117,7 +117,12 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 } else if (playback != null) {
-                    PlaybackScreen(computed = playback, onBack = viewModel::onPlaybackClose)
+                    PlaybackScreen(
+                        computed = playback,
+                        stats = state.stats.of(playback.mode),
+                        onBack = viewModel::onPlaybackClose,
+                        onNextThrow = viewModel::onNextThrow,
+                    )
                 } else {
                     Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
                         MainScreen(

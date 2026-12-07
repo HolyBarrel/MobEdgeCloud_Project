@@ -13,10 +13,10 @@ data class ScreenPoint(val x: Float, val y: Float)
  * Maps the range's horizontal plane onto a canvas of [widthPx] by [heightPx] px, at [pxPerM] px per
  * m in both directions: x up the canvas and y to the left, with the forward line (y = 0) down the
  * middle. The scale fits the trajectory [trajectory], at least [MIN_AHEAD_M] ahead of the tee and
- * [MIN_SIDE_M] to each side, with a margin of [MARGIN_M]; the nearer end of that area lies on the
- * canvas's bottom edge.
+ * [MIN_SIDE_M] to each side, with a margin of [MARGIN_M], below the canvas's top [topInsetPx] px;
+ * the nearer end of that area lies on the canvas's bottom edge.
  */
-class RangeView(val widthPx: Float, val heightPx: Float, trajectory: Trajectory) {
+class RangeView(val widthPx: Float, val heightPx: Float, trajectory: Trajectory, topInsetPx: Float = 0f) {
     /** Scale in px per m. */
     val pxPerM: Float
 
@@ -25,11 +25,12 @@ class RangeView(val widthPx: Float, val heightPx: Float, trajectory: Trajectory)
 
     init {
         require(widthPx > 0f && heightPx > 0f) { "the canvas is empty" }
+        require(topInsetPx >= 0f && topInsetPx < heightPx) { "the inset leaves no canvas" }
         val samples = trajectory.samples
         val near = min(samples.minOf { it.xM }, 0.0) - MARGIN_M
         val far = max(samples.maxOf { it.xM }, MIN_AHEAD_M) + MARGIN_M
         val side = max(samples.maxOf { abs(it.yM) }, MIN_SIDE_M) + MARGIN_M
-        pxPerM = min(widthPx / (2 * side), heightPx / (far - near)).toFloat()
+        pxPerM = min(widthPx / (2 * side), (heightPx - topInsetPx) / (far - near)).toFloat()
         bottomM = near
     }
 

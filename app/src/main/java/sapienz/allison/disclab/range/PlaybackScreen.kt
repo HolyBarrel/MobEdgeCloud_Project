@@ -3,8 +3,10 @@ package sapienz.allison.disclab.range
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -35,8 +37,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import sapienz.allison.disclab.R
@@ -45,8 +50,10 @@ import sapienz.allison.disclab.SendState
 /**
  * Full-screen top-down playback of the computed throw [computed] on the range. A tap on the range,
  * Play or Replay flies the disc from the release in real time by the trajectory's sample times and
- * draws its path; after the landing the landing marker shows the distance. Back and the system back
- * call [onBack]. Playing never sends anything.
+ * draws its path; after the landing the landing marker shows the distance. An overlay at the top
+ * of the range shows the disc's release speed and the power mode before, during and after every
+ * play, and the flight is drawn below it. Back and the system back call [onBack]. Playing never
+ * sends anything.
  */
 @Composable
 fun PlaybackScreen(computed: SendState.Computed, onBack: () -> Unit, modifier: Modifier = Modifier) {
@@ -66,6 +73,15 @@ fun PlaybackScreen(computed: SendState.Computed, onBack: () -> Unit, modifier: M
     BackHandler(onBack = onBack)
     val flying = plays > 0 && timeS < trajectory.endS
     val landed = plays > 0 && !flying
+    val overlay = ReleaseOverlay.of(
+        computed.result,
+        stringResource(R.string.playback_release_speed),
+        stringResource(R.string.playback_release_caption),
+        stringResource(R.string.power_mode_enhanced),
+        LocalConfiguration.current.locales[0],
+    )
+    // Height in px of the overlay with its padding, which the flight's area stays below.
+    var overlayHeightPx by remember { mutableIntStateOf(0) }
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -81,16 +97,28 @@ fun PlaybackScreen(computed: SendState.Computed, onBack: () -> Unit, modifier: M
                 style = MaterialTheme.typography.titleMedium,
             )
         }
-        RangeCanvas(
-            trajectory = trajectory,
-            timeS = timeS,
-            landed = landed,
-            distanceM = flight.distanceM,
+        Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .pointerInput(Unit) { detectTapGestures { plays++ } },
-        )
+        ) {
+            RangeCanvas(
+                trajectory = trajectory,
+                timeS = timeS,
+                landed = landed,
+                distanceM = flight.distanceM,
+                topInsetPx = overlayHeightPx.toFloat(),
+                modifier = Modifier.fillMaxSize(),
+            )
+            ReleaseSpeed(
+                overlay = overlay,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .onSizeChanged { overlayHeightPx = it.height }
+                    .padding(12.dp),
+            )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -115,6 +143,34 @@ fun PlaybackScreen(computed: SendState.Computed, onBack: () -> Unit, modifier: M
     }
 }
 
+/** Shows the release overlay [overlay]: the speed in large figures above its caption, and a line for a clipped throw. */
+@Composable
+private fun ReleaseSpeed(overlay: ReleaseOverlay, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val shape = MaterialTheme.shapes.medium
+    Column(
+        modifier = modifier
+            .background(colors.surface, shape)
+            .border(1.dp, colors.outlineVariant, shape)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = overlay.speed,
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.primary,
+        )
+        Text(text = overlay.caption, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+        if (overlay.clipped) {
+            Text(
+                text = stringResource(R.string.playback_clipped),
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.tertiary,
+            )
+        }
+    }
+}
+
 /** Returns where the disc landed: [distanceM] from the tee, and [sideM] to the left (positive) or right of the forward line. */
 @Composable
 private fun landingText(distanceM: Double, sideM: Double): String = when {
@@ -126,9 +182,17 @@ private fun landingText(distanceM: Double, sideM: Double): String = when {
 /**
  * Draws the range with the grid, the tee and the forward line, the path of [trajectory] flown by
  * [timeS] with the disc at its end, and once [landed] the landing marker labeled with [distanceM].
+ * The flight's area lies below the canvas's top [topInsetPx] px.
  */
 @Composable
-private fun RangeCanvas(trajectory: Trajectory, timeS: Double, landed: Boolean, distanceM: Double, modifier: Modifier) {
+private fun RangeCanvas(
+    trajectory: Trajectory,
+    timeS: Double,
+    landed: Boolean,
+    distanceM: Double,
+    topInsetPx: Float,
+    modifier: Modifier,
+) {
     val colors = MaterialTheme.colorScheme
     val labelStyle = MaterialTheme.typography.labelSmall.copy(color = colors.onSurfaceVariant)
     val landingStyle = MaterialTheme.typography.labelLarge.copy(color = colors.error)
@@ -136,8 +200,8 @@ private fun RangeCanvas(trajectory: Trajectory, timeS: Double, landed: Boolean, 
     val gridLabel = stringResource(R.string.playback_grid)
     val landingLabel = stringResource(R.string.playback_distance, distanceM)
     Canvas(modifier = modifier.background(colors.surfaceContainerLow)) {
-        if (size.width <= 0f || size.height <= 0f) return@Canvas
-        val view = RangeView(size.width, size.height, trajectory)
+        if (size.width <= 0f || size.height <= topInsetPx) return@Canvas
+        val view = RangeView(size.width, size.height, trajectory, topInsetPx)
         val line = 1.dp.toPx()
         for (xM in view.gridAcrossM()) {
             val y = view.toScreen(xM, 0.0).y

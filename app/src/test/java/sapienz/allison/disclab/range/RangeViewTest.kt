@@ -56,6 +56,27 @@ class RangeViewTest {
     }
 
     @Test
+    fun theFlightAndItsMarginStayBelowATopInset() {
+        val straight = Trajectory(listOf(FlightSample(0.0, 0.0, 0.0, 1.0), FlightSample(3.0, 60.0, 1.0, 0.0)))
+        val inset = RangeView(1000f, 1600f, straight, topInsetPx = 200f)
+
+        assertEquals(200f, inset.toScreen(60.0 + RangeView.MARGIN_M, 0.0).y, 1e-3f)
+        assertEquals(1600f, inset.toScreen(-RangeView.MARGIN_M, 0.0).y, 1e-3f)
+        assertTrue(inset.pxPerM < RangeView(1000f, 1600f, straight).pxPerM)
+        // The grid goes on above the flight's area, up to the canvas's top edge.
+        assertEquals(0f, inset.toScreen(inset.topM, 0.0).y, 1e-3f)
+        assertTrue(inset.topM > 60.0 + RangeView.MARGIN_M)
+    }
+
+    @Test
+    fun aFlightThatTheWidthLimitsKeepsItsScaleWithATopInset() {
+        val sideways = Trajectory(listOf(FlightSample(0.0, 0.0, 0.0, 1.0), FlightSample(1.5, 30.0, 20.0, 0.0)))
+
+        assertEquals(1000f / 44f, RangeView(1000f, 1600f, sideways).pxPerM, 1e-4f)
+        assertEquals(1000f / 44f, RangeView(1000f, 1600f, sideways, topInsetPx = 200f).pxPerM, 1e-4f)
+    }
+
+    @Test
     fun aShortFlightStillShowsTwentyMetersAhead() {
         val short = RangeView(1000f, 1600f, Trajectory(listOf(FlightSample(0.0, 0.0, 0.0, 1.0), FlightSample(0.4, 3.0, 0.0, 0.0))))
 

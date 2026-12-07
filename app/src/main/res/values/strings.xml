@@ -64,7 +64,7 @@
     <string name="send_computed">Throw %1$s, computed on the %2$s:</string>
     <string name="send_flight">%1$.1f m in %2$.2f s, highest %3$.1f m</string>
     <string name="send_speeds">Disc %1$.1f m/s from a phone peak of %2$.2f m/s, alpha %3$.2f</string>
-    <string name="send_clipped">Too hard for the accelerometer (%1$d samples at its limit): power from the turn rate of %2$.1f rad/s</string>
+    <string name="send_clipped">Too hard for the accelerometer (samples at its limit: %1$d): power from the turn rate of %2$.1f rad/s</string>
     <string name="send_still_pre_roll">The phone rested before the press only</string>
     <string name="send_never_still">The phone never rested: the motion starts at its calmest moment</string>
     <string name="send_angles">Direction %1$+.1f° vs aim; phone bank %2$+.1f° vs grip, launch %3$+.1f°</string>
@@ -92,6 +92,10 @@
     <string name="playback_play">Play</string>
     <string name="playback_replay">Replay</string>
     <string name="playback_distance">%1$.1f m</string>
+    <string name="playback_release_speed">%1$.1f m/s</string>
+    <string name="playback_release_caption">Release speed · %1$s</string>
+    <string name="playback_clipped">Hard throw: power from the turn rate</string>
+    <string name="power_mode_enhanced">Enhanced</string>
     <string name="playback_grid">%1$d m</string>
 
     <!-- Last throw -->

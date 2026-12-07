@@ -5,6 +5,10 @@ the app's recordings folder, it is the file that the app's "Send newest export" 
 
 Usage:
     python backend/mock_throw.py PATH [--speed M_S] [--direction DEG] [--launch-angle DEG] [--bank DEG]
+                                      [--turn-rate RAD_S] [--clip M_S2]
+
+With --clip the accelerometer's range ends at that limit, which makes the mock a clipped throw; its
+power then comes from the turn rate.
 """
 
 from __future__ import annotations
@@ -27,11 +31,18 @@ def main(argv: list[str] | None = None) -> None:
                         help="the angle above the horizontal in degrees (default: 10)")
     parser.add_argument("--bank", type=float, default=0.0,
                         help="the bank against the grip in degrees, positive with the right edge down (default: 0)")
+    parser.add_argument("--turn-rate", type=float, default=0.0,
+                        help="the turn about the vertical during the swing in rad/s, positive to the left (default: 0)")
+    parser.add_argument("--clip", type=float, metavar="M_S2",
+                        help="the accelerometer's range limit in m/s^2, which clips the samples (default: none)")
     args = parser.parse_args(argv)
     gesture = synthetic.Gesture(
-        speed=args.speed, direction_deg=args.direction, launch_angle_deg=args.launch_angle, bank_deg=args.bank
+        speed=args.speed, direction_deg=args.direction, launch_angle_deg=args.launch_angle, bank_deg=args.bank,
+        turn_rate=args.turn_rate,
     )
     recording = synthetic.recording(gesture, synthetic.calibration(gesture, aim_heading_deg=0.0))
+    if args.clip is not None:
+        recording = synthetic.clipped(recording, args.clip)
     args.path.write_text(json.dumps(recording), encoding="utf-8")
     print(f"wrote {args.path}")
 

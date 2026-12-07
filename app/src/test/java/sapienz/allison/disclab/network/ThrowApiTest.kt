@@ -18,7 +18,8 @@ class ThrowApiTest {
         {"apiVersion":1,"throwId":"mock-id","tier":"edge",
          "release":{"alpha":0.25,"peakSpeedMps":4.37,"effectiveSpeedMps":4.31,"virtualSpeedMps":17.481,
           "directionVsAimDeg":8.0,"launchAngleDeg":14.0,"bankVsGripDeg":-21.5,"peakTimeMs":-80.0,"effectiveTimeMs":-60.0,
-          "discLaunchAngleDeg":5.6,"discBankDeg":-10.75,"handTurnRadS":-6.2,"spinRadS":-62.0},
+          "discLaunchAngleDeg":5.6,"discBankDeg":-10.75,"handTurnRadS":-6.2,"spinRadS":-62.0,
+          "clippedSamples":0,"peakSpeedFrom":"velocity","peakTurnRadS":8.4,"stillWindow":"hold"},
          "flight":{"model":"ballistic-1","launchHeadingDeg":8.0,"sampleIntervalMs":20,
           "samples":[[0.0,0.0,0.0,1.0],[1.0557,17.732,2.492,0.0]],"landingM":[17.732,2.492],
           "distanceM":17.906,"flightTimeS":1.0557,"maxHeightM":1.912},
@@ -62,6 +63,9 @@ class ThrowApiTest {
                 discLaunchAngleDeg = 5.6,
                 discBankDeg = -10.75,
                 spinRadS = -62.0,
+                clippedSamples = 0,
+                peakTurnRadS = 8.4,
+                stillWindow = "hold",
             ),
             flight = FlightResult(
                 distanceM = 17.906,
@@ -73,6 +77,32 @@ class ThrowApiTest {
         )
 
         assertEquals(Answer.Computed(expected), ThrowApi.decode(200, computed, "mock-id"))
+    }
+
+    @Test
+    fun aClippedThrowIsDecodedWithItsClippingAndItsStillWindow() {
+        val clipped = computed.replace(
+            "\"clippedSamples\":0,\"peakSpeedFrom\":\"velocity\",\"peakTurnRadS\":8.4,\"stillWindow\":\"hold\"",
+            "\"clippedSamples\":26,\"peakSpeedFrom\":\"turnRate\",\"peakTurnRadS\":18.8,\"stillWindow\":\"calmest\"",
+        )
+
+        val release = (ThrowApi.decode(200, clipped, "mock-id") as Answer.Computed).result.release
+
+        assertEquals(26, release.clippedSamples)
+        assertEquals(18.8, release.peakTurnRadS, 0.0)
+        assertEquals(ThrowApi.CALMEST, release.stillWindow)
+    }
+
+    @Test
+    fun anAnswerWithoutTheClippingFieldsIsAnUnclippedThrowThatRestedInTheHold() {
+        val older = computed.replace(Regex(""",\s*"clippedSamples".*"stillWindow":"hold""""), "")
+
+        val release = (ThrowApi.decode(200, older, "mock-id") as Answer.Computed).result.release
+
+        assertTrue(!older.contains("clippedSamples") && !older.contains("stillWindow"))
+        assertEquals(0, release.clippedSamples)
+        assertEquals(0.0, release.peakTurnRadS, 0.0)
+        assertEquals("hold", release.stillWindow)
     }
 
     @Test

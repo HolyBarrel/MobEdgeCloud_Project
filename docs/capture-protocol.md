@@ -62,6 +62,15 @@ A calibrated set measures each throw against the app's calibration instead of ag
 3. Copy the files into `recordings/<set>/` and sort them: `tools/.venv/Scripts/python backend/label_set.py recordings/<set> --labels neutral,left,right,hyzer,anhyzer`.
 4. Report the set: `tools/.venv/Scripts/python backend/report.py recordings/<set> --gate`. The columns `dir/aim` and `bank/grip` hold each throw's direction against the aim and bank against the grip, and the gate's candidate lines give their sign fractions.
 
+## A hard set
+
+A hard set shows how throws that clip the accelerometer are read. It is 6 calibrated throws at full power from one calibration: 2 rounds of straight (at the landmark), left and right (at the two marks), in that order.
+
+1. Start the server with `--save recordings/<set>`, which keeps every recording it receives, and calibrate in the app.
+2. Arm capture and throw the 6 throws. Each one is sent to the server and saved there; nothing is exported by hand. A throw that went wrong is thrown again, and its file is deleted from the folder afterwards.
+3. Sort the files: `tools/.venv/Scripts/python backend/label_set.py recordings/<set> --labels straight,left,right`.
+4. Report the set at the speed peak: `tools/.venv/Scripts/python backend/report.py recordings/<set> --at-peak`. Each clipped throw is marked, with its direction against the aim in the column `dir/aim`.
+
 ## A capture at rest
 
 One capture with the phone lying on a table, with volume-down held for about three seconds, gives the sensors' own noise. Keep it outside the sets, directly in `recordings/`.

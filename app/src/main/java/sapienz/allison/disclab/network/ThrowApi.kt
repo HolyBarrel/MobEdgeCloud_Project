@@ -40,6 +40,12 @@ object ThrowApi {
     /** Height of the release above the ground in m. */
     const val RELEASE_HEIGHT_M = 1.0
 
+    /** [ReleaseResult.stillWindow] of a phone that rested before the press only. */
+    const val STILL_IN_PRE_ROLL = "preRoll"
+
+    /** [ReleaseResult.stillWindow] of a clipped throw that never rested and starts at its calmest moment. */
+    const val CALMEST = "calmest"
+
     /** Longest part in characters of an unreadable answer that a message quotes. */
     private const val QUOTED_CHARS = 200
 
@@ -129,6 +135,12 @@ data class ReleaseResult(
     val discBankDeg: Double,
     /** The disc's spin in rad/s, positive counterclockwise seen from above. */
     val spinRadS: Double,
+    /** Number of accelerometer samples at the sensor's range limit before the key-up; a throw with any is clipped and takes [peakSpeedMps] from [peakTurnRadS]. */
+    val clippedSamples: Int = 0,
+    /** The phone's largest angular speed between the press and the key-up in rad/s. */
+    val peakTurnRadS: Double = 0.0,
+    /** Where the phone rested before the swing: "hold", [ThrowApi.STILL_IN_PRE_ROLL] or [ThrowApi.CALMEST]. */
+    val stillWindow: String = "hold",
 )
 
 /** The flight from the release to the first ground contact; decoding fails for [samples] that are empty or out of time order. */

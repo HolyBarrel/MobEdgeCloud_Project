@@ -1,7 +1,8 @@
 """Reports the quality and the estimated release of DiscLab throw recordings.
 
 For a recording file it validates the recording and prints its clipping figures, its still window,
-the noise inside that window and the estimated release.
+the noise inside that window and the estimated release. A throw whose accelerometer clips is
+reported as clipped, with its peak speed from its peak turn rate.
 
 For a folder it reports a labeled set. Every subfolder is a label and holds the recordings with
 that label, all captured in one sensor session. It prints each throw and the mean and spread of
@@ -58,12 +59,19 @@ _INK = "#191919"
 _INK_SECONDARY = "#666666"
 _GRID = "#e6e6e6"
 _SURFACE = "#ffffff"
+# The name of the still window by where it lies.
+_STILL_NAMES = {
+    quality.STILL_IN_HOLD: "still window",
+    quality.STILL_IN_PRE_ROLL: "still window in the pre-roll",
+    quality.CALMEST: "calmest window of a phone that is never still",
+}
 
 
 def format_quality(path: Path, recording: dict, result: quality.Quality) -> str:
     """Returns the quality of a valid recording as text, with times in ms relative to the release."""
     release_ns = recording["releaseTimeNs"]
-    lines = [f"{path}: {'usable' if result.usable else 'NOT USABLE'}"]
+    state = "NOT USABLE" if not result.usable else "usable, clipped" if result.clipped_samples else "usable"
+    lines = [f"{path}: {state}"]
     lines.extend(f"  - {problem}" for problem in result.problems)
     for name, clipped in result.clipped.items():
         if clipped is None:
@@ -76,8 +84,8 @@ def format_quality(path: Path, recording: dict, result: quality.Quality) -> str:
     if result.still_window_ns is not None:
         start, end = result.still_window_ns
         lines.append(
-            f"  still window: {(end - start) / 1e6:.0f} ms, from {(start - release_ns) / 1e6:+.0f} ms "
-            f"to {(end - release_ns) / 1e6:+.0f} ms around the release"
+            f"  {_STILL_NAMES[result.still_source]}: {(end - start) / 1e6:.0f} ms, "
+            f"from {(start - release_ns) / 1e6:+.0f} ms to {(end - release_ns) / 1e6:+.0f} ms around the release"
         )
         for name, stream_noise in result.noise.items():
             axes = ", ".join(
@@ -85,7 +93,7 @@ def format_quality(path: Path, recording: dict, result: quality.Quality) -> str:
                 for axis, mean, std in zip("xyz", stream_noise.mean, stream_noise.std)
             )
             lines.append(
-                f"  {name} in the still window ({stream_noise.samples} samples, mean and std in "
+                f"  {name} in that window ({stream_noise.samples} samples, mean and std in "
                 f"{STREAM_UNITS[name]}): {axes}"
             )
     return "\n".join(lines)
@@ -100,15 +108,21 @@ def format_release(result: release.Release, against: release.Calibrated | None =
     def vector(values: tuple[float, float, float]) -> str:
         return "(" + ", ".join(f"{value:+.2f}" for value in values) + ")"
 
+    peak = f"peak {result.peak_speed:.2f} m/s"
+    if result.clipped_samples:
+        peak += f" from the peak turn rate of {result.peak_turn_rad_s:.1f} rad/s"
+
     return "\n".join(
         [
             f"  release: {result.speed:.2f} m/s, velocity {vector(result.velocity)} m/s after "
-            f"{result.integrated_ms:.0f} ms of integration; peak {result.peak_speed:.2f} m/s",
+            f"{result.integrated_ms:.0f} ms of integration; {peak}",
             f"  direction: {angle(result.direction_deg)} from the velocity, "
             f"{angle(result.heading_deg)} from the phone's heading",
             f"  launch angle: {angle(result.launch_angle_deg)}, bank against the screen: "
             f"{angle(result.bank_deg)}",
-            f"  gravity in the still window: {vector(result.gravity)} m/s^2",
+            f"  gravity: {vector(result.gravity)} m/s^2, "
+            + ("standard gravity along the vertical" if result.still_source == quality.CALMEST
+               else "the mean specific force at rest"),
         ]
         + (
             []
@@ -197,6 +211,7 @@ def format_set(folder: Path, result: throw_set.SetReport, alpha: float = 1.0) ->
         lines.append(
             f"  {throw.label:<{label_width}}  {throw.name:<{name_width}}  "
             + "  ".join(f"{cell:>9}" for cell in cells)
+            + "".join(f"  {note}" for note in throw.notes())
         )
     if left_out:
         lines.append("  left out:")
@@ -272,6 +287,9 @@ def set_figures(result: throw_set.SetReport, alpha: float = 1.0) -> dict:
             entry["headingDeg"] = throw.estimate.heading_deg
             entry["peakTimeMs"] = throw.estimate.peak_time_ms
             entry["effectiveTimeMs"] = throw.estimate.effective_time_ms
+            entry["clippedSamples"] = throw.estimate.clipped_samples
+            entry["peakTurnRadS"] = throw.estimate.peak_turn_rad_s
+            entry["stillWindow"] = throw.estimate.still_source
         recordings.append(entry)
     labels = [
         {

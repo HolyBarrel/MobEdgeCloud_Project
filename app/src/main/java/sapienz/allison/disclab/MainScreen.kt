@@ -59,6 +59,7 @@ import sapienz.allison.disclab.capture.SensorInfo
 import sapienz.allison.disclab.capture.StreamSummary
 import sapienz.allison.disclab.capture.ThrowOutcome
 import sapienz.allison.disclab.network.EdgeAddress
+import sapienz.allison.disclab.network.ThrowApi
 import sapienz.allison.disclab.ui.theme.DiscLabTheme
 import kotlin.math.abs
 
@@ -384,6 +385,21 @@ private fun Computed(send: SendState.Computed) {
         text = stringResource(R.string.send_speeds, release.virtualSpeedMps, release.peakSpeedMps, release.alpha),
         style = small,
     )
+    if (release.clippedSamples > 0) {
+        Text(
+            text = stringResource(R.string.send_clipped, release.clippedSamples, release.peakTurnRadS),
+            style = small,
+            color = MaterialTheme.colorScheme.tertiary,
+        )
+    }
+    when (release.stillWindow) {
+        ThrowApi.STILL_IN_PRE_ROLL -> Text(text = stringResource(R.string.send_still_pre_roll), style = small)
+        ThrowApi.CALMEST -> Text(
+            text = stringResource(R.string.send_never_still),
+            style = small,
+            color = MaterialTheme.colorScheme.tertiary,
+        )
+    }
     Text(
         text = stringResource(
             R.string.send_angles,

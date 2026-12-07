@@ -21,7 +21,8 @@ announcement off.
 
 Each throw logs one line: its distance, flight time and sideways landing, its direction against the
 aim, bank against the grip and launch angle, the peak speed and when it came before the key-up, the
-disc's speed, the server's durations and the sizes. With `--save FOLDER` the server also writes the
+disc's speed, the peak turn rate, the number of clipped samples and where the phone rested, the
+server's durations and the sizes. With `--save FOLDER` the server also writes the
 recording of every request that passes the format checks, computed or refused, into `FOLDER`,
 named as the app names its exports. Recordings are private: keep them under `recordings/`, which git
 ignores. Opening `http://<address>/openapi.json` in the phone's browser
@@ -87,7 +88,11 @@ Status 200, with a JSON body. The trajectory is shortened to three samples and t
     "discLaunchAngleDeg": 5.6,
     "discBankDeg": -10.75,
     "handTurnRadS": -6.2,
-    "spinRadS": -62.0
+    "spinRadS": -62.0,
+    "clippedSamples": 0,
+    "peakSpeedFrom": "velocity",
+    "peakTurnRadS": 8.4,
+    "stillWindow": "hold"
   },
   "flight": {
     "model": "aero-2",
@@ -107,7 +112,7 @@ Status 200, with a JSON body. The trajectory is shortened to three samples and t
 |---|---|
 | `tier` | Where the throw was computed: `edge` for the PC. |
 | `release.alpha` | The alpha of the request. |
-| `release.peakSpeedMps` | The phone's largest speed before the key-up, in m/s. |
+| `release.peakSpeedMps` | The phone's largest speed before the key-up, in m/s. For a clipped throw it is 0.52 m times `peakTurnRadS`. |
 | `release.effectiveSpeedMps` | The phone's speed at the effective release, in m/s. |
 | `release.virtualSpeedMps` | The disc's release speed, the peak speed mapped through the knots, in m/s. |
 | `release.directionVsAimDeg` | The throw's horizontal direction against the aim, in degrees in [−180, 180), positive to the left. |
@@ -117,6 +122,10 @@ Status 200, with a JSON body. The trajectory is shortened to three samples and t
 | `release.handTurnRadS` | The phone's turn rate about the disc's axis at the effective release, in rad/s, positive counterclockwise seen from the disc's upper face; a right-handed backhand turns clockwise. |
 | `release.discLaunchAngleDeg`, `release.discBankDeg` | The disc's launch angle and bank in degrees, mapped from the phone's by the request's scales and limits; the flight starts with them. |
 | `release.spinRadS` | The disc's spin in rad/s: 10 times the hand's turn, kept between 30 and 100 rad/s, in the turn's direction, or clockwise for a turn below 0.5 rad/s. |
+| `release.clippedSamples` | The number of accelerometer samples at the sensor's range limit between the press and the key-up. A throw with any is a clipped throw. |
+| `release.peakSpeedFrom` | Where `peakSpeedMps` comes from: `velocity`, the integrated motion, or `turnRate` for a clipped throw. |
+| `release.peakTurnRadS` | The phone's largest angular speed between the press and the key-up, in rad/s. |
+| `release.stillWindow` | Where the phone rested before the swing: `hold`, between the press and the swing; `preRoll`, before the press only; or `calmest`, for a clipped throw that never rested, its calmest 100 ms. |
 | `flight.model` | The name and version of the flight model. |
 | `flight.launchHeadingDeg` | `forwardHeadingDeg` plus `directionVsAimDeg`, in degrees in [−180, 180). |
 | `flight.samples` | The trajectory: `[t, x, y, z]` every `sampleIntervalMs` from the release, then the landing, which is at least 1 ms after the sample before it; a regular sample closer to the landing is left out. `t` is in s from the release, rounded to 0.1 ms, and the positions in m, rounded to 1 mm. |
@@ -147,6 +156,23 @@ Status 200, with a JSON body. The trajectory is shortened to three samples and t
   baseline.
 - The server's times come from its own clock. They are never compared with the phone's clocks.
 
+## Hard throws
+
+A throw that drives the accelerometer to its range limit between the press and the key-up is a
+clipped throw, and it counts:
+
+- Its peak speed comes from the gyroscope, which has room left: 0.52 m times the largest angular
+  speed of the hold. The factor is fitted on unclipped throws, whose peak speed it matches within
+  about 0.6 m/s.
+- Its direction, launch angle and bank come from the motion integrated through the clipped samples
+  as they are. The clipped samples under-report the acceleration, so these angles are less certain
+  than an unclipped throw's.
+- When the phone never rests before such a throw, the integration starts at the calmest 100 ms
+  before the swing, with standard gravity along the vertical in place of the measured one.
+
+For every throw, a phone that doesn't rest during the hold may have rested in the 500 ms before the
+press, and that rest is used. An unclipped throw without any rest is refused.
+
 ## Errors
 
 An error answer has the throw ID when the request had a usable one, and the error's kind and
@@ -166,7 +192,7 @@ reason:
 | 413 | `badRequest` | The body is larger than 2 000 000 bytes. |
 | 422 | `invalidRecording` | The recording breaks its format. |
 | 422 | `uncalibrated` | The recording has no aim or no grip. |
-| 422 | `unusableMotion` | The motion can't be analyzed: a motion stream is missing or clipped before the key-up, the phone is never still before the swing, the release has no horizontal direction, or the motion gives a speed or an angle that is not finite. |
+| 422 | `unusableMotion` | The motion can't be analyzed: a motion stream is missing, the gyroscope is clipped before the key-up, the phone is never still before the swing of an unclipped throw, the release has no horizontal direction, or the motion gives a speed or an angle that is not finite. |
 | 422 | `tooSmall` | The phone's peak speed is below 1.5 m/s. |
 
 The same request always gets the same answer, so a request with a 4xx answer is not sent again.

@@ -16,6 +16,9 @@ Frame, units and signs:
 The effective release lies alpha of the way from the swing's speed peak to the key-up. The
 recording is checked once, up to its key-up, and the velocity and the orientation are read at the
 effective release; the peak speed does not depend on alpha.
+
+A clipped throw, whose accelerometer reaches its range limit between the press and the key-up, is
+integrated through the clipped samples as they are, and its peak speed comes from the gyroscope.
 """
 
 from __future__ import annotations
@@ -32,6 +35,8 @@ DIRECTION_WINDOW_NS = 40_000_000
 ONSET_MARGIN_NS = 100_000_000
 # The horizontal speed in m/s below which the release has no direction.
 MIN_SPEED = 0.2
+# The peak speed of a clipped throw in m/s per rad/s of the hold's peak angular speed.
+SPEED_PER_TURN_RATE = 0.52
 
 _UP = np.array([0.0, 0.0, 1.0])
 
@@ -41,7 +46,8 @@ class Release:
     """The estimated release of one throw.
 
     velocity and speed are taken at the effective release, and peak_speed is the largest speed
-    between the start of the integration and the key-up. direction_deg and launch_angle_deg come
+    between the start of the integration and the key-up, or, for a clipped throw,
+    SPEED_PER_TURN_RATE times peak_turn_rad_s. direction_deg and launch_angle_deg come
     from the velocity averaged over the direction window. heading_deg is the phone's rotation
     about the vertical at the effective release, against the reference orientation or the
     orientation frame. bank_deg is the tilt of the disc about the launch direction at the
@@ -53,6 +59,11 @@ class Release:
     and of the effective release in ms relative to the key-up, at most 0, and alpha places the
     effective release between them. hand_turn_rad_s is the phone's turn rate in rad/s about the
     disc's axis at the effective release, positive counterclockwise seen from the disc's upper face.
+    clipped_samples is the number of accelerometer samples at the sensor's range limit between the
+    press and the key-up, and a throw with any is a clipped throw. peak_turn_rad_s is the largest
+    angular speed in rad/s between the press and the key-up. still_source says where the
+    integration's rest lies, as disclab.quality names it; for the calmest stretch of a throw that
+    is never still, gravity is standard gravity along the frame's Z axis.
     """
 
     velocity: tuple[float, float, float]
@@ -69,6 +80,9 @@ class Release:
     effective_time_ms: float = 0.0
     alpha: float = 1.0
     hand_turn_rad_s: float = 0.0
+    clipped_samples: int = 0
+    peak_turn_rad_s: float = 0.0
+    still_source: str = quality.STILL_IN_HOLD
 
 
 @dataclass(frozen=True)
@@ -147,8 +161,12 @@ def estimate(
     at_rest = (times >= still_start) & (times <= start)
     if not at_rest.any():
         raise ValueError("the still window holds no samples before the start of the motion")
-    # Removes gravity once, as the mean specific force while the phone is at rest.
-    gravity = specific_force[at_rest].mean(axis=0)
+    # Removes gravity once: as the mean specific force while the phone is at rest, or as standard
+    # gravity along the vertical when the phone only moves least there.
+    if checked.still_source == quality.CALMEST:
+        gravity = quality.STANDARD_GRAVITY * _UP
+    else:
+        gravity = specific_force[at_rest].mean(axis=0)
     moving = times >= start
     moving_times = times[moving]
     acceleration = specific_force[moving] - gravity
@@ -184,6 +202,11 @@ def estimate(
     gyro_times = seconds(streams["gyroscope"]["timestampsNs"])
     gyro = np.asarray(streams["gyroscope"]["values"], dtype=float)
     turn_rate = np.array([np.interp(effective, gyro_times, gyro[:, i]) for i in range(3)])
+    held = (gyro_times >= float(seconds(recording["pressTimeNs"]))) & (gyro_times <= 0.0)
+    peak_turn = float(np.linalg.norm(gyro[held], axis=1).max(initial=0.0))
+    peak_speed = max(key_up_speed, float(before_key_up.max(initial=0.0)))
+    if checked.clipped_samples:
+        peak_speed = SPEED_PER_TURN_RATE * peak_turn
 
     direction = launch_angle = bank = None
     if horizontal_speed >= MIN_SPEED:
@@ -196,7 +219,7 @@ def estimate(
     return Release(
         velocity=tuple(float(v) for v in velocity),
         speed=speed,
-        peak_speed=max(key_up_speed, float(before_key_up.max(initial=0.0))),
+        peak_speed=peak_speed,
         direction_deg=direction,
         launch_angle_deg=launch_angle,
         heading_deg=None if np.isnan(heading) else float(np.degrees(heading)),
@@ -208,5 +231,8 @@ def estimate(
         effective_time_ms=effective * 1000.0,
         alpha=alpha,
         hand_turn_rad_s=float(np.dot(turn_rate, disc_up)),
+        clipped_samples=checked.clipped_samples,
+        peak_turn_rad_s=peak_turn,
+        still_source=checked.still_source,
     )
 

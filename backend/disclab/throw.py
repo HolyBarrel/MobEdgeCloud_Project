@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from disclab import flight, power, release
+from disclab import flight, power, quality, release
 from disclab.recording import validate
 
 # The kinds of rejection: the recording breaks the format, lacks a calibration step, cannot be
@@ -70,7 +70,10 @@ class ThrowRelease:
 
     peak_speed is the phone's peak speed before the key-up and effective_speed its speed at the
     effective release, both in m/s; virtual_speed is the disc's release speed in m/s mapped from
-    the peak speed. direction_vs_aim_deg is positive to the left of the aim, launch_angle_deg is
+    the peak speed. A throw with clipped_samples, accelerometer samples at the sensor's range limit
+    before the key-up, takes its peak speed from peak_turn_rad_s, the hold's largest angular speed
+    in rad/s. still_source says where the phone rested before the swing, as disclab.quality names
+    it. direction_vs_aim_deg is positive to the left of the aim, launch_angle_deg is
     above the horizontal, and bank_vs_grip_deg is positive with the right edge down; the three are
     the phone's. disc_launch_angle_deg and disc_bank_deg are the disc's, through the angle mapping.
     peak_time_ms and effective_time_ms are relative to the key-up. hand_turn_rad_s is the hand's turn rate about
@@ -91,6 +94,9 @@ class ThrowRelease:
     disc_bank_deg: float
     hand_turn_rad_s: float = 0.0
     spin_rad_s: float = 0.0
+    clipped_samples: int = 0
+    peak_turn_rad_s: float = 0.0
+    still_source: str = quality.STILL_IN_HOLD
 
 
 def disc_spin(hand_turn_rad_s: float) -> float:
@@ -108,7 +114,8 @@ def release_of(
 ) -> ThrowRelease:
     """Returns the release of a recording at the effective release of alpha, mapped with knots and angles.
 
-    The recording is validated, and its quality is checked up to its key-up whatever alpha is. Raises
+    The recording is validated, and its quality is checked up to its key-up whatever alpha is. A
+    throw whose accelerometer clips counts, with its peak speed from its peak angular speed. Raises
     Rejected for a recording that is invalid, has no aim or no grip, cannot be analyzed, has no
     direction, or is too small, and ValueError for an alpha outside [0, 1] or unusable knots.
     """
@@ -133,7 +140,7 @@ def release_of(
         raise Rejected(UNUSABLE, str(error)) from error
     values = (
         estimate.peak_speed, estimate.speed, estimate.direction_deg, estimate.launch_angle_deg, estimate.bank_deg,
-        estimate.hand_turn_rad_s,
+        estimate.hand_turn_rad_s, estimate.peak_turn_rad_s,
     )
     if not all(value is None or math.isfinite(value) for value in values):
         raise Rejected(UNUSABLE, "the motion gives a speed or an angle that is not finite")
@@ -162,6 +169,9 @@ def release_of(
         disc_bank_deg=angles.bank(estimate.bank_deg),
         hand_turn_rad_s=estimate.hand_turn_rad_s,
         spin_rad_s=disc_spin(estimate.hand_turn_rad_s),
+        clipped_samples=estimate.clipped_samples,
+        peak_turn_rad_s=estimate.peak_turn_rad_s,
+        still_source=estimate.still_source,
     )
 
 

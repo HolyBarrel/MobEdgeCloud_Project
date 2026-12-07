@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from disclab import flight, power, release, rotation, throw
+from disclab import flight, power, quality, release, rotation, throw
 from disclab.recording import validate
 
 # The label of the throws that the others are compared with.
@@ -73,6 +73,17 @@ class Throw:
             "distanceM": self.flight.distance_m if self.flight else None,
             "landingYM": self.flight.landing[1] if self.flight else None,
         }
+
+    def notes(self) -> list[str]:
+        """Returns what sets an estimated throw apart: its clipping and a still window outside the hold."""
+        notes = []
+        if self.estimate.clipped_samples:
+            notes.append(f"clipped ({self.estimate.clipped_samples} samples), peak from the turn rate")
+        if self.estimate.still_source == quality.STILL_IN_PRE_ROLL:
+            notes.append("still in the pre-roll")
+        elif self.estimate.still_source == quality.CALMEST:
+            notes.append("never still, from its calmest window")
+        return notes
 
 
 @dataclass(frozen=True)

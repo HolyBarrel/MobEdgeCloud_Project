@@ -88,6 +88,7 @@ class ThrowApiTest(unittest.TestCase):
         self.assertIn(f"bank {release['bankVsGripDeg']:+.1f}° vs grip", line)
         self.assertIn(f"launch {release['launchAngleDeg']:+.1f}°", line)
         self.assertIn(f"peak {release['peakSpeedMps']:.2f} m/s at {release['peakTimeMs']:+.0f} ms", line)
+        self.assertIn(f"turn {release['peakTurnRadS']:.1f} rad/s, 0 clipped, still in hold;", line)
 
     def test_a_throw_is_answered_with_its_release_flight_and_durations(self) -> None:
         source = recording(speed=4.0, direction_deg=50.0, launch_angle_deg=12.0, bank_deg=-20.0, brake=0.3)
@@ -114,6 +115,10 @@ class ThrowApiTest(unittest.TestCase):
                 "discBankDeg": expected.disc_bank_deg,
                 "handTurnRadS": expected.hand_turn_rad_s,
                 "spinRadS": expected.spin_rad_s,
+                "clippedSamples": 0,
+                "peakSpeedFrom": "velocity",
+                "peakTurnRadS": expected.peak_turn_rad_s,
+                "stillWindow": "hold",
             },
             answer["release"],
         )
@@ -188,13 +193,37 @@ class ThrowApiTest(unittest.TestCase):
                 answer = self.assert_rejected(422, kind, request_for(source), reason)
                 self.assertEqual(source["recordingId"], answer["throwId"])
 
-    def test_clipping_before_the_key_up_is_rejected_at_the_speed_peak(self) -> None:
+    def test_gyroscope_clipping_before_the_key_up_is_rejected_at_the_speed_peak(self) -> None:
         source = recording(speed=4.0, brake=0.3)
-        accelerometer = source["streams"][0]
-        last_before_key_up = max(i for i, t in enumerate(accelerometer["timestampsNs"]) if t < source["releaseTimeNs"])
-        accelerometer["values"][last_before_key_up][0] = accelerometer["sensor"]["maximumRange"]
+        gyroscope = source["streams"][1]
+        last_before_key_up = max(i for i, t in enumerate(gyroscope["timestampsNs"]) if t < source["releaseTimeNs"])
+        gyroscope["values"][last_before_key_up][0] = gyroscope["sensor"]["maximumRange"]
 
         self.assert_rejected(422, "unusableMotion", request_for(source, alpha=0.0), "clipped")
+
+    def test_a_clipped_throw_is_computed_with_its_power_from_its_turn_rate(self) -> None:
+        source = synthetic.clipped(recording(speed=5.0, direction_deg=50.0, turn_rate=-12.0), 30.0)
+
+        with self.assertLogs("disclab.server", level="INFO") as logs:
+            code, answer = self.post(request_for(source, alpha=0.0))
+
+        self.assertEqual(200, code, answer)
+        result = answer["release"]
+        self.assertGreater(result["clippedSamples"], 10)
+        self.assertEqual("turnRate", result["peakSpeedFrom"])
+        self.assertAlmostEqual(12.0, result["peakTurnRadS"], delta=0.01)
+        self.assertAlmostEqual(0.52 * result["peakTurnRadS"], result["peakSpeedMps"], places=9)
+        self.assertEqual(power.virtual_speed(result["peakSpeedMps"]), result["virtualSpeedMps"])
+        self.assertEqual(24.0, result["virtualSpeedMps"])
+        self.assertIn(f"{result['clippedSamples']} clipped, still in hold;", logs.output[-1])
+
+    def test_a_swing_that_starts_before_the_press_is_computed_from_the_pre_roll(self) -> None:
+        code, answer = self.post(request_for(recording(speed=5.0, hold_ms=300, swing_ms=350)))
+
+        self.assertEqual(200, code, answer)
+        self.assertEqual("preRoll", answer["release"]["stillWindow"])
+        self.assertEqual("velocity", answer["release"]["peakSpeedFrom"])
+        self.assertAlmostEqual(5.0, answer["release"]["peakSpeedMps"], delta=0.01)
 
     def test_a_request_that_breaks_the_format_is_a_bad_request(self) -> None:
         source = recording()

@@ -122,6 +122,34 @@ class ReleaseOfTest(unittest.TestCase):
         self.assertEqual(throw.UNUSABLE, caught.exception.kind)
         self.assertIn("never still", caught.exception.reason)
 
+    def test_a_clipped_throw_counts_with_its_power_from_its_turn_rate(self) -> None:
+        recording = synthetic.clipped(calibrated(speed=5.0, direction_deg=50.0, turn_rate=-12.0), 30.0)
+
+        result = throw.release_of(recording, 0.0)
+
+        self.assertGreater(result.clipped_samples, 10)
+        self.assertAlmostEqual(12.0, result.peak_turn_rad_s, delta=0.01)
+        self.assertEqual(release.SPEED_PER_TURN_RATE * result.peak_turn_rad_s, result.peak_speed)
+        self.assertEqual(power.virtual_speed(result.peak_speed), result.virtual_speed)
+        self.assertEqual("hold", result.still_source)
+
+    def test_an_unclipped_throw_has_no_clipped_samples(self) -> None:
+        result = throw.release_of(calibrated(speed=5.0, direction_deg=50.0, turn_rate=-12.0), 0.0)
+
+        self.assertEqual(0, result.clipped_samples)
+        self.assertAlmostEqual(5.0, result.peak_speed, delta=0.01)
+
+    def test_a_clipped_gyroscope_is_unusable(self) -> None:
+        recording = calibrated()
+        gyroscope = recording["streams"][1]
+        index = gyroscope["timestampsNs"].index(recording["releaseTimeNs"] - 100_000_000)
+        gyroscope["values"][index][0] = gyroscope["sensor"]["maximumRange"]
+
+        with self.assertRaises(throw.Rejected) as caught:
+            throw.release_of(recording, 0.0)
+        self.assertEqual(throw.UNUSABLE, caught.exception.kind)
+        self.assertIn("stream 'gyroscope': 1 samples", caught.exception.reason)
+
     def test_a_recording_without_the_rotation_vector_is_unusable(self) -> None:
         recording = calibrated()
         del recording["streams"][2]

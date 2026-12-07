@@ -10,6 +10,8 @@ Usage:
 from __future__ import annotations
 
 import contextlib
+import copy
+import functools
 import io
 import json
 import math
@@ -20,7 +22,7 @@ from pathlib import Path
 import numpy as np
 
 import report
-from disclab import power, release, rotation, synthetic, throw
+from disclab import power, quality, release, rotation, synthetic, throw
 from disclab.quality import STANDARD_GRAVITY
 from disclab.recording import validate
 
@@ -340,27 +342,35 @@ class EffectiveReleaseTest(unittest.TestCase):
             with self.subTest(alpha=alpha), self.assertRaisesRegex(ValueError, "alpha"):
                 release.estimate(recording, alpha=alpha)
 
-    def test_clipping_between_the_effective_release_and_the_key_up_is_refused_at_alpha_0_and_0_25(self) -> None:
+    @staticmethod
+    @functools.cache
+    def braking() -> dict:
+        """Returns a calibrated braking throw, which is not to be changed."""
         gesture = synthetic.Gesture(speed=4.0, direction_deg=20.0, brake=0.3, neutral_pose=TILTED)
+        return synthetic.recording(gesture, synthetic.calibration(gesture, 20.0))
 
-        def clipped_at(time_from_key_up_ms: float) -> dict:
-            """Returns the calibrated recording with one accelerometer sample at the sensor's range limit."""
-            recording = synthetic.recording(gesture, synthetic.calibration(gesture, 20.0))
-            accelerometer = recording["streams"][0]
-            target = recording["releaseTimeNs"] + time_from_key_up_ms * 1_000_000
-            index = min(range(len(accelerometer["timestampsNs"])),
-                        key=lambda i: abs(accelerometer["timestampsNs"][i] - target))
-            accelerometer["values"][index][0] = accelerometer["sensor"]["maximumRange"]
-            return recording
+    def at_the_limit(self, stream: int, time_from_key_up_ms: float) -> dict:
+        """Returns the braking throw with one sample of the stream at the sensor's range limit."""
+        recording = copy.deepcopy(self.braking())
+        samples = recording["streams"][stream]
+        target = recording["releaseTimeNs"] + time_from_key_up_ms * 1_000_000
+        index = min(range(len(samples["timestampsNs"])), key=lambda i: abs(samples["timestampsNs"][i] - target))
+        samples["values"][index][0] = samples["sensor"]["maximumRange"]
+        return recording
 
-        peak_ms = release.estimate(synthetic.recording(gesture)).peak_time_ms
-        # The clipped sample lies after the effective release of alpha 0.25 and before the key-up.
+    def between_the_effective_release_and_the_key_up(self) -> float:
+        """Returns a time in ms from the key-up that lies after the effective release of alpha 0.25."""
+        peak_ms = release.estimate(self.braking()).peak_time_ms
         between = 0.5 * (0.75 * peak_ms)
         self.assertLess(0.75 * peak_ms, between)
         self.assertLess(between, 0.0)
+        return between
+
+    def test_gyroscope_clipping_between_the_effective_release_and_the_key_up_is_refused_at_alpha_0_and_0_25(self) -> None:
+        between = self.between_the_effective_release_and_the_key_up()
         for alpha in (0.0, 0.25):
             with self.subTest(alpha=alpha):
-                recording = clipped_at(between)
+                recording = self.at_the_limit(1, between)
                 with self.assertRaisesRegex(ValueError, "clipped"):
                     release.estimate(recording, alpha=alpha)
                 with self.assertRaises(throw.Rejected) as caught:
@@ -368,9 +378,126 @@ class EffectiveReleaseTest(unittest.TestCase):
                 self.assertEqual(throw.UNUSABLE, caught.exception.kind)
                 self.assertIn("clipped", caught.exception.reason)
                 # The same sample after the key-up is outside the check.
-                after = clipped_at(100.0)
+                after = self.at_the_limit(1, 100.0)
                 self.assertIsNotNone(release.estimate(after, alpha=alpha).direction_deg)
                 self.assertGreater(throw.release_of(after, alpha, power.ENHANCED_KNOTS).virtual_speed, 0.0)
+
+    def test_accelerometer_clipping_between_the_effective_release_and_the_key_up_makes_a_clipped_throw_at_alpha_0_and_0_25(self) -> None:
+        between = self.between_the_effective_release_and_the_key_up()
+        for alpha in (0.0, 0.25):
+            with self.subTest(alpha=alpha):
+                result = release.estimate(self.at_the_limit(0, between), alpha=alpha)
+                self.assertEqual(1, result.clipped_samples)
+                self.assertEqual(release.SPEED_PER_TURN_RATE * result.peak_turn_rad_s, result.peak_speed)
+                # The same sample after the key-up is outside the check.
+                after = release.estimate(self.at_the_limit(0, 100.0), alpha=alpha)
+                self.assertEqual(0, after.clipped_samples)
+                self.assertAlmostEqual(after.speed if alpha == 0.0 else after.peak_speed, after.peak_speed)
+                self.assertGreater(after.peak_speed, 4.0)
+
+
+class ClippedThrowTest(unittest.TestCase):
+    """A throw that turns at 12 rad/s, whose accelerometer ends at 30 m/s^2."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        gesture = synthetic.Gesture(speed=5.0, direction_deg=30.0, turn_rate=-12.0, neutral_pose=TILTED)
+        cls.plain = synthetic.recording(gesture)
+        cls.clipped = synthetic.clipped(cls.plain, 30.0)
+
+    def test_a_clipped_throw_takes_its_peak_speed_from_its_peak_angular_speed(self) -> None:
+        result = release.estimate(self.clipped)
+
+        self.assertEqual([], validate(self.clipped))
+        self.assertGreater(result.clipped_samples, 10)
+        self.assertAlmostEqual(12.0, result.peak_turn_rad_s, delta=0.01)
+        self.assertEqual(release.SPEED_PER_TURN_RATE * result.peak_turn_rad_s, result.peak_speed)
+        self.assertAlmostEqual(6.24, result.peak_speed, delta=0.01)
+
+    def test_an_unclipped_throw_keeps_its_integrated_peak_speed(self) -> None:
+        result = release.estimate(self.plain)
+
+        self.assertEqual(0, result.clipped_samples)
+        self.assertAlmostEqual(12.0, result.peak_turn_rad_s, delta=0.01)
+        self.assertAlmostEqual(5.0, result.peak_speed, delta=5.0 * SPEED_TOLERANCE)
+
+    def test_a_clipped_throw_is_integrated_through_its_clipped_samples_as_they_are(self) -> None:
+        unknown_range = synthetic.clipped(self.plain, 30.0)
+        unknown_range["streams"][0]["sensor"]["maximumRange"] = None
+
+        result, same_samples = release.estimate(self.clipped, alpha=0.0), release.estimate(unknown_range, alpha=0.0)
+
+        self.assertEqual(0, same_samples.clipped_samples)
+        self.assertEqual(same_samples.velocity, result.velocity)
+        self.assertEqual(same_samples.direction_deg, result.direction_deg)
+        self.assertEqual(same_samples.launch_angle_deg, result.launch_angle_deg)
+        self.assertEqual(same_samples.peak_time_ms, result.peak_time_ms)
+        self.assertNotAlmostEqual(same_samples.peak_speed, result.peak_speed, delta=0.5)
+
+    def test_the_peak_speed_of_a_clipped_throw_does_not_depend_on_alpha(self) -> None:
+        peaks = {release.estimate(self.clipped, alpha=alpha).peak_speed for alpha in (0.0, 0.25, 1.0)}
+
+        self.assertEqual(1, len(peaks))
+
+    def test_turning_after_the_key_up_does_not_raise_the_peak_speed(self) -> None:
+        turned = synthetic.clipped(self.plain, 30.0)
+        gyroscope = turned["streams"][1]
+        for time, sample in zip(gyroscope["timestampsNs"], gyroscope["values"]):
+            if time > turned["releaseTimeNs"]:
+                sample[2] += 20.0
+
+        self.assertEqual(release.estimate(self.clipped).peak_speed, release.estimate(turned).peak_speed)
+
+
+class StillSourceTest(unittest.TestCase):
+    def test_a_swing_that_starts_before_the_press_rests_in_the_pre_roll(self) -> None:
+        early = synthetic.recording(synthetic.Gesture(
+            speed=5.0, direction_deg=30.0, launch_angle_deg=10.0, hold_ms=300, swing_ms=350, neutral_pose=TILTED
+        ))
+
+        result = release.estimate(early)
+
+        self.assertEqual(quality.STILL_IN_PRE_ROLL, result.still_source)
+        self.assertAlmostEqual(5.0, result.speed, delta=5.0 * SPEED_TOLERANCE)
+        self.assertAlmostEqual(30.0, result.direction_deg, delta=ANGLE_TOLERANCE_DEG)
+        self.assertAlmostEqual(10.0, result.launch_angle_deg, delta=ANGLE_TOLERANCE_DEG)
+        np.testing.assert_allclose(result.gravity, (0.0, 0.0, STANDARD_GRAVITY), atol=1e-6)
+
+    def test_a_swing_inside_the_hold_rests_in_the_hold(self) -> None:
+        result = release.estimate(synthetic.recording(synthetic.Gesture(hold_ms=1000, swing_ms=350)))
+
+        self.assertEqual(quality.STILL_IN_HOLD, result.still_source)
+
+    @staticmethod
+    @functools.cache
+    def restless() -> dict:
+        """Returns a throw whose gyroscope always reads 2 rad/s more, which is not to be changed."""
+        gesture = synthetic.Gesture(speed=5.0, direction_deg=30.0, launch_angle_deg=10.0, neutral_pose=TILTED)
+        recording = synthetic.recording(gesture)
+        for sample in recording["streams"][1]["values"]:
+            sample[0] += 2.0
+        return recording
+
+    def test_a_clipped_throw_that_is_never_still_starts_at_its_calmest_window_with_standard_gravity(self) -> None:
+        accelerometer = self.restless()["streams"][0]["values"]
+        # A range that the largest component just reaches clips the peak's samples and changes no value.
+        barely = max(abs(v) for sample in accelerometer for v in sample) / 0.99
+
+        result = release.estimate(synthetic.clipped(self.restless(), barely))
+
+        self.assertEqual(quality.CALMEST, result.still_source)
+        self.assertGreater(result.clipped_samples, 0)
+        self.assertEqual((0.0, 0.0, STANDARD_GRAVITY), result.gravity)
+        self.assertAlmostEqual(5.0, result.speed, delta=5.0 * SPEED_TOLERANCE)
+        self.assertAlmostEqual(30.0, result.direction_deg, delta=ANGLE_TOLERANCE_DEG)
+        self.assertAlmostEqual(10.0, result.launch_angle_deg, delta=ANGLE_TOLERANCE_DEG)
+        # The integration starts within the swing's first samples at the latest, not at the first sample.
+        self.assertLess(result.integrated_ms, 400.0)
+        self.assertGreater(result.integrated_ms, 300.0)
+
+    def test_an_unclipped_throw_that_is_never_still_is_refused(self) -> None:
+        with self.assertRaisesRegex(ValueError, "never still"):
+            release.estimate(self.restless())
 
 
 class CalibratedTest(unittest.TestCase):

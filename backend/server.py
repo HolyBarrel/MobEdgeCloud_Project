@@ -172,6 +172,10 @@ def answer(
             "discBankDeg": result.disc_bank_deg,
             "handTurnRadS": result.hand_turn_rad_s,
             "spinRadS": result.spin_rad_s,
+            "clippedSamples": result.clipped_samples,
+            "peakSpeedFrom": "turnRate" if result.clipped_samples else "velocity",
+            "peakTurnRadS": result.peak_turn_rad_s,
+            "stillWindow": result.still_source,
         },
         "flight": {
             "model": path.model,
@@ -275,11 +279,12 @@ async def post_throw(request: Request) -> Response:
     content = _json(answer(parsed, result, launch, path, request.app.state.tier, timings))
     log.info(
         "throw %s: %.1f m in %.2f s, y %+.1f m; direction %+.1f° vs aim, bank %+.1f° vs grip, launch %+.1f°; "
-        "peak %.2f m/s at %+.0f ms, disc %.1f m/s; motion %.1f ms, flight %.1f ms, total %.1f ms; "
-        "request %d B, answer %d B",
+        "peak %.2f m/s at %+.0f ms, disc %.1f m/s; turn %.1f rad/s, %d clipped, still in %s; "
+        "motion %.1f ms, flight %.1f ms, total %.1f ms; request %d B, answer %d B",
         parsed.throwId, path.distance_m, path.flight_time_s, path.landing[1], result.direction_vs_aim_deg,
         result.bank_vs_grip_deg, result.launch_angle_deg, result.peak_speed, result.peak_time_ms,
-        result.virtual_speed, timings["motionMs"], timings["flightMs"], timings["totalMs"], len(body), len(content),
+        result.virtual_speed, result.peak_turn_rad_s, result.clipped_samples, result.still_source,
+        timings["motionMs"], timings["flightMs"], timings["totalMs"], len(body), len(content),
     )
     return Response(content, media_type="application/json")
 

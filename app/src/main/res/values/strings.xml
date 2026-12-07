@@ -139,7 +139,7 @@
     <string name="settings_power_mode">Throw power</string>
     <string name="settings_power_note">A change applies from the next throw.</string>
     <string name="settings_enhanced_detail">A controlled gesture becomes a full disc speed, up to 24 m/s.</string>
-    <string name="settings_realistic_detail">The phone\'s own peak speed, unamplified: short flights.</string>
+    <string name="settings_realistic_detail">The phone\'s own peak speed, unamplified: flights of about 3–6 m.</string>
     <string name="settings_speed_unit">Release speed in</string>
     <string name="settings_mps">m/s</string>
     <string name="settings_kmh">km/h</string>

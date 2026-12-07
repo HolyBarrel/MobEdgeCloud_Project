@@ -2,7 +2,6 @@ package sapienz.allison.disclab.settings
 
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,44 +43,46 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onBack)
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .verticalScroll(rememberScrollState()),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) {
-                Text(text = stringResource(R.string.playback_back))
-            }
-            Text(text = stringResource(R.string.settings_title), style = MaterialTheme.typography.titleMedium)
-        }
+    // Gives the screen's text the theme's color on its surface, light or dark.
+    Surface(modifier = modifier.fillMaxSize()) {
         Column(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .verticalScroll(rememberScrollState()),
         ) {
-            Heading(R.string.settings_power_mode, R.string.settings_power_note)
-            Choice(
-                selected = settings.powerMode == PowerMode.ENHANCED,
-                label = R.string.power_mode_enhanced,
-                detail = R.string.settings_enhanced_detail,
-            ) { onChange(settings.copy(powerMode = PowerMode.ENHANCED)) }
-            Choice(
-                selected = settings.powerMode == PowerMode.REALISTIC,
-                label = R.string.power_mode_realistic,
-                detail = R.string.settings_realistic_detail,
-            ) { onChange(settings.copy(powerMode = PowerMode.REALISTIC)) }
-            Heading(R.string.settings_speed_unit)
-            Choice(selected = settings.speedUnit == SpeedUnit.MPS, label = R.string.settings_mps) {
-                onChange(settings.copy(speedUnit = SpeedUnit.MPS))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onBack) {
+                    Text(text = stringResource(R.string.playback_back))
+                }
+                Text(text = stringResource(R.string.settings_title), style = MaterialTheme.typography.titleMedium)
             }
-            Choice(selected = settings.speedUnit == SpeedUnit.KMH, label = R.string.settings_kmh) {
-                onChange(settings.copy(speedUnit = SpeedUnit.KMH))
+            Column(
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Heading(R.string.settings_power_mode, R.string.settings_power_note)
+                Choice(
+                    selected = settings.powerMode == PowerMode.ENHANCED,
+                    label = R.string.power_mode_enhanced,
+                    detail = R.string.settings_enhanced_detail,
+                ) { onChange(settings.copy(powerMode = PowerMode.ENHANCED)) }
+                Choice(
+                    selected = settings.powerMode == PowerMode.REALISTIC,
+                    label = R.string.power_mode_realistic,
+                    detail = R.string.settings_realistic_detail,
+                ) { onChange(settings.copy(powerMode = PowerMode.REALISTIC)) }
+                Heading(R.string.settings_speed_unit)
+                Choice(selected = settings.speedUnit == SpeedUnit.MPS, label = R.string.settings_mps) {
+                    onChange(settings.copy(speedUnit = SpeedUnit.MPS))
+                }
+                Choice(selected = settings.speedUnit == SpeedUnit.KMH, label = R.string.settings_kmh) {
+                    onChange(settings.copy(speedUnit = SpeedUnit.KMH))
+                }
+                Heading(R.string.settings_playback)
+                Toggle(label = R.string.settings_trail, checked = settings.trail) { onChange(settings.copy(trail = it)) }
+                Toggle(label = R.string.settings_haptics, checked = settings.haptics) { onChange(settings.copy(haptics = it)) }
             }
-            Heading(R.string.settings_playback)
-            Toggle(label = R.string.settings_trail, checked = settings.trail) { onChange(settings.copy(trail = it)) }
-            Toggle(label = R.string.settings_haptics, checked = settings.haptics) { onChange(settings.copy(haptics = it)) }
         }
     }
 }

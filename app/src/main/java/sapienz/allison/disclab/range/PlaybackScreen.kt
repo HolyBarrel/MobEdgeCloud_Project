@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -103,77 +104,79 @@ fun PlaybackScreen(
     )
     // Height in px of the overlay with its padding, which the flight's area stays below.
     var overlayHeightPx by remember { mutableIntStateOf(0) }
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface)
-            .windowInsetsPadding(WindowInsets.safeDrawing),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) {
-                Text(text = stringResource(R.string.playback_back))
-            }
-            Text(
-                text = stringResource(R.string.playback_title, computed.throwId.take(8)),
-                style = MaterialTheme.typography.titleMedium,
-            )
-        }
-        Box(
+    // Gives the screen's text the theme's color on its surface, light or dark.
+    Surface(modifier = modifier.fillMaxSize()) {
+        Column(
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing),
         ) {
-            RangeCanvas(
-                trajectory = trajectory,
-                timeS = timeS,
-                landed = landed,
-                distanceM = flight.distanceM,
-                showTrail = showTrail,
-                topInsetPx = overlayHeightPx.toFloat(),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(Unit) { detectTapGestures { plays++ } },
-            )
-            if (showTrail) {
-                HeightLegend(
-                    stops = heightStops(),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(12.dp),
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onBack) {
+                    Text(text = stringResource(R.string.playback_back))
+                }
+                Text(
+                    text = stringResource(R.string.playback_title, computed.throwId.take(8)),
+                    style = MaterialTheme.typography.titleMedium,
                 )
             }
-            ReleaseSpeed(
-                overlay = overlay,
+            Box(
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .onSizeChanged { overlayHeightPx = it.height }
-                    .padding(12.dp),
-            )
-            ResultDetails(
-                visible = landed && expanded,
-                figures = figures,
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) {
+                RangeCanvas(
+                    trajectory = trajectory,
+                    timeS = timeS,
+                    landed = landed,
+                    distanceM = flight.distanceM,
+                    showTrail = showTrail,
+                    topInsetPx = overlayHeightPx.toFloat(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(Unit) { detectTapGestures { plays++ } },
+                )
+                if (showTrail) {
+                    HeightLegend(
+                        stops = heightStops(),
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(12.dp),
+                    )
+                }
+                ReleaseSpeed(
+                    overlay = overlay,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .onSizeChanged { overlayHeightPx = it.height }
+                        .padding(12.dp),
+                )
+                ResultDetails(
+                    visible = landed && expanded,
+                    figures = figures,
+                    mode = mode,
+                    unit = unit,
+                    onExpandedChange = onExpandedChange,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+            ResultSheet(
+                line = when {
+                    landed -> landingText(flight.distanceM, flight.flightTimeS, trajectory.samples.last().yM)
+                    flying -> stringResource(R.string.playback_flying, timeS, trajectory.positionAt(timeS).zM)
+                    else -> stringResource(R.string.playback_hint)
+                },
+                stats = stats,
                 mode = mode,
-                unit = unit,
+                landed = landed,
+                expanded = expanded,
                 onExpandedChange = onExpandedChange,
-                modifier = Modifier.align(Alignment.BottomCenter),
+                playLabel = stringResource(if (plays == 0) R.string.playback_play else R.string.playback_replay),
+                canPlay = !flying,
+                onPlay = { plays++ },
+                onNextThrow = onNextThrow,
             )
         }
-        ResultSheet(
-            line = when {
-                landed -> landingText(flight.distanceM, flight.flightTimeS, trajectory.samples.last().yM)
-                flying -> stringResource(R.string.playback_flying, timeS, trajectory.positionAt(timeS).zM)
-                else -> stringResource(R.string.playback_hint)
-            },
-            stats = stats,
-            mode = mode,
-            landed = landed,
-            expanded = expanded,
-            onExpandedChange = onExpandedChange,
-            playLabel = stringResource(if (plays == 0) R.string.playback_play else R.string.playback_replay),
-            canPlay = !flying,
-            onPlay = { plays++ },
-            onNextThrow = onNextThrow,
-        )
     }
 }
 
@@ -334,7 +337,7 @@ private const val ON_LINE_M = 0.05
 private const val TRAIL_NARROW_DP = 3f
 
 /** Width in dp of the trail at the flight's highest point. */
-private const val TRAIL_WIDE_DP = 5f
+private const val TRAIL_WIDE_DP = 7f
 
 /** Width in dp of the legend's color bar. */
 private const val LEGEND_WIDTH_DP = 96

@@ -75,10 +75,10 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
 When sources conflict, higher entries win:
 
 1. The developer's latest instructions.
-2. `brainstorming/brainstorm-v4.md` is the current incremental plan (v4, 5 Dec 2026). Read its relevant section before starting a stage.
-3. This file, which digests brainstorm-v4 plus the decision history from the original ChatGPT design conversation.
+2. `brainstorming/brainstorm-v5.md` is the current incremental plan (v5, 7 Dec 2026). Read its relevant section before starting a stage.
+3. This file, which digests the brainstorm files plus the decision history from the original ChatGPT design conversation.
 
-`brainstorming/brainstorm-v3.md` (4 Dec 2026) and `brainstorming/brainstorm-v2.md` (26 Nov 2026) are kept as earlier plans. The original `brainstorm.md` (v1) and the course slides (`01_INTRODUCTION_27.pdf`) are referenced by the brainstorm files but are **not** in this repo.
+`brainstorming/brainstorm-v4.md` (5 Dec 2026), the design record of Stages 0–3, `brainstorming/brainstorm-v3.md` (4 Dec 2026) and `brainstorming/brainstorm-v2.md` (26 Nov 2026) are kept as earlier plans. The original `brainstorm.md` (v1) and the course slides (`01_INTRODUCTION_27.pdf`) are referenced by the brainstorm files but are **not** in this repo.
 
 ## Build and run
 
@@ -178,6 +178,12 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - The app owns the course data and sends the geometry a simulation needs in each request. The backend keeps none, so the edge and the cloud can't disagree.
 - The phone reaches the PC over plain HTTP on the local network. The app needs a cleartext exception for it (Android blocks cleartext HTTP from API 28), the PC's firewall must allow the port, and a network that isolates its clients needs a phone hotspot or a private router. On API 37, an app that targets it also needs the runtime permission `ACCESS_LOCAL_NETWORK` (the NEARBY_DEVICES group) to reach the local network; without it, connections time out.
 - The cloud stack is Google Cloud with Firebase, confirmed by the developer on 4 Dec 2026. Cloud Run, Firebase Anonymous Auth and Firestore are the candidate services within it.
+- The developer's decisions for the cloud, of 7 Dec 2026 (brainstorm-v5 §3.1):
+  - The region is Milan (`europe-west8`), and the budget is the course's credit of about €50 on the developer's Google Cloud account.
+  - The phone signs in through Firebase Auth's REST API, not the Android SDK.
+  - Saves through the PC carry the sign-in token over plain HTTP on a private network. This is a stated limit, and TLS on the PC is later hardening.
+  - A saved result holds the computed answer with its mode, tier and timings, never the raw recording, the calibration or a device identifier.
+  - The cloud's address and Firebase's key are built into the test build from the git-ignored `local.properties`, and neither goes into git.
 - These are candidates, not commitments: Python + FastAPI, Docker (one image on edge and cloud), CameraX for the aim preview, and a conventional HTTP client.
 - **Get approval before provisioning anything billable.**
 
@@ -195,7 +201,7 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
 - Cloud writes deduplicate on owner, session and throw identity, and reject conflicting records instead of overwriting them.
 - Authentication arrives together with cloud storage, as an anonymous but *authenticated* identity with server-side ownership checks. A random player ID alone is not authentication. Never fingerprint the device hardware.
 - Every save and read goes through the cloud API: the phone calls it in two-tier mode, and the PC calls it in three-tier mode with the player's sign-in passed on. The phone never writes to the database itself, and it needs internet to sign in even when its throws go through the PC.
-- A notification reports a change of the available route between the edge and cloud-only (Stage 5c), not every reachability check. The tier that computed a throw is shown with its result.
+- A notification reports a change of the available route between the edge and cloud-only (Stage 5), not every reachability check. The tier that computed a throw is shown with its result.
 
 ## Domain rules
 
@@ -391,7 +397,7 @@ All on the developer's phone, thrown backhand with the right hand; the full tabl
 
 All on the developer's phone, thrown backhand with the right hand, at alpha 0 and with the Enhanced knots unless noted. The sessions' recordings are `recordings/range1` (6 Dec 2026), `range2`, `hard1` and `refused` (7 Dec), and `range3` (7 Dec, batch 3).
 
-- **Flight:** opposite banks curve opposite ways, toward the lowered edge, and flat throws turn a little right and then fade left. Turn and fade (#65) was brought forward from Stage 6 at the developer's request. The developer chose the project's own model over a library (flying-discs, FrisPy) for now.
+- **Flight:** opposite banks curve opposite ways, toward the lowered edge, and flat throws turn a little right and then fade left. Turn and fade (#65) was brought forward from the refinements at the developer's request. The developer chose the project's own model over a library (flying-discs, FrisPy) for now.
 - **Spin:** the hand's turn about the disc's axis at the release was clockwise on every calibrated throw, at 1.4–9.1 rad/s, and it grew with the peak speed. Throws in the batch 2 session reached the 100 rad/s spin cap 8 times out of 14.
 - **Distances:** gentle, neutral and full-power throws landed at about 40, 54 and 65 m on average, with single throws overlapping because the power varies within a label. The developer finds them right and keeps the Enhanced mode as it is.
 - **Realistic Mode** flew 3.9 m and 4.8 m at the phone's own 6.3 and 6.8 m/s. That is expected, because at that speed the lift is about 5% of the weight. The developer kept it as a demonstration of the amplification.
@@ -420,15 +426,15 @@ All on the developer's phone, thrown backhand with the right hand, at alpha 0 an
      - The phone's bank against the grip (for example −46°, +26° and −71° in `range1`) is steeper than a disc's release bank (about 10–30°), and full banks fly 30–46 m, so the disc's bank is 0.5 × the phone's. The game throws of `range1` then fly 54–69 m and still curve their ways.
      - The knots (2, 15), (3, 19), (4.5, 22), (6, 24) land `pilot1` at about 33 m gentle, 52 m neutral and 62 m strong, against 12, 22 and 45 m before. The proposed 90 m for strong isn't reachable with the 24 m/s cap and a glide of about 3: above 24 m/s the disc turns over and flies shorter.
      - The mapping travels in each request (`release.launchScale`, `launchLimitsDeg`, `bankScale`), like alpha and the knots, so a replay stays exact. The set report flies each throw (`distanceM`, `landingYM`).
-  5. **Disc behavior** (Stage 6). Wind, then driver, midrange and putter profiles, simplified spin and stability, turn and fade. An assumed turn and fade from spin comes earlier, in Stage 3's batch 2 (#65).
-  6. **Obstacles and terrain** (Stage 6). An obstacle ends the flight and drops the disc below the contact point, with no bounce.
+  5. **Disc behavior** (Stage 7). Wind, then driver, midrange and putter profiles, simplified spin and stability, turn and fade. An assumed turn and fade from spin comes earlier, in Stage 3's batch 2 (#65).
+  6. **Obstacles and terrain** (Stage 7). An obstacle ends the flight and drops the disc below the contact point, with no bounce.
 - Choose coefficients, the integrator and the timestep within the increment that needs them.
 - Never build advanced rotational physics to compensate for weak sensor input.
 
 ### Course, coordinates and rules
 
 - The driving range (Stage 3) is a permanent mode: free throws from a fixed tee toward a fixed forward direction on a distance grid, with no scoring, obstacles or penalties. It keeps the session's attempts, last distance and best distance in memory.
-- The first course (Stage 4) is bundled locally: ID, tee, target cylinder, par, flat ground and rectangular bounds. Courses are single-hole only. Further holes, with obstacles and then terrain height, come in Stage 6.
+- The first course (Stage 6) is bundled locally: ID, tee, target cylinder, par, flat ground and rectangular bounds. Courses are single-hole only. Further holes, with obstacles and then terrain height, come in Stage 7.
 - Work in meters and seconds in the backend's frame: right-handed, z up, x forward (the aim, or the line from the lie to the basket) and y to the left. Angles are counter-clockwise seen from above, so positive is left, as `direction_deg` and the heading readout are. The top-down view draws x up the screen and y to the left. The flight curves toward the disc's lowered edge whatever the hand; only the hyzer/anhyzer label depends on hand and technique. GPS is separate metadata.
 - The hole is complete when the trajectory intersects the target volume. Check for crossings *between* samples, so a fast disc can't tunnel through the target. If the pilot shows that holes rarely finish, a landing within a tap-in radius also completes the hole and adds one throw.
 - Initially, ground contact stops the disc.
@@ -436,9 +442,9 @@ All on the developer's phone, thrown backhand with the right hand, at alpha 0 an
 - A landing out of bounds costs one penalty throw and a rethrow from the previous lie. This is a documented simplification, not the official rules. Keep landing position and next lie as separate values.
 - One pure client-side rules function updates score and lie once per accepted throw. Persist the accepted result together with its score change, and never compute scores separately per tier.
 
-## Delivery stages (brainstorm-v4 §7)
+## Delivery stages (brainstorm-v5 §2)
 
-Work one stage at a time, or a smaller slice of one. Keep the app buildable and record what was actually verified. Stage 3 is one milestone with one version tag, in three batches that each end in one phone session. Stage 5 builds on Stage 3's API and results, not on Stage 4's rules.
+Work one stage at a time, or a smaller slice of one. Keep the app buildable and record what was actually verified. Each stage is one milestone with one version tag and no substages, in up to three batches that each end in one phone session of at most 14 new throws. Stages 4 and 5 build on Stage 3's throw API, and the hole of Stage 6 is built on their routing and saving.
 
 | Stage | Deliverable | Acceptance |
 |---|---|---|
@@ -448,15 +454,16 @@ Work one stage at a time, or a smaller slice of one. Keep the app buildable and 
 | **2b — Feasibility gate** (done, v0.2.0) | A labeled pilot measured against neutral throws; the direction method and power mapping chosen; tolerances fixed; a held-out set | Tolerances and pass/fail evidence are recorded |
 | **2c — Calibration** (done, v0.2.0) | CameraX aim, neutral grip, the calibration in a new recording format version, a live heading readout, a timed re-aim prompt | Throws left and right of the landmark get the right sign, and drift over five minutes is measured |
 | **3 — Driving range** (done, v0.3.0) | Three batches: (1) a REST API on the PC around the pure functions, with the hybrid release (α = 0.25) and the Enhanced knots sent as values; the integrator with zero aerodynamic forces as the ballistic engine, returning 20 ms samples; the edge address in DataStore; the app sends its last captured throw and shows the numbers, then a top-down playback; timing logs. (2) Lift, drag and bank curvature, the release-speed overlay and distance tuning of the knots; α = 0 was chosen during batch 1's phone session. (3) The range screen with grid, height-colored trail, replay, result sheet and session statistics; settings: Realistic Mode, km/h, trail switch and haptics | Batch 1: the integrator matches the closed-form ballistics, and a real throw on the phone returns a trajectory that plays on the top-down view, with round trip and backend times shown. Stage: repeated real throws behave meaningfully, opposite banks curve opposite ways, and replay, cancel and retry are safe |
-| 4 — First playable | One flat hole: target/ground/OB rules, score, next lie, forward remapped per lie | The hole is finished on the device, and cancel, error or retry can't corrupt the active throw |
-| 5a–5d | Cloud computation with forced tiers, Terraform and logging; then durable protected saves; then automatic routing with fallback and the route-change notification; then the academic baseline | Identical replays run on both routes, saves survive restarts without duplication, and measured comparisons are documented |
-| 6 — Refinements | One at a time, in this order: wind (custom, then GPS weather), disc profiles, a second hole with obstacles, more techniques, putting practice, a third hole with terrain, presentation extras | Each feature gets its own check first |
+| 4 — Cloud | Cloud computation on Cloud Run with a forced route setting, anonymous sign-in, results saved and read back through the cloud API, directly and through the PC, pending saves that survive restarts, Terraform and logging | A throw runs on both routes, a result is saved once and read back through both paths, another identity can't read it, and a pending save survives a restart |
+| 5 — Routing and evaluation | Automatic routing with one fallback per throw, the route-change notification, the replay tool and the measured comparison of edge and cloud | A throw falls back at most once and is never counted or saved twice, forced routes never switch, and the measured comparison is documented |
+| 6 — Disc golf hole | One flat hole: target/ground/OB rules, score, next lie, forward remapped per lie, and a power mode for the short game | The hole is finished on the device on either route, and cancel, error or retry can't corrupt the active throw |
+| 7 — Refinements | A chosen few, in this order: wind (custom, then GPS weather), disc profiles, a second hole with obstacles, more techniques, putting practice, a third hole with terrain, presentation extras | Each feature gets its own check first |
 
 The completion levels are:
 
-1. **First playable:** Stage 4.
-2. **Academic baseline:** Stage 5d. This is the complete stopping point.
-3. Virtual refinements.
+1. **The course's requirements covered:** Stage 5.
+2. **Academic baseline:** Stage 6. This is the complete stopping point.
+3. Virtual refinements: Stage 7.
 4. Later extensions such as AR, ML and coaching.
 
 ## Evaluation (measure from the first backend call)
@@ -478,7 +485,7 @@ The completion levels are:
   - MEMS sensors, 2D graphics, camera calibration, async state, REST, signal and numerical processing, local files, a key-value settings store, haptics, MVVM and unit tests
   - the driving range, bank-responsive flight, Enhanced and Realistic power modes, a release-speed overlay, a height-colored trail with replay, a result sheet and one flat hole
   - a cloud API and database, edge–cloud communication, authentication, container deployment, Terraform, logging, durable pending saves and a route-change notification
-- **Stage 6, one at a time and in this order:**
+- **Stage 7, one at a time and in this order:**
   - wind: custom first, then GPS-based weather, frozen per session; only the wind's speed is real, and its bearing is applied with the course's forward axis as north
   - driver, midrange and putter profiles
   - a second hole with cylinder obstacles
@@ -522,6 +529,7 @@ These come from the design conversation. Don't re-propose a rejected option with
 - Device identity uses an app-scoped identifier with real anonymous auth, not a hardware fingerprint. Raw sensor recording is a developer setting, off by default.
 - The MVP is virtual-only, and AR is a later extension; the intro slides reportedly don't require AR. Courses are single-hole only.
 - Brainstorm v3 (4 Dec 2026) added the driving range as the first usable mode, moved bank-responsive flight into Stage 3 and chose basket-relative aiming over a manually adjustable virtual heading, which is deferred. After a review the same day the developer adopted: the feasibility gate before the calibration screens, an orientation-based fallback for direction, one flat hole as Stage 4, and further holes, obstacles, elevation, disc profiles and extra techniques in Stage 6.
+- Brainstorm v5 (7 Dec 2026) replaced the substages with whole stages and put the cloud first, as the developer asked: Stage 4 is the cloud, Stage 5 routing and the measured comparison, Stage 6 the flat hole and Stage 7 the refinements. The measured comparison comes before the hole because it is a course requirement.
 - The project was first called Discscape, then renamed to **DiscLab**.
 - MVVM was chosen over MVC, MVP, MVI and full Clean Architecture, and the backend is a layered modular monolith. Use the Strategy pattern only where implementations really differ; identical edge and cloud APIs just need a configurable endpoint.
 

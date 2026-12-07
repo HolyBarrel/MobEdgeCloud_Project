@@ -121,7 +121,8 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - Wait for the app's first frame (`am start -W`) before injecting keys. A key sent before the window has focus ends in an ANR.
   - Injected holds come out 0.2–0.7 s longer than `--duration`, and about 1 s longer while the app's main thread is busy after a throw.
   - The first volume press outside an armed capture only opens the volume panel.
-  - A system "isn't responding" dialog after a cold boot takes the window focus, so `MainActivityTest` fails; rerun it once the dialog is gone.
+  - A system "isn't responding" dialog after a cold boot takes the window focus, so `MainActivityTest` fails; rerun it once the dialog is gone. `adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS` closes it. While it shows, taps don't reach the app, and `uiautomator dump` fails with "null root node" and leaves an older `/sdcard/ui.xml` in place, so delete that file before a dump.
+  - A headless emulator stays slow for about ten minutes after a cold boot: the app can take 25 s to start and a tap a few seconds to show, so wait for a text to appear before the next step.
   - `adb shell uiautomator dump /sdcard/ui.xml`, then `adb exec-out cat /sdcard/ui.xml`, reads the screen's texts and bounds. Nodes below the visible area aren't in it, so scroll first. The dump can stall the app's main thread for a moment, and it comes back empty over the camera permission dialog.
   - The AVD's back camera is a virtual scene, which shows black when the emulator runs headless. Start it with `-camera-back emulated` for a moving test pattern.
   - Until the emulator is unlocked after a boot, the shell can't reach `/sdcard`; `adb shell wm dismiss-keyguard` unlocks it.

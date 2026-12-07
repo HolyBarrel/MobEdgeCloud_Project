@@ -3,8 +3,11 @@ package sapienz.allison.disclab
 import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.hardware.SensorManager
+import android.net.nsd.NsdManager
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -12,6 +15,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
@@ -35,13 +39,25 @@ import sapienz.allison.disclab.capture.DeviceInfo
 import sapienz.allison.disclab.capture.FileRecordingStore
 import sapienz.allison.disclab.capture.SensorRecorder
 import sapienz.allison.disclab.capture.ThrowKey
+import sapienz.allison.disclab.haptics.VibratorHaptics
+import sapienz.allison.disclab.network.NsdEdgeFinder
+import sapienz.allison.disclab.network.OkHttpThrowClient
+import sapienz.allison.disclab.range.PlaybackScreen
+import sapienz.allison.disclab.settings.PreferencesSettingsStore
+import sapienz.allison.disclab.settings.SettingsScreen
+import sapienz.allison.disclab.settings.settingsDataStore
 import sapienz.allison.disclab.ui.theme.DiscLabTheme
 
-/** Hosts [MainScreen], [AimScreen] and [GripScreen] and forwards key, lifecycle and focus events to [MainViewModel]. */
+/**
+ * Hosts [MainScreen], [AimScreen], [GripScreen], [PlaybackScreen] and [SettingsScreen] and forwards
+ * key, lifecycle and focus events to [MainViewModel].
+ */
 class MainActivity : ComponentActivity() {
     /**
-     * ViewModel created with a [SensorRecorder] and a [FileRecordingStore] on the application
-     * context, the installed app version and the device's model and Android version.
+     * ViewModel created with a [SensorRecorder], a [FileRecordingStore], the settings, an
+     * [NsdEdgeFinder] and the [VibratorHaptics] on the application context, an [OkHttpThrowClient],
+     * the installed app version, the device's model and Android version, and the
+     * elapsedRealtimeNanos clock.
      */
     private val viewModel: MainViewModel by viewModels {
         viewModelFactory {
@@ -53,6 +69,13 @@ class MainActivity : ComponentActivity() {
                     recorder = SensorRecorder(sensorManager),
                     // Resolves the app-specific external files directory at each export.
                     store = FileRecordingStore { appContext.getExternalFilesDir(null) },
+                    settings = PreferencesSettingsStore(appContext.settingsDataStore),
+                    throwClient = OkHttpThrowClient(),
+                    edgeFinder = NsdEdgeFinder(
+                        nsd = appContext.getSystemService(NsdManager::class.java),
+                        wifi = appContext.getSystemService(WifiManager::class.java),
+                    ),
+                    haptics = VibratorHaptics.of(appContext),
                     app = AppInfo(
                         versionName = packageInfo.versionName.orEmpty(),
                         versionCode = PackageInfoCompat.getLongVersionCode(packageInfo),
@@ -63,6 +86,7 @@ class MainActivity : ComponentActivity() {
                         androidRelease = Build.VERSION.RELEASE,
                         sdkInt = Build.VERSION.SDK_INT,
                     ),
+                    elapsedRealtimeNs = SystemClock::elapsedRealtimeNanos,
                 )
             }
         }
@@ -80,6 +104,7 @@ class MainActivity : ComponentActivity() {
                 val calibrated = state.aim != null || state.grip != null
                 LaunchedEffect(armed, step != null, calibrated) { holdWindow(armed, step != null, calibrated) }
                 if (step != null || state.aim != null) FrameTicks(onFrame = viewModel::onFrame)
+                val playback = state.playback
                 if (step != null) {
                     when (step.kind) {
                         StepKind.AIM -> AimScreen(
@@ -95,17 +120,40 @@ class MainActivity : ComponentActivity() {
                             onCancel = viewModel::onStepCancel,
                         )
                     }
+                } else if (playback != null) {
+                    PlaybackScreen(
+                        computed = playback,
+                        stats = state.stats.of(playback.mode),
+                        unit = state.rangeSettings.speedUnit,
+                        showTrail = state.rangeSettings.trail,
+                        onBack = viewModel::onPlaybackClose,
+                        onNextThrow = viewModel::onNextThrow,
+                    )
+                } else if (state.settingsOpen) {
+                    SettingsScreen(
+                        settings = state.rangeSettings,
+                        onChange = viewModel::onRangeSettingsChange,
+                        onBack = viewModel::onSettingsClose,
+                    )
                 } else {
                     Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
                         MainScreen(
                             state = state,
+                            onSettings = viewModel::onSettingsOpen,
                             onCalibrate = viewModel::onCalibrate,
                             onAimAgain = viewModel::onAimAgain,
                             onArm = viewModel::onArm,
                             onDisarm = viewModel::onDisarm,
+                            onEdgeAddressSave = viewModel::onEdgeAddressSave,
+                            onFindEdge = viewModel::onFindEdge,
+                            onPlay = viewModel::onPlaybackOpen,
+                            onSendAgain = viewModel::onSendAgain,
                             onExportEnabledChange = viewModel::onExportEnabledChange,
                             onExport = viewModel::onExportLastRecording,
-                            modifier = Modifier.padding(innerPadding),
+                            onSendNewestExport = viewModel::onSendNewestExport,
+                            modifier = Modifier
+                                .padding(innerPadding)
+                                .consumeWindowInsets(innerPadding),
                         )
                     }
                 }

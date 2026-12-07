@@ -1,0 +1,92 @@
+package sapienz.allison.disclab.range
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import sapienz.allison.disclab.network.FlightSample
+import kotlin.math.abs
+
+/** Tests [RangeView] on a canvas of 1000 by 1600 px and mock flights. */
+class RangeViewTest {
+    /** A mock flight 30 m ahead and 8 m to the left, released at 1 m. */
+    private val leftThrow = Trajectory(
+        listOf(FlightSample(0.0, 0.0, 0.0, 1.0), FlightSample(0.6, 15.0, 4.0, 2.0), FlightSample(1.2, 30.0, 8.0, 0.0)),
+    )
+
+    private val view = RangeView(1000f, 1600f, leftThrow)
+
+    @Test
+    fun theForwardLineRunsUpTheMiddle() {
+        val tee = view.toScreen(0.0, 0.0)
+        val ahead = view.toScreen(25.0, 0.0)
+
+        assertEquals(500f, tee.x, 1e-3f)
+        assertEquals(500f, ahead.x, 1e-3f)
+        assertTrue(ahead.y < tee.y)
+    }
+
+    @Test
+    fun aThrowToTheLeftIsDrawnToTheLeftAndOneToTheRightToTheRight() {
+        val left = view.toScreen(30.0, 8.0)
+        val right = view.toScreen(30.0, -8.0)
+
+        assertTrue(left.x < 500f)
+        assertTrue(right.x > 500f)
+        assertEquals(500f - left.x, right.x - 500f, 1e-3f)
+    }
+
+    @Test
+    fun aMeterIsTheSameLengthInBothDirections() {
+        val tee = view.toScreen(0.0, 0.0)
+
+        assertEquals(view.pxPerM, tee.y - view.toScreen(1.0, 0.0).y, 1e-3f)
+        assertEquals(view.pxPerM, tee.x - view.toScreen(0.0, 1.0).x, 1e-3f)
+    }
+
+    @Test
+    fun theWholeFlightAndItsMarginFitTheCanvas() {
+        for (sample in leftThrow.samples) {
+            val point = view.toScreen(sample.xM, sample.yM)
+            assertTrue(point.x in 0f..1000f && point.y in 0f..1600f)
+        }
+        // The margin of 2 m beyond the sides of the flight fits, and so does the margin behind the tee.
+        assertTrue(view.sideM >= 8.0 + RangeView.MARGIN_M - 1e-9)
+        assertEquals(-RangeView.MARGIN_M, view.bottomM, 1e-9)
+        assertTrue(view.topM >= 30.0 + RangeView.MARGIN_M - 1e-9)
+    }
+
+    @Test
+    fun theFlightAndItsMarginStayBelowATopInset() {
+        val straight = Trajectory(listOf(FlightSample(0.0, 0.0, 0.0, 1.0), FlightSample(3.0, 60.0, 1.0, 0.0)))
+        val inset = RangeView(1000f, 1600f, straight, topInsetPx = 200f)
+
+        assertEquals(200f, inset.toScreen(60.0 + RangeView.MARGIN_M, 0.0).y, 1e-3f)
+        assertEquals(1600f, inset.toScreen(-RangeView.MARGIN_M, 0.0).y, 1e-3f)
+        assertTrue(inset.pxPerM < RangeView(1000f, 1600f, straight).pxPerM)
+        // The grid goes on above the flight's area, up to the canvas's top edge.
+        assertEquals(0f, inset.toScreen(inset.topM, 0.0).y, 1e-3f)
+        assertTrue(inset.topM > 60.0 + RangeView.MARGIN_M)
+    }
+
+    @Test
+    fun aFlightThatTheWidthLimitsKeepsItsScaleWithATopInset() {
+        val sideways = Trajectory(listOf(FlightSample(0.0, 0.0, 0.0, 1.0), FlightSample(1.5, 30.0, 20.0, 0.0)))
+
+        assertEquals(1000f / 44f, RangeView(1000f, 1600f, sideways).pxPerM, 1e-4f)
+        assertEquals(1000f / 44f, RangeView(1000f, 1600f, sideways, topInsetPx = 200f).pxPerM, 1e-4f)
+    }
+
+    @Test
+    fun aShortFlightStillShowsTwentyMetersAhead() {
+        val short = RangeView(1000f, 1600f, Trajectory(listOf(FlightSample(0.0, 0.0, 0.0, 1.0), FlightSample(0.4, 3.0, 0.0, 0.0))))
+
+        assertTrue(short.topM >= RangeView.MIN_AHEAD_M + RangeView.MARGIN_M - 1e-9)
+    }
+
+    @Test
+    fun theGridLinesLieEveryTenMetersInsideTheCanvas() {
+        assertEquals((0..view.topM.toInt() / 10).map { it * 10.0 }, view.gridAcrossM())
+        assertTrue(view.gridAlongM().containsAll(listOf(-10.0, 10.0)))
+        assertTrue(view.gridAlongM().none { it == 0.0 || abs(it) > view.sideM })
+    }
+}

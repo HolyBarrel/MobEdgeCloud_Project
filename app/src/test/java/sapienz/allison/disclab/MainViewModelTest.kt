@@ -1,11 +1,14 @@
 package sapienz.allison.disclab
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -38,8 +41,17 @@ import sapienz.allison.disclab.capture.RecordingJson
 import sapienz.allison.disclab.capture.RotationSample
 import sapienz.allison.disclab.capture.ThrowKey
 import sapienz.allison.disclab.capture.ThrowOutcome
+import sapienz.allison.disclab.capture.mockRecording
 import sapienz.allison.disclab.capture.mockSamples
+import sapienz.allison.disclab.capture.mockSensors
+import sapienz.allison.disclab.network.EdgeAddress
+import sapienz.allison.disclab.network.PowerMode
+import sapienz.allison.disclab.network.ThrowApi
+import sapienz.allison.disclab.range.ModeStats
+import sapienz.allison.disclab.settings.RangeSettings
+import sapienz.allison.disclab.settings.SpeedUnit
 import java.io.IOException
+import java.net.SocketTimeoutException
 
 /** Tests [MainViewModel] with a [FakeRecorder]; key times are arbitrary ms values. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -55,16 +67,44 @@ class MainViewModelTest {
 
     private val MainViewModel.capture get() = uiState.value.capture
 
-    private fun viewModel(recorder: FakeRecorder = FakeRecorder(), store: FakeStore = FakeStore()) =
-        MainViewModel(
-            recorder = recorder,
-            store = store,
-            app = app,
-            device = device,
-            newRecordingId = { "mock-id" },
-            wallClockMs = { 0L },
-            ioDispatcher = UnconfinedTestDispatcher(),
-        )
+    private fun viewModel(
+        recorder: FakeRecorder = FakeRecorder(),
+        store: FakeStore = FakeStore(),
+        settings: FakeSettings = FakeSettings(),
+        client: FakeThrowClient = FakeThrowClient(),
+        clockNs: () -> Long = { 0L },
+        newRecordingId: () -> String = { "mock-id" },
+        finder: FakeEdgeFinder = FakeEdgeFinder(),
+        haptics: FakeHaptics = FakeHaptics(),
+    ) = MainViewModel(
+        recorder = recorder,
+        store = store,
+        settings = settings,
+        throwClient = client,
+        edgeFinder = finder,
+        haptics = haptics,
+        app = app,
+        device = device,
+        elapsedRealtimeNs = clockNs,
+        newRecordingId = newRecordingId,
+        wallClockMs = { 0L },
+        ioDispatcher = UnconfinedTestDispatcher(),
+    )
+
+    /** Address of the mock edge PC. */
+    private val edge = "10.0.2.2:8000"
+
+    private val MainViewModel.send get() = uiState.value.send
+
+    /** Returns the throw API's answer to the computed throw [throwId]. */
+    private fun computedAnswer(throwId: String) = """
+        {"apiVersion":1,"throwId":"$throwId","tier":"edge",
+         "release":{"alpha":0.0,"peakSpeedMps":4.37,"virtualSpeedMps":21.247,"directionVsAimDeg":8.0,
+          "launchAngleDeg":14.0,"bankVsGripDeg":-21.5,"discLaunchAngleDeg":5.6,"discBankDeg":-10.75,"spinRadS":-62.0},
+         "flight":{"distanceM":17.906,"flightTimeS":1.0557,"maxHeightM":1.912,
+          "samples":[[0.0,0.0,0.0,1.0],[0.5,8.4,1.2,1.9],[1.0557,17.732,2.492,0.0]]},
+         "timings":{"motionMs":3.73,"flightMs":0.8,"totalMs":5.72}}
+    """.trimIndent()
 
     /** Arms capture and sends the press and the release of the mock throw. */
     private fun MainViewModel.throwOnce() {
@@ -770,6 +810,524 @@ class MainViewModelTest {
 
         assertTrue(store.files.isEmpty())
         assertNull(viewModel.uiState.value.exportStatus)
+    }
+
+    @Test
+    fun aCapturedThrowIsSentOnceAndItsResultIsShownWithItsTimings() = runTest {
+        val client = FakeThrowClient()
+        // The clock reads 300 ms after the mock release.
+        var nowNs = MOCK_RELEASE_NS + 300_000_000
+        val viewModel = viewModel(recorderWithSamples(), settings = FakeSettings(edge), client = client, clockNs = { nowNs })
+        runCurrent()
+
+        viewModel.throwOnce()
+        advanceUntilIdle()
+
+        val body = ThrowApi.requestBody("mock-id", viewModel.lastRecordingJson!!, PowerMode.ENHANCED).encodeToByteArray()
+        assertEquals("http://10.0.2.2:8000/v1/throws", client.requests.single().url)
+        assertArrayEquals(body, client.requests.single().body)
+        assertEquals(SendState.Sending("mock-id", edge), viewModel.send)
+
+        nowNs += 40_000_000
+        client.answer(0, 200, computedAnswer("mock-id"))
+        advanceUntilIdle()
+
+        val computed = viewModel.send as SendState.Computed
+        assertEquals("mock-id", computed.throwId)
+        assertEquals(17.906, computed.result.flight.distanceM, 0.0)
+        val answerBytes = computedAnswer("mock-id").encodeToByteArray().size
+        assertEquals(SendTimings(40.0, 340.0, body.size, answerBytes), computed.timings)
+
+        viewModel.onThrowKey(ThrowKey.Down(2_000, repeatCount = 0))
+        viewModel.onInterrupted(CancelReason.APP_PAUSED)
+        advanceUntilIdle()
+        assertEquals(1, client.requests.size)
+        assertEquals(computed, viewModel.send)
+    }
+
+    @Test
+    fun withoutAnEdgeAddressNothingIsSent() = runTest {
+        val client = FakeThrowClient()
+        val store = FakeStore().apply { newestJson = RecordingJson.encode(mockRecording(mockSensors(), emptyList())) }
+        val viewModel = viewModel(recorderWithSamples(), store, client = client)
+        runCurrent()
+
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        viewModel.onExportEnabledChange(true)
+        viewModel.onSendNewestExport()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.lastRecording != null)
+        assertTrue(client.requests.isEmpty())
+        assertNull(viewModel.send)
+    }
+
+    @Test
+    fun aLateAnswerForAnOlderThrowIsIgnored() = runTest {
+        val client = FakeThrowClient()
+        var throws = 0
+        val viewModel = viewModel(
+            recorderWithSamples(),
+            settings = FakeSettings(edge),
+            client = client,
+            newRecordingId = { "mock-id-${++throws}" },
+        )
+        runCurrent()
+        viewModel.throwOnce()
+        advanceUntilIdle()
+
+        viewModel.onThrowKey(ThrowKey.Down(2_000, repeatCount = 0))
+        viewModel.onThrowKey(ThrowKey.Up(2_400, canceled = false))
+        advanceUntilIdle()
+        client.answer(0, 200, computedAnswer("mock-id-1"))
+        advanceUntilIdle()
+
+        assertEquals(2, client.requests.size)
+        assertEquals(SendState.Sending("mock-id-2", edge), viewModel.send)
+
+        client.answer(1, 200, computedAnswer("mock-id-2"))
+        advanceUntilIdle()
+        assertEquals("mock-id-2", (viewModel.send as SendState.Computed).throwId)
+    }
+
+    @Test
+    fun sendAgainResendsTheFrozenRequestAfterATimeout() = runTest {
+        val client = FakeThrowClient()
+        val settings = FakeSettings(edge)
+        val viewModel = viewModel(recorderWithSamples(), settings = settings, client = client)
+        runCurrent()
+        viewModel.throwOnce()
+        advanceUntilIdle()
+
+        client.fail(0, SocketTimeoutException("timeout"))
+        advanceUntilIdle()
+        assertEquals(SendState.Failed("mock-id", "SocketTimeoutException: timeout", canSendAgain = true), viewModel.send)
+
+        // The power mode and the address change before the resend.
+        settings.range.value = RangeSettings(powerMode = PowerMode.REALISTIC)
+        settings.address.value = "10.0.2.3:8000"
+        runCurrent()
+        viewModel.onSendAgain()
+        viewModel.onSendAgain()
+        advanceUntilIdle()
+
+        assertEquals(2, client.requests.size)
+        assertArrayEquals(client.requests[0].body, client.requests[1].body)
+        assertEquals("http://10.0.2.3:8000/v1/throws", client.requests[1].url)
+        assertEquals(SendState.Sending("mock-id", "10.0.2.3:8000"), viewModel.send)
+        client.answer(1, 200, computedAnswer("mock-id"))
+        advanceUntilIdle()
+        assertEquals(PowerMode.ENHANCED, (viewModel.send as SendState.Computed).mode)
+    }
+
+    @Test
+    fun aRefusedThrowShowsItsReasonAndIsNotSentAgain() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = viewModel(recorderWithSamples(), settings = FakeSettings(edge), client = client)
+        runCurrent()
+        viewModel.throwOnce()
+        advanceUntilIdle()
+
+        val refusal = """{"apiVersion":1,"throwId":"mock-id","error":{"kind":"uncalibrated","reason":"no aim"}}"""
+        client.answer(0, 422, refusal)
+        advanceUntilIdle()
+        viewModel.onSendAgain()
+        advanceUntilIdle()
+
+        assertEquals(SendState.Refused("mock-id", "uncalibrated", "no aim"), viewModel.send)
+        assertEquals(1, client.requests.size)
+    }
+
+    @Test
+    fun anUnreadableAnswerIsNotSentAgain() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = viewModel(recorderWithSamples(), settings = FakeSettings(edge), client = client)
+        runCurrent()
+        viewModel.throwOnce()
+        advanceUntilIdle()
+
+        client.answer(0, 500, "Internal Server Error")
+        advanceUntilIdle()
+        viewModel.onSendAgain()
+        advanceUntilIdle()
+
+        val failed = viewModel.send as SendState.Failed
+        assertFalse(failed.canSendAgain)
+        assertEquals(1, client.requests.size)
+    }
+
+    @Test
+    fun theNewestExportIsSentVerbatimAndAgainOnEachTap() = runTest {
+        val client = FakeThrowClient()
+        val json = RecordingJson.encode(mockRecording(mockSensors(), emptyList()).copy(recordingId = "file-id"))
+        val store = FakeStore().apply { newestJson = json }
+        val viewModel = viewModel(store = store, settings = FakeSettings(edge), client = client)
+        runCurrent()
+
+        viewModel.onSendNewestExport()
+        advanceUntilIdle()
+        assertTrue(client.requests.isEmpty())
+
+        viewModel.onExportEnabledChange(true)
+        viewModel.onSendNewestExport()
+        advanceUntilIdle()
+        client.answer(0, 200, computedAnswer("file-id"))
+        advanceUntilIdle()
+
+        assertArrayEquals(ThrowApi.requestBody("file-id", json, PowerMode.ENHANCED).encodeToByteArray(), client.requests.single().body)
+        assertNull((viewModel.send as SendState.Computed).timings.releaseToResultMs)
+
+        viewModel.onSendNewestExport()
+        advanceUntilIdle()
+        assertArrayEquals(client.requests[0].body, client.requests[1].body)
+    }
+
+    @Test
+    fun aMissingOrBrokenExportIsReportedAndNotSent() = runTest {
+        val client = FakeThrowClient()
+        val store = FakeStore()
+        val viewModel = viewModel(store = store, settings = FakeSettings(edge), client = client)
+        runCurrent()
+        viewModel.onExportEnabledChange(true)
+
+        viewModel.onSendNewestExport()
+        advanceUntilIdle()
+        assertEquals(SendState.Failed(throwId = null, message = "no recording", canSendAgain = false), viewModel.send)
+
+        store.newestJson = "{\"formatVersion\":2}"
+        viewModel.onSendNewestExport()
+        advanceUntilIdle()
+        val failed = viewModel.send as SendState.Failed
+        assertNull(failed.throwId)
+        assertFalse(failed.canSendAgain)
+        assertTrue(client.requests.isEmpty())
+    }
+
+    @Test
+    fun theEdgeAddressIsSavedAsHostAndPortAndABlankOneClearsIt() = runTest {
+        val settings = FakeSettings()
+        val viewModel = viewModel(settings = settings)
+        runCurrent()
+
+        viewModel.onEdgeAddressSave(" 10.0.2.2 ")
+        advanceUntilIdle()
+        assertEquals(edge, settings.address.value)
+        assertEquals(edge, viewModel.uiState.value.edgeAddress)
+
+        viewModel.onEdgeAddressSave("http://10.0.2.2")
+        advanceUntilIdle()
+        assertEquals(edge, settings.address.value)
+
+        viewModel.onEdgeAddressSave("  ")
+        advanceUntilIdle()
+        assertEquals("", viewModel.uiState.value.edgeAddress)
+    }
+
+    /** Returns a view model with the edge address set and the answer to its captured mock throw computed. */
+    private fun TestScope.computedThrow(client: FakeThrowClient): MainViewModel {
+        val viewModel = viewModel(recorderWithSamples(), settings = FakeSettings(edge), client = client)
+        runCurrent()
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        client.answer(0, 200, computedAnswer("mock-id"))
+        advanceUntilIdle()
+        return viewModel
+    }
+
+    @Test
+    fun thePlaybackOpensWithTheComputedThrowAndClosesBackToTheArmedCapture() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = computedThrow(client)
+        val computed = viewModel.send as SendState.Computed
+
+        viewModel.onPlaybackOpen()
+        assertSame(computed, viewModel.uiState.value.playback)
+        assertEquals(3, computed.result.flight.samples.size)
+
+        viewModel.onPlaybackClose()
+        viewModel.onPlaybackOpen()
+        viewModel.onPlaybackClose()
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.playback)
+        assertEquals(CapturePhase.Ready, viewModel.capture.phase)
+        assertEquals(1, client.requests.size)
+    }
+
+    @Test
+    fun volumeDownIsNotAThrowWhileThePlaybackShows() = runTest {
+        val viewModel = computedThrow(FakeThrowClient())
+        viewModel.onPlaybackOpen()
+
+        val consumed = viewModel.onThrowKey(ThrowKey.Down(5_000, repeatCount = 0))
+
+        assertFalse(consumed)
+        assertEquals(CapturePhase.Ready, viewModel.capture.phase)
+    }
+
+    @Test
+    fun thePlaybackOpensOnlyForAComputedThrowAndNotDuringAThrow() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = viewModel(recorderWithSamples(), settings = FakeSettings(edge), client = client)
+        runCurrent()
+        viewModel.onPlaybackOpen()
+        assertNull(viewModel.uiState.value.playback)
+
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        client.answer(0, 200, computedAnswer("mock-id"))
+        advanceUntilIdle()
+        viewModel.onThrowKey(ThrowKey.Down(5_000, repeatCount = 0))
+        viewModel.onPlaybackOpen()
+
+        assertNull(viewModel.uiState.value.playback)
+    }
+
+    @Test
+    fun nextThrowClosesThePlaybackAndArmsTheCapture() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = computedThrow(client)
+        viewModel.onDisarm()
+        viewModel.onPlaybackOpen()
+
+        viewModel.onNextThrow()
+
+        assertNull(viewModel.uiState.value.playback)
+        assertEquals(CapturePhase.Ready, viewModel.capture.phase)
+        assertEquals(1, client.requests.size)
+    }
+
+    @Test
+    fun aComputedThrowCountsOnceInTheSessionsStatistics() = runTest {
+        val client = FakeThrowClient()
+        val json = RecordingJson.encode(mockRecording(mockSensors(), emptyList()).copy(recordingId = "file-id"))
+        val store = FakeStore().apply { newestJson = json }
+        val viewModel = viewModel(store = store, settings = FakeSettings(edge), client = client)
+        runCurrent()
+        viewModel.onExportEnabledChange(true)
+        assertEquals(ModeStats(), viewModel.uiState.value.stats.of(PowerMode.ENHANCED))
+
+        repeat(2) { index ->
+            viewModel.onSendNewestExport()
+            advanceUntilIdle()
+            client.answer(index, 200, computedAnswer("file-id"))
+            advanceUntilIdle()
+        }
+
+        assertEquals(2, client.requests.size)
+        assertEquals(PowerMode.ENHANCED, (viewModel.send as SendState.Computed).mode)
+        assertEquals(ModeStats(attempts = 1, lastM = 17.906, bestM = 17.906), viewModel.uiState.value.stats.of(PowerMode.ENHANCED))
+    }
+
+    @Test
+    fun refusedAndFailedThrowsDontCountInTheSessionsStatistics() = runTest {
+        val client = FakeThrowClient()
+        var throws = 0
+        val viewModel = viewModel(
+            recorderWithSamples(),
+            settings = FakeSettings(edge),
+            client = client,
+            newRecordingId = { "mock-id-${++throws}" },
+        )
+        runCurrent()
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        val refusal = """{"apiVersion":1,"throwId":"mock-id-1","error":{"kind":"tooSmall","reason":"too slow"}}"""
+        client.answer(0, 422, refusal)
+        advanceUntilIdle()
+
+        viewModel.onThrowKey(ThrowKey.Down(2_000, repeatCount = 0))
+        viewModel.onThrowKey(ThrowKey.Up(2_400, canceled = false))
+        advanceUntilIdle()
+        client.fail(1, SocketTimeoutException("timeout"))
+        advanceUntilIdle()
+
+        assertTrue(viewModel.send is SendState.Failed)
+        assertEquals(ModeStats(), viewModel.uiState.value.stats.of(PowerMode.ENHANCED))
+    }
+
+    @Test
+    fun theSavedPowerModeIsFrozenInTheRequestAndCountedUnderItsMode() = runTest {
+        val client = FakeThrowClient()
+        val settings = FakeSettings(edge, RangeSettings(powerMode = PowerMode.REALISTIC))
+        val viewModel = viewModel(recorderWithSamples(), settings = settings, client = client)
+        runCurrent()
+
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        settings.range.value = RangeSettings(powerMode = PowerMode.ENHANCED)
+        runCurrent()
+        client.answer(0, 200, computedAnswer("mock-id"))
+        advanceUntilIdle()
+
+        val body = ThrowApi.requestBody("mock-id", viewModel.lastRecordingJson!!, PowerMode.REALISTIC).encodeToByteArray()
+        assertArrayEquals(body, client.requests.single().body)
+        assertEquals(PowerMode.REALISTIC, (viewModel.send as SendState.Computed).mode)
+        assertEquals(1, viewModel.uiState.value.stats.of(PowerMode.REALISTIC).attempts)
+        assertEquals(0, viewModel.uiState.value.stats.of(PowerMode.ENHANCED).attempts)
+    }
+
+    @Test
+    fun aRecordedReleaseAndAComputedResultEachVibrateOnce() = runTest {
+        val client = FakeThrowClient()
+        val haptics = FakeHaptics()
+        val viewModel = viewModel(recorderWithSamples(), settings = FakeSettings(edge), client = client, haptics = haptics)
+        runCurrent()
+
+        viewModel.onArm()
+        viewModel.onThrowKey(ThrowKey.Down(MOCK_PRESS_MS, repeatCount = 0))
+        viewModel.onThrowKey(ThrowKey.Up(MOCK_RELEASE_MS, canceled = false))
+        assertEquals(0, haptics.releases)
+        advanceTimeBy(tailTimerMs + 1)
+        assertEquals(1, haptics.releases)
+        assertEquals(0, haptics.results)
+
+        client.answer(0, 200, computedAnswer("mock-id"))
+        advanceUntilIdle()
+        assertEquals(1, haptics.releases)
+        assertEquals(1, haptics.results)
+    }
+
+    @Test
+    fun aRefusedThrowAndACancelledOneDontVibrateForAResult() = runTest {
+        val client = FakeThrowClient()
+        val haptics = FakeHaptics()
+        val viewModel = viewModel(recorderWithSamples(), settings = FakeSettings(edge), client = client, haptics = haptics)
+        runCurrent()
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        client.answer(0, 422, """{"apiVersion":1,"throwId":"mock-id","error":{"kind":"tooSmall","reason":"too slow"}}""")
+        advanceUntilIdle()
+
+        viewModel.onThrowKey(ThrowKey.Down(5_000, repeatCount = 0))
+        viewModel.onInterrupted(CancelReason.APP_PAUSED)
+        advanceUntilIdle()
+
+        assertEquals(1, haptics.releases)
+        assertEquals(0, haptics.results)
+    }
+
+    @Test
+    fun theHapticsSwitchTurnsBothVibrationsOff() = runTest {
+        val client = FakeThrowClient()
+        val haptics = FakeHaptics()
+        val settings = FakeSettings(edge, RangeSettings(haptics = false))
+        val viewModel = viewModel(recorderWithSamples(), settings = settings, client = client, haptics = haptics)
+        runCurrent()
+
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        client.answer(0, 200, computedAnswer("mock-id"))
+        advanceUntilIdle()
+
+        assertTrue(viewModel.send is SendState.Computed)
+        assertEquals(0, haptics.releases)
+        assertEquals(0, haptics.results)
+    }
+
+    @Test
+    fun theSettingsOpenSaveAndCloseAndVolumeDownIsNotAThrowWhileTheyShow() = runTest {
+        val settings = FakeSettings()
+        val viewModel = viewModel(settings = settings)
+        runCurrent()
+        viewModel.onArm()
+
+        viewModel.onSettingsOpen()
+        val consumed = viewModel.onThrowKey(ThrowKey.Down(5_000, repeatCount = 0))
+        val changed = RangeSettings(PowerMode.REALISTIC, SpeedUnit.KMH, trail = false, haptics = false)
+        viewModel.onRangeSettingsChange(changed)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.settingsOpen)
+        assertFalse(consumed)
+        assertEquals(CapturePhase.Ready, viewModel.capture.phase)
+        assertEquals(changed, settings.range.value)
+        assertEquals(changed, viewModel.uiState.value.rangeSettings)
+
+        viewModel.onSettingsClose()
+        assertFalse(viewModel.uiState.value.settingsOpen)
+    }
+
+    @Test
+    fun aQuickSecondSettingsChangeBuildsOnTheFirstBeforeTheStoreEmitsIt() = runTest {
+        val settings = FakeSettings(emitsWrites = false)
+        val viewModel = viewModel(settings = settings)
+        runCurrent()
+
+        viewModel.onRangeSettingsChange(viewModel.uiState.value.rangeSettings.copy(speedUnit = SpeedUnit.KMH))
+        viewModel.onRangeSettingsChange(viewModel.uiState.value.rangeSettings.copy(trail = false))
+        advanceUntilIdle()
+
+        assertEquals(RangeSettings(speedUnit = SpeedUnit.KMH, trail = false), settings.writes.last())
+    }
+
+    @Test
+    fun theSettingsDontOpenDuringAThrow() = runTest {
+        val viewModel = viewModel()
+        runCurrent()
+        viewModel.onArm()
+        viewModel.onThrowKey(ThrowKey.Down(MOCK_PRESS_MS, repeatCount = 0))
+
+        viewModel.onSettingsOpen()
+
+        assertFalse(viewModel.uiState.value.settingsOpen)
+    }
+
+    @Test
+    fun atTheStartTheEdgePcFoundIsSavedAsTheAddress() = runTest {
+        val settings = FakeSettings("10.0.2.2:8000")
+        val finder = FakeEdgeFinder(EdgeAddress("192.168.1.53", 8000))
+        val viewModel = viewModel(settings = settings, finder = finder)
+        assertEquals(SearchState.Searching, viewModel.uiState.value.search)
+
+        advanceUntilIdle()
+
+        assertEquals(1, finder.searches)
+        assertEquals("192.168.1.53:8000", settings.address.value)
+        assertEquals("192.168.1.53:8000", viewModel.uiState.value.edgeAddress)
+        assertEquals(SearchState.Found("192.168.1.53:8000"), viewModel.uiState.value.search)
+    }
+
+    @Test
+    fun whenNoEdgePcAnswersTheSavedAddressStays() = runTest {
+        val settings = FakeSettings(edge)
+        val viewModel = viewModel(settings = settings)
+
+        advanceUntilIdle()
+
+        assertEquals(edge, settings.address.value)
+        assertEquals(SearchState.NotFound, viewModel.uiState.value.search)
+    }
+
+    @Test
+    fun aSearchIsStartedOnlyWhenNoneRuns() = runTest {
+        val finder = FakeEdgeFinder().apply { pending = CompletableDeferred() }
+        val viewModel = viewModel(finder = finder)
+        runCurrent()
+
+        viewModel.onFindEdge()
+        runCurrent()
+        assertEquals(1, finder.searches)
+
+        finder.pending!!.complete(EdgeAddress("192.168.1.53", 8000))
+        advanceUntilIdle()
+        finder.pending = null
+        viewModel.onFindEdge()
+        advanceUntilIdle()
+
+        assertEquals(2, finder.searches)
+        assertEquals(SearchState.NotFound, viewModel.uiState.value.search)
+    }
+
+    @Test
+    fun aSearchThatCantRunShowsItsReason() = runTest {
+        val finder = FakeEdgeFinder().apply { failure = IOException("the search failed to start (error 0)") }
+        val viewModel = viewModel(finder = finder)
+
+        advanceUntilIdle()
+
+        assertEquals(SearchState.Failed("the search failed to start (error 0)"), viewModel.uiState.value.search)
     }
 
     @Test

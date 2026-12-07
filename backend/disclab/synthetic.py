@@ -7,6 +7,7 @@ disclab.release.
 
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import dataclass
 
@@ -174,3 +175,16 @@ def recording(gesture: Gesture = Gesture(), calibration: dict | None = None) -> 
         "missingStreams": [],
         "calibration": calibration,
     }
+
+
+def clipped(recording: dict, limit: float) -> dict:
+    """Returns a copy of recording whose accelerometer has the maximum range limit in m/s^2.
+
+    Each component of each accelerometer sample is kept within the limit, as a sensor at its range
+    limit reports it.
+    """
+    result = copy.deepcopy(recording)
+    accelerometer = next(stream for stream in result["streams"] if stream["stream"] == "accelerometer")
+    accelerometer["sensor"]["maximumRange"] = limit
+    accelerometer["values"] = [[min(max(v, -limit), limit) for v in sample] for sample in accelerometer["values"]]
+    return result

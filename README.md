@@ -26,9 +26,11 @@ Solid arrows are the three-tier path. Dotted arrows are the two-tier path, which
 ## Diagrams
 
 - [Capturing one throw](docs/diagrams/capture-flow.svg): from arming capture, through the press, the release and the tail, to the finished recording.
+- [One throw on the driving range](docs/diagrams/throw-flow.svg): from the press, through the capture and the edge PC's computation, to the result and its top-down playback.
 - [How the project is developed](docs/diagrams/dev-workflow.svg): from the first ideas, through the development loop, to the review after each stage.
+- [From the sensor samples to the flight](docs/diagrams/sensor-to-formula.svg): one mock throw followed through the backend's steps, with each step's formulas beside its curves: the three sensor streams, gravity, the velocity and its peak, the direction, the launch angle, the bank and the spin, the power knots and the flight.
 
-The PlantUML sources are beside them in [docs/diagrams](docs/diagrams).
+The PlantUML sources of the first three are beside them in [docs/diagrams](docs/diagrams). The last one is drawn by [tools/make_sensor_diagram.py](tools/make_sensor_diagram.py).
 
 ## Example recording
 

@@ -51,7 +51,7 @@ The pilot set fixes how the gate's metrics are calculated and what their limits 
 
 The pilot set of 4 Dec 2026 is `recordings/pilot1/`. The calibrated set of the same evening, `recordings/calibrated1/`, serves as its held-out check for direction and bank; it has no gentle or strong throws, so it doesn't check the power.
 
-`backend/report.py <set> --at-peak` moves each throw's release to its swing's speed peak and writes `report-peak.json` and `report-peak.png`. It shows the same set at the other candidate release moment; the app's release stays the key-up.
+`backend/report.py <set> --alpha A` estimates each throw at the effective release A of the way from its swing's speed peak (0) to the key-up (1), and writes `report-alpha-A.json` and `.png`. `--at-peak` is `--alpha 0` and writes `report-peak.json` and `report-peak.png`. Each recording is still checked up to its key-up, and the recording's release stays the key-up.
 
 ## A calibrated set
 
@@ -61,6 +61,15 @@ A calibrated set measures each throw against the app's calibration instead of ag
 2. Switch on "Developer export", arm capture, and throw the 10 throws, exporting each one. When the app asks to aim again, tap **Aim again**, which keeps the grip, and aim from the same spot.
 3. Copy the files into `recordings/<set>/` and sort them: `tools/.venv/Scripts/python backend/label_set.py recordings/<set> --labels neutral,left,right,hyzer,anhyzer`.
 4. Report the set: `tools/.venv/Scripts/python backend/report.py recordings/<set> --gate`. The columns `dir/aim` and `bank/grip` hold each throw's direction against the aim and bank against the grip, and the gate's candidate lines give their sign fractions.
+
+## A hard set
+
+A hard set shows how throws that clip the accelerometer are read. It is 6 calibrated throws at full power from one calibration: 2 rounds of straight (at the landmark), left and right (at the two marks), in that order.
+
+1. Start the server with `--save recordings/<set>`, which keeps every recording it receives, and calibrate in the app.
+2. Arm capture and throw the 6 throws. Each one is sent to the server and saved there; nothing is exported by hand. A throw that went wrong is thrown again, and its file is deleted from the folder afterwards.
+3. Sort the files: `tools/.venv/Scripts/python backend/label_set.py recordings/<set> --labels straight,left,right`.
+4. Report the set at the speed peak: `tools/.venv/Scripts/python backend/report.py recordings/<set> --at-peak`. Each clipped throw is marked, with its direction against the aim in the column `dir/aim`.
 
 ## A capture at rest
 

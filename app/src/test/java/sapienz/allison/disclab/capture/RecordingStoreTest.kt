@@ -55,6 +55,22 @@ class RecordingStoreTest {
     }
 
     @Test
+    fun theNewestRecordingIsTheLastModifiedJsonFile() {
+        val folder = File(temporaryFolder.root, "recordings").apply { mkdirs() }
+        File(folder, "b.json").apply { writeText("older") }.setLastModified(1_000_000)
+        File(folder, "a.json").apply { writeText("newer") }.setLastModified(2_000_000)
+        File(folder, "c.png").apply { writeText("newest, but no recording") }.setLastModified(3_000_000)
+
+        assertEquals("newer", FileRecordingStore { temporaryFolder.root }.newest())
+    }
+
+    @Test
+    fun readingTheNewestFailsWithoutARecordingOrAStorageDirectory() {
+        assertThrows(IOException::class.java) { FileRecordingStore { temporaryFolder.root }.newest() }
+        assertThrows(IOException::class.java) { FileRecordingStore { null }.newest() }
+    }
+
+    @Test
     fun theFileNameHasTheCreationTimeAndTheStartOfTheId() {
         val recording = mockRecording(mockSensors(MotionStream.ACCELEROMETER), emptyList()).copy(
             recordingId = "e6ce3437-0000-4000-8000-000000000001",

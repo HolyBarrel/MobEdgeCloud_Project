@@ -18,7 +18,7 @@ import unittest
 from pathlib import Path
 
 import report
-from disclab import rotation, synthetic, throw_set
+from disclab import flight, rotation, synthetic, throw, throw_set
 
 # A resting pose with gravity on all three device axes.
 TILTED = tuple(
@@ -125,6 +125,24 @@ class ThrowSetTest(unittest.TestCase):
         self.assertIsNone(result.labels[0].stats["directionVsNeutralDeg"])
         self.assertAlmostEqual(5.0, result.labels[0].stats["speed"][0], delta=0.02)
 
+    def test_each_estimated_throw_is_flown_on_the_range(self) -> None:
+        left, right = self.throw("l1.json").values(), self.throw("r1.json").values()
+        neutral, strong = self.label("neutral").stats["distanceM"], self.throw("s1.json").values()
+
+        self.assertGreater(left["landingYM"], 0.0)
+        self.assertLess(right["landingYM"], 0.0)
+        self.assertIsNotNone(neutral)
+        self.assertGreater(strong["distanceM"], neutral[0])
+        self.assertEqual(self.throw("l1.json").flight.distance_m, left["distanceM"])
+
+    def test_a_throw_too_small_to_count_is_not_flown(self) -> None:
+        result = throw_set.analyze([("neutral", "n.json", mock(speed=1.4, swing_ms=150))])
+        only = result.throws[0]
+
+        self.assertIsNotNone(only.estimate)
+        self.assertIsNone(only.flight)
+        self.assertIsNone(only.values()["distanceM"])
+
     def test_a_calibrated_set_is_measured_against_its_aim_and_grip(self) -> None:
         def calibrated(**changes) -> dict:
             gesture = synthetic.Gesture(neutral_pose=TILTED, **changes)
@@ -143,6 +161,20 @@ class ThrowSetTest(unittest.TestCase):
         self.assertAlmostEqual(-25.0, values["r.json"]["directionVsAimDeg"], delta=0.1)
         self.assertAlmostEqual(-20.0, values["h.json"]["bankVsGripDeg"], delta=0.1)
         self.assertIsNone(values["l.json"]["directionVsNeutralDeg"])
+        self.assertGreater(values["l.json"]["landingYM"], 0.0)
+        self.assertLess(values["r.json"]["landingYM"], 0.0)
+
+    def test_a_calibrated_throw_flies_as_the_throw_api_flies_it(self) -> None:
+        gesture = synthetic.Gesture(neutral_pose=TILTED, direction_deg=10.0, bank_deg=-20.0, turn_rate=-6.0)
+        recording = synthetic.recording(gesture, synthetic.calibration(gesture, aim_heading_deg=10.0))
+
+        flown = throw_set.analyze([("hyzer", "h.json", recording)], alpha=0.0).throws[0].flight
+        served = flight.simulate(
+            throw.launch_of(throw.release_of(recording, 0.0), (0.0, 0.0), 0.0, throw_set.RELEASE_HEIGHT_M)
+        )
+
+        self.assertAlmostEqual(served.distance_m, flown.distance_m, delta=1e-6)
+        self.assertAlmostEqual(served.landing[1], flown.landing[1], delta=1e-6)
 
     def test_an_uncalibrated_set_has_nothing_against_a_calibration(self) -> None:
         values = self.throw("l1.json").values()
@@ -169,13 +201,34 @@ class ThrowSetTest(unittest.TestCase):
         self.assertAlmostEqual(20.0, result.throws[1].direction_vs_neutral_deg, delta=0.1)
 
 
+class AlphaSetTest(unittest.TestCase):
+    def test_the_values_against_neutral_are_read_at_the_effective_release(self) -> None:
+        recordings = [
+            ("neutral", "n1.json", mock(speed=4.0, brake=0.3)),
+            ("hyzer", "h1.json", mock(speed=4.0, brake=0.3, bank_deg=-25.0)),
+        ]
+        gesture = synthetic.Gesture(speed=4.0, brake=0.3, bank_deg=-25.0, neutral_pose=TILTED)
+
+        for alpha in (0.0, 1.0):
+            with self.subTest(alpha=alpha):
+                hyzer = throw_set.analyze(recordings, alpha).throws[1]
+                effective_s = hyzer.estimate.effective_time_ms / 1000.0
+                self.assertAlmostEqual(
+                    -25.0 * synthetic._progress(gesture, effective_s), hyzer.bank_vs_neutral_deg, delta=0.2
+                )
+        self.assertGreater(abs(throw_set.analyze(recordings, 0.0).throws[1].bank_vs_neutral_deg + 25.0), 1.0)
+
+
 class SetReportTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.recordings = mock_set()
 
-    def run_report(self, recordings, *options: str) -> tuple[int, str, str, dict | None, bool]:
-        """Returns the exit code, the output, the error output, the figures and whether a plot exists."""
+    def run_report(self, recordings, *options: str, stem: str = "report") -> tuple[int, str, str, dict | None, bool]:
+        """Returns the exit code, the output, the error output, the figures and whether a plot exists.
+
+        stem names the figures and the plot that are read.
+        """
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder) / "mock_set"
             root.mkdir()
@@ -185,9 +238,9 @@ class SetReportTest(unittest.TestCase):
             out, err = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 code = report.main([str(root), *options])
-            figures_path = root / "report.json"
+            figures_path = root / f"{stem}.json"
             figures = json.loads(figures_path.read_text(encoding="utf-8")) if figures_path.exists() else None
-            return code, out.getvalue(), err.getvalue(), figures, (root / "report.png").exists()
+            return code, out.getvalue(), err.getvalue(), figures, (root / f"{stem}.png").exists()
 
     def test_the_report_of_a_set_lists_the_throws_the_labels_and_the_left_out(self) -> None:
         code, out, err, figures, plotted = self.run_report(self.recordings, "--no-plot")
@@ -201,6 +254,9 @@ class SetReportTest(unittest.TestCase):
         self.assertEqual(11, len(figures["recordings"]))
         left = next(entry for entry in figures["recordings"] if entry["file"] == "left/l1.json")
         self.assertAlmostEqual(20.0, left["directionVsNeutralDeg"], delta=0.1)
+        self.assertGreater(left["landingYM"], 0.0)
+        self.assertIn("distance", out)
+        self.assertIn("land y", out)
         strong = next(entry for entry in figures["labels"] if entry["label"] == "strong")
         self.assertEqual(1, strong["count"])
         self.assertIsNone(strong["stats"]["speed"]["std"])
@@ -212,6 +268,25 @@ class SetReportTest(unittest.TestCase):
         self.assertEqual(0, code, err)
         self.assertTrue(plotted)
         self.assertIn("report.png", out)
+
+    def test_the_report_at_an_alpha_names_its_files_and_figures_after_it(self) -> None:
+        braking = [
+            ("neutral", "n1.json", mock(direction_deg=10.0, speed=4.0, brake=0.3, turn_rate=-4.0)),
+            ("neutral", "n2.json", mock(direction_deg=12.0, speed=4.0, brake=0.3, turn_rate=-4.0)),
+        ]
+        for options, stem, release_at, alpha in (
+            ((), "report", "keyUp", 1.0),
+            (("--at-peak",), "report-peak", "speedPeak", 0.0),
+            (("--alpha", "0.25"), "report-alpha-0.25", "effective", 0.25),
+        ):
+            with self.subTest(stem):
+                code, out, err, figures, _ = self.run_report(braking, "--no-plot", *options, stem=stem)
+                self.assertEqual(0, code, err)
+                self.assertEqual(release_at, figures["releaseAt"])
+                self.assertEqual(alpha, figures["alpha"])
+                entry = figures["recordings"][0]
+                self.assertAlmostEqual((1.0 - alpha) * entry["peakTimeMs"], entry["effectiveTimeMs"], places=6)
+                self.assertLess(entry["peakTimeMs"], 0.0)
 
     def test_a_folder_without_label_subfolders_gives_exit_code_1(self) -> None:
         code, out, err, figures, _ = self.run_report([], "--no-plot")

@@ -1,5 +1,10 @@
 package sapienz.allison.disclab
 
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -9,24 +14,41 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import sapienz.allison.disclab.calibration.AimReadout
+import sapienz.allison.disclab.calibration.openAppSettings
 import sapienz.allison.disclab.capture.CancelReason
 import sapienz.allison.disclab.capture.CaptureMachine
 import sapienz.allison.disclab.capture.CapturePhase
@@ -36,27 +58,38 @@ import sapienz.allison.disclab.capture.RecordingSummary
 import sapienz.allison.disclab.capture.SensorInfo
 import sapienz.allison.disclab.capture.StreamSummary
 import sapienz.allison.disclab.capture.ThrowOutcome
+import sapienz.allison.disclab.network.EdgeAddress
+import sapienz.allison.disclab.network.ThrowApi
 import sapienz.allison.disclab.ui.theme.DiscLabTheme
+import kotlin.math.abs
 
 /**
- * Renders [state] and forwards button taps to [onCalibrate], [onAimAgain], [onArm], [onDisarm] and
- * [onExport], and the export switch to [onExportEnabledChange].
+ * Renders [state] and forwards button taps to [onSettings], [onCalibrate], [onAimAgain], [onArm], [onDisarm],
+ * [onFindEdge], [onPlay], [onSendAgain], [onExport] and [onSendNewestExport], the export switch to
+ * [onExportEnabledChange] and a saved edge address to [onEdgeAddressSave].
  */
 @Composable
 fun MainScreen(
     state: MainUiState,
+    onSettings: () -> Unit,
     onCalibrate: () -> Unit,
     onAimAgain: () -> Unit,
     onArm: () -> Unit,
     onDisarm: () -> Unit,
+    onEdgeAddressSave: (String) -> Unit,
+    onFindEdge: () -> Unit,
+    onPlay: () -> Unit,
+    onSendAgain: () -> Unit,
     onExportEnabledChange: (Boolean) -> Unit,
     onExport: () -> Unit,
+    onSendNewestExport: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val capture = state.capture
     Column(
         modifier = modifier
             .fillMaxSize()
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(24.dp),
         verticalArrangement = Arrangement.Center,
@@ -71,7 +104,14 @@ fun MainScreen(
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(32.dp))
+        // Opening the settings is disabled while recording or finalizing.
+        TextButton(
+            onClick = onSettings,
+            enabled = capture.phase == CapturePhase.Idle || capture.phase == CapturePhase.Ready,
+        ) {
+            Text(text = stringResource(R.string.settings_open))
+        }
+        Spacer(Modifier.height(16.dp))
         // Calibrating is disabled while recording or finalizing.
         Calibration(
             state = state,
@@ -104,6 +144,20 @@ fun MainScreen(
         }
         Spacer(Modifier.height(32.dp))
         Column(modifier = Modifier.fillMaxWidth()) {
+            Edge(
+                address = state.edgeAddress,
+                search = state.search,
+                send = state.send,
+                onSave = onEdgeAddressSave,
+                onFind = onFindEdge,
+                // Playing is disabled while recording or finalizing.
+                canPlay = capture.phase == CapturePhase.Idle || capture.phase == CapturePhase.Ready,
+                onPlay = onPlay,
+                onSendAgain = onSendAgain,
+            )
+        }
+        Spacer(Modifier.height(32.dp))
+        Column(modifier = Modifier.fillMaxWidth()) {
             LastThrow(capture.lastThrow)
             state.lastRecording?.let {
                 Spacer(Modifier.height(16.dp))
@@ -115,9 +169,11 @@ fun MainScreen(
             Export(
                 enabled = state.exportEnabled,
                 hasRecording = state.lastRecording != null,
+                hasAddress = state.edgeAddress.isNotEmpty(),
                 status = state.exportStatus,
                 onEnabledChange = onExportEnabledChange,
                 onExport = onExport,
+                onSendNewest = onSendNewestExport,
             )
         }
     }
@@ -183,16 +239,229 @@ private fun Calibration(state: MainUiState, enabled: Boolean, onCalibrate: () ->
 }
 
 /**
- * Shows the developer export switch and, while [enabled], the export button and [status]; the
- * button is enabled when [hasRecording] is true and no export is running.
+ * Shows the edge address field, which saves a valid or blank address through [onSave], the find
+ * button, which calls [onFind], with the [search]'s progress or result, and the progress or result
+ * [send] of the throw sent last, with a button that calls [onPlay] for a computed throw, enabled
+ * when [canPlay], and one that calls [onSendAgain] after a failed connection or a timeout. Asks for the local network permission when an address is saved or a search is started
+ * without it, starts a search once it is granted, and offers to ask again or to open the app's
+ * settings while it is missing.
+ */
+@Composable
+private fun Edge(
+    address: String,
+    search: SearchState?,
+    send: SendState?,
+    onSave: (String) -> Unit,
+    onFind: () -> Unit,
+    canPlay: Boolean,
+    onPlay: () -> Unit,
+    onSendAgain: () -> Unit,
+) {
+    // Restarts from the saved address whenever it changes.
+    var draft by rememberSaveable(address) { mutableStateOf(address) }
+    val parsed = if (draft.isBlank()) "" else EdgeAddress.parse(draft)?.toString()
+    val context = LocalContext.current
+    var localNetwork by remember { mutableStateOf(context.hasLocalNetworkAccess()) }
+    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        localNetwork = granted
+        if (granted) onFind()
+    }
+    // Picks up a permission granted in the system settings.
+    LifecycleResumeEffect(Unit) {
+        localNetwork = context.hasLocalNetworkAccess()
+        onPauseOrDispose { }
+    }
+    val focusManager = LocalFocusManager.current
+    val save = {
+        focusManager.clearFocus()
+        onSave(draft)
+        if (!parsed.isNullOrEmpty() && !localNetwork) request.launch(LOCAL_NETWORK_PERMISSION)
+    }
+    val find = { if (localNetwork) onFind() else request.launch(LOCAL_NETWORK_PERMISSION) }
+    Text(text = stringResource(R.string.edge_title), style = MaterialTheme.typography.titleSmall)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { draft = it },
+            modifier = Modifier.weight(1f),
+            label = { Text(text = stringResource(R.string.edge_address_label)) },
+            placeholder = { Text(text = stringResource(R.string.edge_address_example)) },
+            isError = parsed == null,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { if (parsed != null) save() }),
+            singleLine = true,
+        )
+        Button(onClick = save, enabled = parsed != null && parsed != address) {
+            Text(text = stringResource(R.string.edge_save))
+        }
+    }
+    val small = MaterialTheme.typography.bodySmall
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedButton(onClick = find, enabled = search != SearchState.Searching) {
+            Text(text = stringResource(R.string.edge_find))
+        }
+        if (search != null) {
+            Text(
+                text = when (search) {
+                    SearchState.Searching -> stringResource(R.string.search_searching)
+                    is SearchState.Found -> stringResource(R.string.search_found, search.address)
+                    SearchState.NotFound -> stringResource(R.string.search_not_found)
+                    is SearchState.Failed -> stringResource(R.string.search_failed, search.message)
+                },
+                style = small,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+    if (!localNetwork) {
+        Text(text = stringResource(R.string.edge_local_network_denied), color = MaterialTheme.colorScheme.error)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(onClick = { request.launch(LOCAL_NETWORK_PERMISSION) }) {
+                Text(text = stringResource(R.string.edge_allow_local_network))
+            }
+            TextButton(onClick = context::openAppSettings) {
+                Text(text = stringResource(R.string.edge_open_settings))
+            }
+        }
+    }
+    when (send) {
+        null -> Text(
+            text = if (address.isEmpty()) {
+                stringResource(R.string.edge_none)
+            } else {
+                stringResource(R.string.edge_ready, address)
+            },
+            style = small,
+        )
+
+        is SendState.Sending -> Text(text = stringResource(R.string.send_sending, send.throwId.take(8), send.address))
+        is SendState.Computed -> {
+            Computed(send)
+            Button(onClick = onPlay, enabled = canPlay) {
+                Text(text = stringResource(R.string.send_play))
+            }
+        }
+        is SendState.Refused -> Text(
+            text = stringResource(R.string.send_refused, send.throwId.take(8), send.kind, send.reason),
+            color = MaterialTheme.colorScheme.error,
+        )
+
+        is SendState.Failed -> {
+            val throwId = send.throwId
+            Text(
+                text = if (throwId != null) {
+                    stringResource(R.string.send_failed, throwId.take(8), send.message)
+                } else {
+                    stringResource(R.string.send_failed_file, send.message)
+                },
+                color = MaterialTheme.colorScheme.error,
+            )
+            if (send.canSendAgain) {
+                OutlinedButton(onClick = onSendAgain) {
+                    Text(text = stringResource(R.string.send_again))
+                }
+            }
+        }
+    }
+}
+
+/** Returns true when the app may reach the local network: below API 37, or with the local network permission. */
+private fun Context.hasLocalNetworkAccess() = Build.VERSION.SDK_INT < LOCAL_NETWORK_PERMISSION_SDK ||
+    ContextCompat.checkSelfPermission(this, LOCAL_NETWORK_PERMISSION) ==
+    PackageManager.PERMISSION_GRANTED
+
+/** The first API level whose apps need the local network permission to reach the local network. */
+private const val LOCAL_NETWORK_PERMISSION_SDK = 37
+
+/** Name of the local network permission. */
+private const val LOCAL_NETWORK_PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK"
+
+/** Shows the flight, the release and the timings of the computed throw [send]. */
+@Composable
+private fun Computed(send: SendState.Computed) {
+    val result = send.result
+    val release = result.release
+    val flight = result.flight
+    val timings = send.timings
+    val small = MaterialTheme.typography.bodySmall
+    Text(text = stringResource(R.string.send_computed, send.throwId.take(8), result.tier))
+    Text(
+        text = stringResource(R.string.send_flight, flight.distanceM, flight.flightTimeS, flight.maxHeightM),
+        style = MaterialTheme.typography.titleMedium,
+    )
+    Text(
+        text = stringResource(R.string.send_speeds, release.virtualSpeedMps, release.peakSpeedMps, release.alpha),
+        style = small,
+    )
+    if (release.clippedSamples > 0) {
+        Text(
+            text = stringResource(R.string.send_clipped, release.clippedSamples, release.peakTurnRadS),
+            style = small,
+            color = MaterialTheme.colorScheme.tertiary,
+        )
+    }
+    when (release.stillWindow) {
+        ThrowApi.STILL_IN_PRE_ROLL -> Text(text = stringResource(R.string.send_still_pre_roll), style = small)
+        ThrowApi.CALMEST -> Text(
+            text = stringResource(R.string.send_never_still),
+            style = small,
+            color = MaterialTheme.colorScheme.tertiary,
+        )
+    }
+    Text(
+        text = stringResource(
+            R.string.send_angles,
+            release.directionVsAimDeg,
+            release.bankVsGripDeg,
+            release.launchAngleDeg,
+        ),
+        style = small,
+    )
+    Text(
+        text = stringResource(
+            R.string.send_disc,
+            release.discLaunchAngleDeg,
+            release.discBankDeg,
+            abs(release.spinRadS),
+            stringResource(if (release.spinRadS < 0.0) R.string.spin_clockwise else R.string.spin_counterclockwise),
+        ),
+        style = small,
+    )
+    val releaseToResultMs = timings.releaseToResultMs
+    Text(
+        text = if (releaseToResultMs != null) {
+            stringResource(R.string.send_round_trip_from_release, timings.roundTripMs, releaseToResultMs)
+        } else {
+            stringResource(R.string.send_round_trip, timings.roundTripMs)
+        },
+        style = small,
+    )
+    Text(
+        text = stringResource(
+            R.string.send_server_times,
+            result.timings.motionMs,
+            result.timings.flightMs,
+            result.timings.totalMs,
+        ),
+        style = small,
+    )
+    Text(text = stringResource(R.string.send_sizes, timings.requestBytes, timings.responseBytes), style = small)
+}
+
+/**
+ * Shows the developer export switch and, while [enabled], the export button, [status] and the
+ * button that calls [onSendNewest]; the export button is enabled when [hasRecording] is true and no
+ * export is running, and the send button when [hasAddress] is true.
  */
 @Composable
 private fun Export(
     enabled: Boolean,
     hasRecording: Boolean,
+    hasAddress: Boolean,
     status: ExportStatus?,
     onEnabledChange: (Boolean) -> Unit,
     onExport: () -> Unit,
+    onSendNewest: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -211,6 +480,9 @@ private fun Export(
     if (!enabled) return
     OutlinedButton(onClick = onExport, enabled = hasRecording && status != ExportStatus.Running) {
         Text(text = stringResource(R.string.export_last_recording))
+    }
+    OutlinedButton(onClick = onSendNewest, enabled = hasAddress) {
+        Text(text = stringResource(R.string.send_newest_export))
     }
     val statusText = when (status) {
         null -> return
@@ -406,12 +678,18 @@ private fun MainScreenPreview() {
                     lastThrow = ThrowOutcome.Captured(pressTimeMs = 812_400, releaseTimeMs = 813_040),
                 ),
             ),
+            onSettings = {},
             onCalibrate = {},
             onAimAgain = {},
             onArm = {},
             onDisarm = {},
+            onEdgeAddressSave = {},
+            onFindEdge = {},
+            onPlay = {},
+            onSendAgain = {},
             onExportEnabledChange = {},
             onExport = {},
+            onSendNewestExport = {},
         )
     }
 }

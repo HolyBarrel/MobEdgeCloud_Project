@@ -21,10 +21,26 @@ STREAM_COMPONENTS = {
 }
 STREAM_UNITS = {"accelerometer": "m/s^2", "gyroscope": "rad/s", "game_rotation_vector": "unitless"}
 
+
+def _is_integer(value: object) -> bool:
+    """Returns True for an integer that fits in 64 bits, as the app writes them."""
+    return isinstance(value, int) and not isinstance(value, bool) and -(2**63) <= value < 2**63
+
+
+def _is_number(value: object) -> bool:
+    """Returns True for a finite number."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 _KINDS = {
-    "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
-    "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
-    "number or null": lambda v: v is None or (isinstance(v, (int, float)) and not isinstance(v, bool)),
+    "integer": _is_integer,
+    "number": _is_number,
+    "number or null": lambda v: v is None or _is_number(v),
     "string": lambda v: isinstance(v, str),
     "object": lambda v: isinstance(v, dict),
     "array": lambda v: isinstance(v, list),

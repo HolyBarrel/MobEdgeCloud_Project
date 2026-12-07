@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -30,10 +33,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -124,6 +128,12 @@ fun PlaybackScreen(
                     .fillMaxSize()
                     .pointerInput(Unit) { detectTapGestures { plays++ } },
             )
+            HeightLegend(
+                stops = heightStops(),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(12.dp),
+            )
             ReleaseSpeed(
                 overlay = overlay,
                 modifier = Modifier
@@ -187,6 +197,40 @@ private fun ReleaseSpeed(overlay: ReleaseOverlay, modifier: Modifier = Modifier)
 }
 
 /**
+ * Shows the scale of the trail's colors, [stops] from the ground to [HeightStyle.TOP_M] and above,
+ * with its heights.
+ */
+@Composable
+private fun HeightLegend(stops: List<Int>, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val style = MaterialTheme.typography.labelSmall
+    Column(
+        modifier = modifier
+            .background(colors.surface.copy(alpha = LEGEND_ALPHA), MaterialTheme.shapes.small)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+    ) {
+        Text(text = stringResource(R.string.legend_height), style = style, color = colors.onSurfaceVariant)
+        Box(
+            modifier = Modifier
+                .padding(vertical = 2.dp)
+                .size(width = LEGEND_WIDTH_DP.dp, height = 8.dp)
+                .background(Brush.horizontalGradient(stops.map { Color(it) }), RoundedCornerShape(4.dp)),
+        )
+        Box(modifier = Modifier.width(LEGEND_WIDTH_DP.dp)) {
+            val top = HeightStyle.TOP_M.toInt()
+            Text(text = stringResource(R.string.legend_tick, 0), style = style, modifier = Modifier.align(Alignment.CenterStart))
+            Text(text = stringResource(R.string.legend_tick, top / 2), style = style, modifier = Modifier.align(Alignment.Center))
+            Text(text = stringResource(R.string.legend_top, top), style = style, modifier = Modifier.align(Alignment.CenterEnd))
+        }
+    }
+}
+
+/** Returns the trail's color stops for the theme's surface: dark to light on a dark one, light to dark otherwise. */
+@Composable
+private fun heightStops(): List<Int> =
+    if (MaterialTheme.colorScheme.surface.luminance() < DARK_LUMINANCE) HeightStyle.DARK_STOPS else HeightStyle.LIGHT_STOPS
+
+/**
  * Returns where the disc landed: [distanceM] from the tee after [flightTimeS] s, and [sideM] to the
  * left (positive) or right of the forward line.
  */
@@ -198,9 +242,11 @@ private fun landingText(distanceM: Double, flightTimeS: Double, sideM: Double): 
 }
 
 /**
- * Draws the range with the grid, the tee and the forward line, the path of [trajectory] flown by
+ * Draws the range with the grid, the tee and the forward line, the trail of [trajectory] flown by
  * [timeS] with the disc at its end, and once [landed] the landing marker labeled with [distanceM].
- * The flight's area lies below the canvas's top [topInsetPx] px.
+ * The trail's color follows the height on the scale of [HeightStyle], and its width grows from the
+ * release height to the flight's highest point. The flight's area lies below the canvas's top
+ * [topInsetPx] px.
  */
 @Composable
 private fun RangeCanvas(
@@ -217,6 +263,9 @@ private fun RangeCanvas(
     val textMeasurer = rememberTextMeasurer()
     val gridLabel = stringResource(R.string.playback_grid)
     val landingLabel = stringResource(R.string.playback_distance, distanceM)
+    val stops = heightStops()
+    val releaseM = trajectory.samples.first().zM
+    val highestM = remember(trajectory) { trajectory.samples.maxOf { it.zM } }
     Canvas(modifier = modifier.background(colors.surfaceContainerLow)) {
         if (size.width <= 0f || size.height <= topInsetPx) return@Canvas
         val view = RangeView(size.width, size.height, trajectory, topInsetPx)
@@ -235,12 +284,17 @@ private fun RangeCanvas(
         drawLine(colors.outline, tee, Offset(tee.x, 0f), strokeWidth = 2 * line, pathEffect = dash)
         drawRect(colors.onSurface, topLeft = tee - Offset(8.dp.toPx(), 3.dp.toPx()), size = Size(16.dp.toPx(), 6.dp.toPx()))
 
-        val path = Path()
-        trajectory.pathUntil(timeS).forEachIndexed { i, sample ->
-            val point = view.toScreen(sample.xM, sample.yM)
-            if (i == 0) path.moveTo(point.x, point.y) else path.lineTo(point.x, point.y)
+        val narrowPx = TRAIL_NARROW_DP.dp.toPx()
+        val extraPx = (TRAIL_WIDE_DP - TRAIL_NARROW_DP).dp.toPx()
+        for (segment in trailOf(trajectory.pathUntil(timeS), releaseM, highestM)) {
+            drawLine(
+                color = Color(HeightStyle.colorAt(segment.heightM, stops)),
+                start = view.toScreen(segment.from.xM, segment.from.yM).offset,
+                end = view.toScreen(segment.to.xM, segment.to.yM).offset,
+                strokeWidth = narrowPx + extraPx * segment.widthFraction.toFloat(),
+                cap = StrokeCap.Round,
+            )
         }
-        drawPath(path, colors.primary, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
 
         if (landed) {
             val landing = trajectory.samples.last()
@@ -262,3 +316,18 @@ private val ScreenPoint.offset get() = Offset(x, y)
 
 /** Largest distance in m from the forward line at which a landing counts as on it. */
 private const val ON_LINE_M = 0.05
+
+/** Width in dp of the trail at and below the release height. */
+private const val TRAIL_NARROW_DP = 3f
+
+/** Width in dp of the trail at the flight's highest point. */
+private const val TRAIL_WIDE_DP = 5f
+
+/** Width in dp of the legend's color bar. */
+private const val LEGEND_WIDTH_DP = 96
+
+/** Opacity of the legend's background. */
+private const val LEGEND_ALPHA = 0.85f
+
+/** Luminance below which a surface counts as dark. */
+private const val DARK_LUMINANCE = 0.5f

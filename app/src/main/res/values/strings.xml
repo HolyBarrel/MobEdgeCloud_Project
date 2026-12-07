@@ -126,6 +126,9 @@
     <string name="playback_clipped">Hard throw: power from the turn rate</string>
     <string name="power_mode_enhanced">Enhanced</string>
     <string name="playback_grid">%1$d m</string>
+    <string name="legend_height">Height</string>
+    <string name="legend_tick">%1$d</string>
+    <string name="legend_top">%1$d+ m</string>
 
     <!-- Last throw -->
     <string name="no_throws_yet">No throws yet.</string>

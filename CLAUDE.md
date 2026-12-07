@@ -24,20 +24,20 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
 
 - **Stage 0 (Skeleton)** is done (26 Nov 2026, emulator only). `MainActivity` hosts `MainScreen`, a stateless composable that renders `MainUiState` from `MainViewModel` (a `StateFlow`, collected with `collectAsStateWithLifecycle`).
 - **Stage 1 (Capture)** is done and released as **v0.1.0** (2 Dec 2026), through issues #2–#7 and #9–#12 of the "Stage 1: Capture" milestone and pull request #8. #13 was closed as not planned. The closed issues hold the per-issue verification details.
-  - A real gesture was exported and inspected. Repeated keys, release timing and interruptions were checked on the user's phone, except the notification shade (see "Controller and calibration").
+  - A real gesture was exported and inspected. Repeated keys, release timing and interruptions were checked on the developer's phone, except the notification shade (see "Controller and calibration").
 - **Stage 2 (Controller feasibility)** is done and released as **v0.2.0** (5 Dec 2026), through #44–#51 and #53 of the "Stage 2: Controller feasibility" milestone and pull request #52. The closed issues hold the per-issue verification details; "Stage 2 results" below keeps the figures an agent needs.
 - **Stage 3 (Driving range)** is in progress on `feature/stage3-driving-range`. Its milestone, "Stage 3: Driving range", has three batches that each end in one phone session: #56–#58, #60–#65 and #68–#70.
   - Batch 1 (#56–#58) is done, confirmed in the phone session of 6 Dec 2026. The PC computes each throw. The phone finds the PC over mDNS, sends each captured throw, shows its result and timings, and plays the flight on a top-down view. The session's last throws are in `recordings/range1`.
   - Batch 2 (#60–#65) is done, confirmed in the phone session of 7 Dec 2026. Opposite banks curve opposite ways, flat throws fade left, the distances feel right in Enhanced mode, the release-speed card is readable, and hard throws count. The session's throws are in `recordings/range2` (2 rounds of neutral, gentle, hyzer and anhyzer) and `recordings/hard1` (the hard set); its one refused throw is in `recordings/refused`.
-    - #61 and #65: the `aero-2` flight, with lift, drag, bank curvature, and turn and fade, which was brought forward from Stage 6 at the user's request (6 Dec 2026). The disc's spin comes from the hand's turn rate about the disc's axis at the release, from the gyroscope and the grip, which the user asked to use. On 14 calibrated throws it was clockwise every time, as a right-handed backhand spins, at 1.4–9.1 rad/s, and it grew with the peak speed. The user chose to keep the own model rather than a library (flying-discs, FrisPy) for now.
-    - #62: the launch angle, the bank, the driver's glide and the knots, tuned on the final flight shape. The user likes the Enhanced mode as it is.
-    - #63: the release-speed overlay. The user finds the card too big; its design waits for the design revision (#67).
-    - #64: the sensor-to-formula diagram, drawn as `docs/diagrams/sensor-to-formula.svg` from a mock throw, which the user approved.
+    - #61 and #65: the `aero-2` flight, with lift, drag, bank curvature, and turn and fade, which was brought forward from Stage 6 at the developer's request (6 Dec 2026). The disc's spin comes from the hand's turn rate about the disc's axis at the release, from the gyroscope and the grip, which the developer asked to use. On 14 calibrated throws it was clockwise every time, as a right-handed backhand spins, at 1.4–9.1 rad/s, and it grew with the peak speed. The developer chose to keep the own model rather than a library (flying-discs, FrisPy) for now.
+    - #62: the launch angle, the bank, the driver's glide and the knots, tuned on the final flight shape. The developer likes the Enhanced mode as it is.
+    - #63: the release-speed overlay. The developer finds the card too big; its design waits for the design revision (#67).
+    - #64: the sensor-to-formula diagram, drawn as `docs/diagrams/sensor-to-formula.svg` from a mock throw, which the developer approved.
   - Batch 3 is planned as #68–#70, in this order: #68 the result sheet and the session statistics, #69 the height-colored trail with its legend, and #70 the settings (power mode, speed unit, trail and haptics) with the haptics. Realistic Mode sends the identity as knots, (0, 0) and (50, 50) m/s, so the backend needs no change.
-  - Design comes after the main components (the user, 7 Dec 2026). The design revision #67 collects the release-speed card's size and look, the flight path's design, which the user asked for on 6 Dec 2026, and the place of #66. One thing seen on the emulator: a flight far to one side is fitted by the canvas's width, which leaves most of its height empty.
-  - #66, for later: the user's request (7 Dec 2026) for a live view of the disc's tilt and spin in the upper right of the playback.
-  - #60: hard throws count. A clipped throw's power comes from its peak angular speed (about 0.52 m × rad/s over 27 throws, correlation 0.84), and the still window may come from the pre-roll when the hold has none. A clipped throw that is never still starts at its calmest 100 ms, which the one saved hard throw (`4c0fb594` in `recordings/range1`) needs. Its direction comes from the integration through the clipping, read at its speed peak. On the hard set of 7 Dec 2026 every clipped throw had the right sign (straights 4°–5° left, rights 9°–12° right), and the user kept this rule; the fallback, a direction drawn 10°–25° right of the aim, isn't used. All six hard throws read as hyzers (−11° to −67°).
-  - #64 is the intuitive diagram of the sensor captures and how they relate to the formulas, which the user asked for on 6 Dec 2026.
+  - Design comes after the main components (the developer, 7 Dec 2026). The design revision #67 collects the release-speed card's size and look, the flight path's design, which the developer asked for on 6 Dec 2026, and the place of #66. One thing seen on the emulator: a flight far to one side is fitted by the canvas's width, which leaves most of its height empty.
+  - #66, for later: the developer's request (7 Dec 2026) for a live view of the disc's tilt and spin in the upper right of the playback.
+  - #60: hard throws count. A clipped throw's power comes from its peak angular speed (about 0.52 m × rad/s over 27 throws, correlation 0.84), and the still window may come from the pre-roll when the hold has none. A clipped throw that is never still starts at its calmest 100 ms, which the one saved hard throw (`4c0fb594` in `recordings/range1`) needs. Its direction comes from the integration through the clipping, read at its speed peak. On the hard set of 7 Dec 2026 every clipped throw had the right sign (straights 4°–5° left, rights 9°–12° right), and the developer kept this rule; the fallback, a direction drawn 10°–25° right of the aim, isn't used. All six hard throws read as hyzers (−11° to −67°).
+  - #64 is the intuitive diagram of the sensor captures and how they relate to the formulas, which the developer asked for on 6 Dec 2026.
 - Don't start a later stage unless asked. Implement one issue at a time, and only when asked.
 - The backend is in `backend/`: the Python package `disclab` of pure functions, `backend/report.py`, and `backend/server.py`, which serves the throw API (`docs/throw-api.md`).
 - Tests (JVM unless noted):
@@ -80,7 +80,7 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
 
 When sources conflict, higher entries win:
 
-1. The user's latest instructions.
+1. The developer's latest instructions.
 2. `brainstorming/brainstorm-v4.md` is the current incremental plan (v4, 5 Dec 2026). Read its relevant section before starting a stage.
 3. This file, which digests brainstorm-v4 plus the decision history from the original ChatGPT design conversation.
 
@@ -181,7 +181,7 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - Document units, the clock basis and rotation conventions.
   - The app owns the course data and sends the geometry a simulation needs in each request. The backend keeps none, so the edge and the cloud can't disagree.
 - The phone reaches the PC over plain HTTP on the local network. The app needs a cleartext exception for it (Android blocks cleartext HTTP from API 28), the PC's firewall must allow the port, and a network that isolates its clients needs a phone hotspot or a private router. On API 37, an app that targets it also needs the runtime permission `ACCESS_LOCAL_NETWORK` (the NEARBY_DEVICES group) to reach the local network; without it, connections time out.
-- The cloud stack is Google Cloud with Firebase, confirmed by the user on 4 Dec 2026. Cloud Run, Firebase Anonymous Auth and Firestore are the candidate services within it.
+- The cloud stack is Google Cloud with Firebase, confirmed by the developer on 4 Dec 2026. Cloud Run, Firebase Anonymous Auth and Firestore are the candidate services within it.
 - These are candidates, not commitments: Python + FastAPI, Docker (one image on edge and cloud), CameraX for the aim preview, and a conventional HTTP client.
 - **Get approval before provisioning anything billable.**
 
@@ -205,16 +205,16 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
 
 ### Controller and calibration
 
-- Pressing volume-down starts capture, and releasing it is the authoritative release. Repeated key events are ignored, interrupted gestures are cancelled, and the key is consumed only while capture is armed; elsewhere volume works normally. Add an alternative button only if the phone needs one; so far the user found volume-down responsive.
+- Pressing volume-down starts capture, and releasing it is the authoritative release. Repeated key events are ignored, interrupted gestures are cancelled, and the key is consumed only while capture is armed; elsewhere volume works normally. Add an alternative button only if the phone needs one; so far the developer found volume-down responsive.
 - `capture/CaptureMachine.kt` is one pure transition function over sealed, immutable states, with no class per state.
   - Phases: **Idle** (capture off) ↔ **Ready** (armed by the on-screen control) → **Recording** (volume-down held) → **Finalizing** (released, while the tail is recorded). A throw ends as **Captured**(press, release) or **Cancelled**(reason); the phase then returns to Ready, and the outcome stays visible.
   - In Ready, the first `ACTION_DOWN` (`repeatCount == 0`) starts recording. Repeats and any press while recording or finalizing are ignored, so only one throw is ever active.
   - `ACTION_UP` is the release, except that `FLAG_CANCELED` or a key-up more than 5 s after the press ("held too long") cancels. A ViewModel timer also cancels at 5 s if no key-up arrives.
   - The Activity pausing or the window losing focus also cancels, and the reason shown is whichever signal arrives first. Home and screen-off usually show "key press cancelled by the system", because Android sends a canceled key-up before `onPause`.
-  - On the user's phone, pulling down the notification shade during a hold doesn't cancel the throw. The user treats it as an edge case and left it as is.
+  - On the developer's phone, pulling down the notification shade during a hold doesn't cancel the throw. The developer treats it as an edge case and left it as is.
   - Volume-down is consumed in every phase but Idle (`consumesThrowKey`), in `MainActivity.onKeyDown`/`onKeyUp`. Don't override `dispatchKeyEvent`: androidx's `ComponentActivity` marks it library-internal, and lint fails with `RestrictedApi`.
   - Disarming is ignored while recording or finalizing. While capture is armed, the screen stays on and the orientation is locked, so a timeout or a rotation can't cancel a throw.
-  - Key times are `KeyEvent.getEventTime()` values: whole milliseconds in the `SystemClock.uptimeMillis()` base. On the user's phone, Android holds a volume-down key-down about 150 ms before dispatching it, for the screenshot chord (inferred from sample counts); key-ups aren't held.
+  - Key times are `KeyEvent.getEventTime()` values: whole milliseconds in the `SystemClock.uptimeMillis()` base. On the developer's phone, Android holds a volume-down key-down about 150 ms before dispatching it, for the screenshot chord (inferred from sample counts); key-ups aren't held.
 - **Grip:** any comfortable, secure grip. The screen doesn't need to match the disc plane. A captured **neutral grip offset** maps phone orientation to disc orientation, one per technique and kept for the session only.
 - **Aim:** a camera preview with a crosshair takes the direction of a stationary physical landmark, such as a door or tree, as "forward": toward the basket in disc golf, and the fixed forward direction on the driving range.
   - `virtual launch heading = heading from the lie to the basket + physical release deviation`. After each accepted throw the same physical direction maps to the line from the new lie to the basket, and the player doesn't aim again.
@@ -226,7 +226,7 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - `Steadiness.kt` is shared and pure. `SampleWindow` keeps the samples of the last 400 ms, and a gap of more than 1 s between samples restarts it. A confirm takes the mean pose of the newest steady window, up to 500 ms after it, so the jolt of a tap or a key press doesn't lose the pose. `CalibrationStep` is the open step's kind, number, `StepStatus` and whether a confirm would take the pose.
   - `Aim.kt` is pure. `CameraAxis.of` rotates the back camera's axis, device −z, by the game rotation vector's quaternion: the heading is in degrees in [−180, 180), counter-clockwise seen from above from the frame's x axis, as in the backend, and the elevation is the angle above the horizontal. `AimTracker` takes the aim when the camera axis is within 30° of the horizontal (upright) and every heading of the window lies within 1.5° of the newest (steady).
   - `Grip.kt` is pure. `GripTracker` takes the grip when the disc's up axis in device axes, the frame's z axis turned back by the orientation, stays within 2° of the newest. `GripReference` keeps the mean orientation quaternion; its `discUp` is what the backend's bank needs, and `screenTiltDeg` is the angle between the screen's plane and the disc's plane.
-  - `AimReadout` compares the camera axis with the aim: the heading difference, positive to the left, or none when the phone isn't upright, and the aim's age. It asks for a new aim at 2.5 minutes (`REFRESH_NS`), which keeps the drift measured on the user's phone near the plan's 5°.
+  - `AimReadout` compares the camera axis with the aim: the heading difference, positive to the left, or none when the phone isn't upright, and the aim's age. It asks for a new aim at 2.5 minutes (`REFRESH_NS`), which keeps the drift measured on the developer's phone near the plan's 5°.
   - `MainViewModel`: `onCalibrate` clears the calibration and opens the aim step of two; `onAimAgain` opens one aim step and keeps the grip; `onStepConfirm` and `onStepCancel` act on the open step, and a cancel keeps the poses taken so far; `onFrame` passes `MotionRecorder.latestRotation()` to the open step and publishes the readout at most every 100 ms. Calibrating disarms a ready capture and does nothing while recording or finalizing.
   - `onCalibrationKey`: the first key-down of a volume-down press confirms the open step (the aim step only while `AimScreen` reports its preview through `onAimPreviewChange`), and that press's repeats and key-up are consumed, so the press can't also confirm the next step. `MainActivity` offers volume-down to the calibration before the throw button.
   - `onScreenStopped` clears the aim and the grip, because a new sensor session has a new heading frame. An open calibration restarts at its aim step; otherwise `calibrationLost` makes the main screen say that the calibration was cleared.
@@ -247,7 +247,7 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
 - Buffers are sized for 500 Hz. The ring holds 1 s: the pre-roll plus 500 ms for a press that is handled late. The log holds that second, the 5 s maximum hold, the tail and a 500 ms margin, and counts drops.
 - `finishGesture()` returns `StreamSamples`: copies of the timestamps and values, the drop count, and the mean and max delivery lag (`elapsedRealtimeNanos()` at delivery minus `SensorEvent.timestamp`, over the samples delivered after the press was handled). `eventsWhileStopped` counts events sampled after `stop()` returned; it must stay 0.
 - The emulator delivers 100 Hz on all three streams. After each throw its main thread is busy for about 1 s, building the recording and its JSON (inferred from injected holds).
-- **The user's phone** is a Huawei P20 Pro (`HUAWEI CLT-L29`) running Android 10 (SDK 29):
+- **The developer's phone** is a Huawei P20 Pro (`HUAWEI CLT-L29`) running Android 10 (SDK 29):
   - Accelerometer and gyroscope: `icm20690` (invensense), delivered at 250 Hz (minimum delay 2000 µs), with ranges of ±78.45 m/s² and ±34.9 rad/s.
   - Game rotation vector (huawei): 100 Hz, which is the sensor's own maximum (minimum delay 10 000 µs).
   - Delivery lag: mean 7–9 ms, max under 20 ms. No drops were seen.
@@ -270,14 +270,14 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
 - `RecordingSummary.of` (pure) computes every figure, and only the summary reaches UI state, never samples.
   - Per recording: the ID, format version, JSON size, hold time, clock offset, calibration (aim and grip, aim only or none), and whether the press and the release lie inside every stream.
   - Per stream: the sample count, the measured and requested rate, the pre-roll and tail covered against their limits, the largest and mean gap, the delivery lag, and whether the timestamps increase.
-- Figures use the phone's locale, so the user's phone shows a decimal comma. The JSON always uses a decimal point.
+- Figures use the phone's locale, so the developer's phone shows a decimal comma. The JSON always uses a decimal point.
 
 ### Developer export
 
 - The "Developer export" switch is off at every app start: the flag lives in `MainUiState` and isn't saved. While it's on, "Export last recording" writes the kept JSON text on `Dispatchers.IO`.
 - The status line belongs to the recording on screen. It's cleared when a new throw replaces the recording or a throw is cancelled, and an export that ends after its recording is gone shows no result.
 - `FileRecordingStore` writes into `getExternalFilesDir(null)/recordings/`, which needs no permission, and touches storage only on the first save. File name: `throw-<creation time>-<first 8 characters of the ID>.json`; exporting the same recording again replaces its file.
-- Recordings are left out of Android's backup: `res/xml/backup_rules.xml` (Auto Backup on Android 11 and lower, so the user's phone) and `res/xml/data_extraction_rules.xml` (cloud backup and device transfer on Android 12+) exclude `recordings/` in the `external` domain.
+- Recordings are left out of Android's backup: `res/xml/backup_rules.xml` (Auto Backup on Android 11 and lower, so the developer's phone) and `res/xml/data_extraction_rules.xml` (cloud backup and device transfer on Android 12+) exclude `recordings/` in the `external` domain.
 - Copied recordings go to `recordings/` in the repo root, which `.gitignore` excludes: the repo is public and captures stay private.
 
 ### Edge client
@@ -367,7 +367,7 @@ Build this against exported recordings before wiring it into gameplay.
   3. Remove gravity **exactly once**.
   4. Estimate release velocity over the short gesture, integrating from a still window inside the hold or the pre-roll, with bias/drift mitigation. A gesture without a still window is rejected, unless it is a clipped throw, which starts at its calmest moment.
   5. Take direction and launch angle from the motion, and bank from orientation plus the grip offset. The direction is averaged over a short window that ends at the release (40 ms).
-  6. Bound the inputs, and reject invalid or too-small gestures and a clipped gyroscope. Samples at a sensor's range limit count as clipped. A throw that clips the accelerometer counts, with its power from the gyroscope; the user chose this on 6 Dec 2026.
+  6. Bound the inputs, and reject invalid or too-small gestures and a clipped gyroscope. Samples at a sensor's range limit count as clipped. A throw that clips the accelerometer counts, with its power from the gyroscope; the developer chose this on 6 Dec 2026.
 - Start with a fixed release height. Nose angle comes later.
 - Don't double-integrate position. A phone held in the hand can't measure a released disc's spin, but the hand's turn rate about the disc's axis at the release indicates it: the disc's spin comes from that rate times an estimated factor, and its direction from the rate's sign (#65).
 - Samples before or after the release may help filtering, but they never move the release event.
@@ -378,7 +378,7 @@ Build this against exported recordings before wiring it into gameplay.
 
 ### Stage 2 results
 
-All on the user's phone, thrown backhand with the right hand; the full tables are in #47 and #51.
+All on the developer's phone, thrown backhand with the right hand; the full tables are in #47 and #51.
 
 - **First real throw (30 Nov 2026):** the hand isn't at rest during the hold (0.2–0.7 rad/s). Gravity came out as (+0.06, −0.08, +9.66) m/s², which confirms the frame's convention. The player released while braking: 10 ms of release timing changes the speed by about 11% and the launch angle by about 3°, but the velocity direction by under 1°, and the peak speed not at all.
 - **Pilot set** (`recordings/pilot1/`, 14 throws, two per label): all usable, and the strongest peaked at 76% of the accelerometer's range. The peak speed separates the powers: gentle 2.5–2.9 m/s, neutral 3.7–4.3 m/s, strong 5.1–6.9 m/s. A hyzer is the left edge down, a negative bank; against the neutral throws the anhyzers were unclear (−18° and +11° at the peak). The launch angle reads +11° to +32° at the speed peak, which is unverified.
@@ -387,7 +387,7 @@ All on the user's phone, thrown backhand with the right hand; the full tables ar
 - **The key-up** comes 76–223 ms after the speed peak (30–200 ms in the pilot), when the phone moves at 0.5–4.8 m/s. By then every direction lies 13°–56° further right, 35° on average, and 5 of 7 calibrated signs are right; in the pilot the direction spread was 40° and the anhyzer banks disagreed in sign.
 - **Between the sessions:** the calibrated set's neutral throws peaked at 2.5–2.9 m/s, about a third slower than the pilot's, so power separates within a session but not reliably across sessions.
 - **Recording size and backend time:** 64 KB of JSON per recording (median of 25, at most 81 KB); validation, quality check and estimate take 3.6 ms median (6.9 ms max) on the development PC.
-- **Release moment (v4 §3.3):** the key-up stays the recorded release and ends the gesture; from Stage 3's first batch the backend starts the flight at an effective release `t_peak + α (t_button − t_peak)`, and the power always uses the peak speed. Validity stays tied to the key-up: the original capture is validated and quality-checked once, so clipping counts up to the key-up, and only direction, launch angle and bank are read at the effective time; the release is never moved in a copy for gameplay. Tests at α = 0 and 0.25 reject a gyroscope clipped between the effective release and the key-up, and count an accelerometer clipped there as a clipped throw. The offline comparison of 5 Dec 2026 on both sets, at α = 0, 0.25, 0.5, 0.75 and 1: α = 0 and 0.25 keep every sign and the calibrated neutral throws within 4° of the aim; from 0.5 the neutral throws drift past 5° right and the launch angles grow, and at 1.0 two calibrated signs are wrong. α started at 0.25, with 0 as the reference. On 6 Dec 2026 the user chose α = 0 after the first range session on the phone (`recordings/range1`, 4 calibrated throws): at the peak both straight throws lay within 1.1° of the aim, against about 10° right at 0.25 and 20°–48° right at the key-up, which came 79–175 ms after the peak. Every direction and bank sign was right at 0 and 0.25, and the launch angles were lower at 0 (22°–31°, against 29°–42°). The app sends α = 0 since then. α is a developer setting, not a player setting. The backend computes it since #56 (`release.estimate(alpha=…)`, and `alpha` in each API request); the recording's release stays the key-up.
+- **Release moment (v4 §3.3):** the key-up stays the recorded release and ends the gesture; from Stage 3's first batch the backend starts the flight at an effective release `t_peak + α (t_button − t_peak)`, and the power always uses the peak speed. Validity stays tied to the key-up: the original capture is validated and quality-checked once, so clipping counts up to the key-up, and only direction, launch angle and bank are read at the effective time; the release is never moved in a copy for gameplay. Tests at α = 0 and 0.25 reject a gyroscope clipped between the effective release and the key-up, and count an accelerometer clipped there as a clipped throw. The offline comparison of 5 Dec 2026 on both sets, at α = 0, 0.25, 0.5, 0.75 and 1: α = 0 and 0.25 keep every sign and the calibrated neutral throws within 4° of the aim; from 0.5 the neutral throws drift past 5° right and the launch angles grow, and at 1.0 two calibrated signs are wrong. α started at 0.25, with 0 as the reference. On 6 Dec 2026 the developer chose α = 0 after the first range session on the phone (`recordings/range1`, 4 calibrated throws): at the peak both straight throws lay within 1.1° of the aim, against about 10° right at 0.25 and 20°–48° right at the key-up, which came 79–175 ms after the peak. Every direction and bank sign was right at 0 and 0.25, and the launch angles were lower at 0 (22°–31°, against 29°–42°). The app sends α = 0 since then. α is a developer setting, not a player setting. The backend computes it since #56 (`release.estimate(alpha=…)`, and `alpha` in each API request); the recording's release stays the key-up.
 
 ### Flight physics
 
@@ -395,7 +395,7 @@ All on the user's phone, thrown backhand with the right hand; the full tables ar
 - Test known launch inputs first, so sensing errors and physics errors stay separate.
 - Increments, in order:
   1. **Ballistic** (Stage 3, batch 1). Check it against the analytical solution. It stays as the regression baseline. Its flights are short, so distances and the power mapping are tuned on the next increment.
-  2. **Bank-responsive** (Stage 3, batch 2, #61): `aero-1`, simplified lift and drag, plus orientation-dependent curvature, for one disc profile. The user asked (6 Dec 2026) for estimated coefficients rather than unverified published ones:
+  2. **Bank-responsive** (Stage 3, batch 2, #61): `aero-1`, simplified lift and drag, plus orientation-dependent curvature, for one disc profile. The developer asked (6 Dec 2026) for estimated coefficients rather than unverified published ones:
      - The lift slope of 1.8 per rad is Helmbold's low-aspect-ratio formula, 2π·AR / (2 + √(AR² + 4)), for a round plate (AR = 4/π).
      - The lift at zero angle, 0.09, sets the zero-lift angle at −3° for a lightly cambered driver.
      - The profile drag, 0.07, suits a thin disc with a sharp rim.
@@ -483,14 +483,14 @@ The completion levels are:
   - ML Kit, OpenCV and an on-device technique classifier
   - an asynchronous cloud LLM "throw coach", parked as a nice-to-have that never affects physics or scoring
 - **Out of scope:** multiplayer, public leaderboards, account recovery, a course editor or generated courses, multi-hole rounds, automatic environment reconstruction, offline on-device simulation and microservices.
-- The professor's provisional 28-entry checklist is a priority map, not a requirement list. The user wants as many points as possible without diverging from the concept or complicating the implementation. Never add a feature just to tick a box. Whether overlapping entries earn separate credit needs the professor's confirmation. The entries, by group, each with its goal issue:
+- The professor's provisional 28-entry checklist is a priority map, not a requirement list. The developer wants as many points as possible without diverging from the concept or complicating the implementation. Never add a feature just to tick a box. Whether overlapping entries earn separate credit needs the professor's confirmation. The entries, by group, each with its goal issue:
   - **Mobile:** GPS (#15), MEMS sensors (#16), 2D graphics (#17), CameraX (#18), notifications (#19), Coroutines/Flow (#20), REST (#21), other (#22).
   - **Processing:** OpenCV or image processing (#23), ML Kit (#24), on-device LLM/NN (#25), other libraries (#26), other (no issue).
   - **Storage:** local DB or files (#28), external cloud storage (#29), other (#27).
   - **Architecture and quality:** MVVM (#30), unit tests (#31), other (#32).
   - **Cloud:** Firebase (#33), authentication (#34), VM/container (#35), serverless (#36), autoscaling (#37), load balancer (#38), database (#39), Terraform (#40), other (#41).
-- **Goal issues:** the issues labeled `Goal Functionality` are the user's reference list of the requested functionality. List them with `gh issue list --label "Goal Functionality" --state all --limit 50`, or open https://github.com/HolyBarrel/MobEdgeCloud_Project/issues?q=is%3Aissue+label%3A%22Goal+Functionality%22.
-  - There is one per entry of the checklist as the user pasted it on 4 Dec 2026, which has 27 entries (no "other" under Processing), and #42 for the three-tier app.
+- **Goal issues:** the issues labeled `Goal Functionality` are the developer's reference list of the requested functionality. List them with `gh issue list --label "Goal Functionality" --state all --limit 50`, or open https://github.com/HolyBarrel/MobEdgeCloud_Project/issues?q=is%3Aissue+label%3A%22Goal+Functionality%22.
+  - There is one per entry of the checklist as the developer pasted it on 4 Dec 2026, which has 27 entries (no "other" under Processing), and #42 for the three-tier app.
   - Each one states what the entry means for DiscLab and its status: done, planned with its stage, candidate, optional, under consideration or not planned.
   - Each one also has the label `Planned` or `Not Planned`. A delivered entry keeps `Planned`, and its issue is closed as completed.
   - Goal issues stay open during a stage. A stage's own issues are GitHub sub-issues of the goal issues they serve, and those are the ones closed within the stage. The delivered goal issues are closed in the after-stage steps; one that a stage delivers only in part stays open.
@@ -505,27 +505,27 @@ These come from the design conversation. Don't re-propose a rejected option with
 - The idea started as an AR throwing simulator, with paper planes and stones considered. It became disc golf because a turn-based sport fits the throw-then-observe loop.
 - Throwing and viewing are separate phases, because the phone can't be the controller and the viewfinder at the same time.
 - Aiming uses a physical landmark, because the player can't look at a virtual target while throwing. This applies in virtual mode too.
-- **Release is a physical button (volume-down), as the user proposed.** This replaced backend automatic release detection, which was rejected as ambiguous and harder to build.
+- **Release is a physical button (volume-down), as the developer proposed.** This replaced backend automatic release detection, which was rejected as ambiguous and harder to build.
 - A flat, disc-like grip was rejected because a phone can't be held like a disc. Instead the player uses a comfortable grip and the app calibrates the neutral offset.
-- Spin is approximated: from the profile first, with a wrist-gyroscope contribution possibly added later. On 6 Dec 2026 the user chose the gyroscope's indication for #65. Hyzer/anhyzer, direction and power matter more.
-- The user wanted physics that grows incrementally toward a simplified advanced model; the stage list above sequences it. The user also leaned toward playback triggered by the viewing orientation, but the plan starts with manual playback and adds the orientation trigger as a refinement.
+- Spin is approximated: from the profile first, with a wrist-gyroscope contribution possibly added later. On 6 Dec 2026 the developer chose the gyroscope's indication for #65. Hyzer/anhyzer, direction and power matter more.
+- The developer wanted physics that grows incrementally toward a simplified advanced model; the stage list above sequences it. The developer also leaned toward playback triggered by the viewing orientation, but the plan starts with manual playback and adds the orientation trigger as a refinement.
 - Rejected for throw mechanics: GPS (it's only for weather and hole metadata), magnetometer or compass headings, and continuous ARCore tracking during the throw.
 - Device identity uses an app-scoped identifier with real anonymous auth, not a hardware fingerprint. Raw sensor recording is a developer setting, off by default.
 - The MVP is virtual-only, and AR is a later extension; the intro slides reportedly don't require AR. Courses are single-hole only.
-- Brainstorm v3 (4 Dec 2026) added the driving range as the first usable mode, moved bank-responsive flight into Stage 3 and chose basket-relative aiming over a manually adjustable virtual heading, which is deferred. After a review the same day the user adopted: the feasibility gate before the calibration screens, an orientation-based fallback for direction, one flat hole as Stage 4, and further holes, obstacles, elevation, disc profiles and extra techniques in Stage 6.
+- Brainstorm v3 (4 Dec 2026) added the driving range as the first usable mode, moved bank-responsive flight into Stage 3 and chose basket-relative aiming over a manually adjustable virtual heading, which is deferred. After a review the same day the developer adopted: the feasibility gate before the calibration screens, an orientation-based fallback for direction, one flat hole as Stage 4, and further holes, obstacles, elevation, disc profiles and extra techniques in Stage 6.
 - The project was first called Discscape, then renamed to **DiscLab**.
 - MVVM was chosen over MVC, MVP, MVI and full Clean Architecture, and the backend is a layered modular monolith. Use the Strategy pattern only where implementations really differ; identical edge and cloud APIs just need a configurable endpoint.
 
 ## Development workflow
 
-As the user described it (30 Nov 2026, updated 2 and 4 Dec 2026). The diagram is `docs/diagrams/dev-workflow.puml`.
+As the developer described it (30 Nov 2026, updated 2 and 4 Dec 2026). The diagram is `docs/diagrams/dev-workflow.puml`.
 
-- **Start of the project:** the user's ideas, then brainstorming them with ChatGPT, which produces very intuitive graphical showcases of the ideas.
+- **Start of the project:** the developer's ideas, then brainstorming them with ChatGPT, which produces very intuitive graphical showcases of the ideas.
 - **Plan the stage:** Claude turns it into issues grouped into a milestone, and groups the issues into batches that each end in one phone session.
 - **The loop, once per batch of issues:**
   1. **Implement, test on the emulator, commit and push:** Claude, one issue after the other, so each issue is saved to the remote repo early.
   2. **Publish the test build:** Claude, once the batch is pushed. The phone downloads the build from the `dev-build` pre-release.
-  3. **Test the batch on the physical phone:** the user, in one session.
+  3. **Test the batch on the physical phone:** the developer, in one session.
   4. **Fix or confirm.**
   5. **Commit, push and publish the fixes:** Claude.
 - An issue stays open until the phone has confirmed it, even though its code is already committed.
@@ -533,9 +533,9 @@ As the user described it (30 Nov 2026, updated 2 and 4 Dec 2026). The diagram is
   1. **Impartial review:** at most two separate review agents with fresh context. They are read-only and bounded: one pass each and a capped list of findings. Between them they look for quick optimizations, check that the tests really verify the behaviour (negative tests included) and cross-check the intended features against the issues.
   2. **Evaluate the feedback:** Claude checks each finding against the code and creates GitHub issues only for those that are needed. The agents never write to GitHub.
   3. **Work the new issues** through the loop above.
-  4. **Tag the version** once every check has passed in the app (rule 7), then close the goal issues that the stage delivered. Before the user merges the stage's pull request, Claude posts a separate comment on it whose body is exactly `@codex review` (the user's request of 5 Dec 2026), and checks Codex's comments like other review feedback.
+  4. **Tag the version** once every check has passed in the app (rule 7), then close the goal issues that the stage delivered. Before the developer merges the stage's pull request, Claude posts a separate comment on it whose body is exactly `@codex review` (the developer's request of 5 Dec 2026), and checks Codex's comments like other review feedback.
   5. **Compress this file:** Claude, on its own branch as a pull request. Cut what the closed issues keep, such as per-issue verification logs, and keep what an agent needs.
-  6. **Review:** Claude posts a separate comment `@codex review` on the pull request, then the user reviews it and merges it.
+  6. **Review:** Claude posts a separate comment `@codex review` on the pull request, then the developer reviews it and merges it.
 
 ## Working rules for agents
 
@@ -544,20 +544,20 @@ As the user described it (30 Nov 2026, updated 2 and 4 Dec 2026). The diagram is
 3. Record new choices, units, conventions, limitations and run commands next to the code. Update this file when they change, and keep it to what an agent needs: the closed issues hold per-issue verification details.
 4. Report what changed, what was actually verified (build, tests, device) and the smallest next step. Never claim a device test, deployment or measurement that wasn't performed.
 5. The repo is **public**. Keep secrets, credentials and private sensor captures out of git. Camera calibration is transient, and raw recording or export only happens when a developer explicitly triggers it.
-   - Don't commit screenshots or other images of test evidence. Write their figures into the issue comment as text; the user attaches the image on GitHub if they want it there. `docs/screenshots/2026-11-30-throw-recording-phone.webp` predates this rule.
-   - One exception, at the user's request: `docs/images/example-recording-plot.png`, the plot of a real throw, is shown in the README.
+   - Don't commit screenshots or other images of test evidence. Write their figures into the issue comment as text; the developer attaches the image on GitHub if they want it there. `docs/screenshots/2026-11-30-throw-recording-phone.webp` predates this rule.
+   - One exception, at the developer's request: `docs/images/example-recording-plot.png`, the plot of a real throw, is shown in the README.
 6. Get approval before provisioning billable cloud infrastructure.
 7. Mark versions with annotated git tags once an iteration delivers useful, working functionality, such as a finished stage or a completion level. Stage 0 is deliberately untagged.
-   - The scheme, agreed with the user on 2 Dec 2026: `v0.<stage>.<fix>`, so Stage 1 is `v0.1.0` and a fix release would be `v0.1.1`. Version numbers stay below 1.0.
+   - The scheme, agreed with the developer on 2 Dec 2026: `v0.<stage>.<fix>`, so Stage 1 is `v0.1.0` and a fix release would be `v0.1.1`. Version numbers stay below 1.0.
    - `versionName` in `app/build.gradle.kts` is the tag without the `v`, and `versionCode` goes up by one with each version tag (1 for `v0.1.0`).
-   - A stage is tagged at the end of its after-stage steps, on the merge commit on `main` after the user merges the stage's pull request. Each version tag gets a GitHub release with the debug APK built from the tagged commit.
+   - A stage is tagged at the end of its after-stage steps, on the merge commit on `main` after the developer merges the stage's pull request. Each version tag gets a GitHub release with the debug APK built from the tagged commit.
    - Confirm the tag name and target commit before pushing a tag.
    - The `dev-build` tag of the test build isn't a version tag. The publish script moves it to each new build without asking.
 8. Code comments: KDoc `/** … */` on declarations and `//` on non-obvious lines, each one present-tense sentence stating what the code does, with units and time bases where they apply. No rationale, history, analogies, or references to issues, stages, plans, docs or other external things; that context goes here or in the issues. Generated template files are left as they are.
-9. Work on one branch per stage, created from `main` and named `feature/stage<N>-<milestone>`: Stage 1 was `feature/stage1-capture`, and Stage 0 used `setup/stage0-wiring`. Other work gets its own short branch with a type prefix, such as `docs/claude-md-compression`. The user merges each pull request into `main` and deletes the merged branch.
+9. Work on one branch per stage, created from `main` and named `feature/stage<N>-<milestone>`: Stage 1 was `feature/stage1-capture`, and Stage 0 used `setup/stage0-wiring`. Other work gets its own short branch with a type prefix, such as `docs/claude-md-compression`. The developer merges each pull request into `main` and deletes the merged branch.
    - Implement the stage's issues on its branch one at a time. After each commit, push the branch to `origin` and check that it arrived.
    - Then update the issue. Tick only the "Done when" items that were actually verified, and comment with the commit, the changes, any deviations from the plan, what was verified (and where), and what's still open.
 10. Diagrams are PlantUML sources in `docs/diagrams/*.puml`, each with an exported SVG of the same name committed beside it, which GitHub shows.
-    - Diagram only the core app flows. `dev-workflow` and the sensor-to-formula diagram are the exceptions, because the user asked for them.
+    - Diagram only the core app flows. `dev-workflow` and the sensor-to-formula diagram are the exceptions, because the developer asked for them.
     - The sensor-to-formula diagram is a plot, not PlantUML: `tools/make_sensor_diagram.py` draws `docs/diagrams/sensor-to-formula.svg` from one mock throw (`synthetic.py`, alpha 0), with each step's curves on the left and its formulas on the right. It works the curves out step by step and stops when its figures at the release differ from `throw.release_of`'s. The SVG's description holds the throw's figures as text, and a rebuild with the same matplotlib gives the same file.
-    - Export the SVG again whenever its source changes, with (PowerShell, from the repo root) `& "$env:JAVA_HOME\bin\java.exe" -jar "$env:USERPROFILE\plantuml.jar" -tsvg -nometadata docs\diagrams`. The PlantUML jar is in the user's home folder, not in the repo. Graphviz isn't installed, and sequence and activity diagrams don't need it.
+    - Export the SVG again whenever its source changes, with (PowerShell, from the repo root) `& "$env:JAVA_HOME\bin\java.exe" -jar "$env:USERPROFILE\plantuml.jar" -tsvg -nometadata docs\diagrams`. The PlantUML jar is in the developer's home folder, not in the repo. Graphviz isn't installed, and sequence and activity diagrams don't need it.

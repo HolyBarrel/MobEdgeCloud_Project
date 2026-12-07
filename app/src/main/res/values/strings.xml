@@ -95,8 +95,8 @@
 
     <!-- Result sheet -->
     <plurals name="sheet_session">
-        <item quantity="one">%1$s: %2$d throw this session, best %3$.1f m</item>
-        <item quantity="other">%1$s: %2$d throws this session, best %3$.1f m</item>
+        <item quantity="one">%1$s session: %2$d throw, best %3$.1f m</item>
+        <item quantity="other">%1$s session: %2$d throws, best %3$.1f m</item>
     </plurals>
     <string name="sheet_show_details">Details · swipe up</string>
     <string name="sheet_hide_details">Hide details · swipe down</string>

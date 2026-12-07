@@ -215,7 +215,7 @@ private fun HeightLegend(stops: List<Int>, modifier: Modifier = Modifier) {
     val style = MaterialTheme.typography.labelSmall
     Column(
         modifier = modifier
-            .background(colors.surface.copy(alpha = LEGEND_ALPHA), MaterialTheme.shapes.small)
+            .background(colors.surface, MaterialTheme.shapes.small)
             .padding(horizontal = 8.dp, vertical = 6.dp),
     ) {
         Text(text = stringResource(R.string.legend_height), style = style, color = colors.onSurfaceVariant)
@@ -284,7 +284,8 @@ private fun RangeCanvas(
         for (xM in view.gridAcrossM()) {
             val y = view.toScreen(xM, 0.0).y
             drawLine(colors.outlineVariant, Offset(0f, y), Offset(size.width, y), strokeWidth = line)
-            drawText(textMeasurer, gridLabel.format(xM.toInt()), Offset(4.dp.toPx(), y + 2.dp.toPx()), labelStyle)
+            // Leaves out the labels in the top band, which the legend and the release overlay cover.
+            if (y >= topInsetPx) drawText(textMeasurer, gridLabel.format(xM.toInt()), Offset(4.dp.toPx(), y + 2.dp.toPx()), labelStyle)
         }
         for (yM in view.gridAlongM()) {
             val x = view.toScreen(0.0, yM).x
@@ -337,9 +338,6 @@ private const val TRAIL_WIDE_DP = 5f
 
 /** Width in dp of the legend's color bar. */
 private const val LEGEND_WIDTH_DP = 96
-
-/** Opacity of the legend's background. */
-private const val LEGEND_ALPHA = 0.85f
 
 /** Luminance below which a surface counts as dark. */
 private const val DARK_LUMINANCE = 0.5f

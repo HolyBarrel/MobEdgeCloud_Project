@@ -133,15 +133,20 @@ def _summary(label: str, throws: list[Throw]) -> LabelSummary:
 
 
 def _fly(
-    estimate: release.Release, direction_deg: float | None, bank_deg: float | None, knots, angles: throw.AngleMapping
+    estimate: release.Release,
+    direction_deg: float | None,
+    bank_deg: float | None,
+    hand_turn_rad_s: float,
+    knots,
+    angles: throw.AngleMapping,
 ) -> flight.Flight | None:
-    """Returns the flight of an estimated throw with the direction and the phone's bank given, or None."""
+    """Returns the flight of an estimated throw with the direction, the phone's bank and the hand's turn given, or None."""
     speed = power.virtual_speed(estimate.peak_speed, knots)
     if speed is None or estimate.launch_angle_deg is None or direction_deg is None:
         return None
     launch = flight.Launch(
         (0.0, 0.0, RELEASE_HEIGHT_M), speed, direction_deg, angles.launch(estimate.launch_angle_deg),
-        angles.bank(bank_deg or 0.0), throw.disc_spin(estimate.hand_turn_rad_s),
+        angles.bank(bank_deg or 0.0), throw.disc_spin(hand_turn_rad_s),
     )
     return flight.simulate(launch)
 
@@ -179,15 +184,19 @@ def analyze(
             throws.append(Throw(label, name, problems))
             continue
         direction = heading = bank = None
+        # The hand's turn about the disc's axis: the grip's, the neutral throws' or the screen's.
+        turn = estimate.hand_turn_rad_s
         if reference is not None:
             against_neutral = release.estimate(recording, reference=reference, alpha=alpha)
-            heading, bank = against_neutral.heading_deg, against_neutral.bank_deg
+            heading, bank, turn = against_neutral.heading_deg, against_neutral.bank_deg, against_neutral.hand_turn_rad_s
             if mean_direction is not None and estimate.direction_deg is not None:
                 direction = _wrap(estimate.direction_deg - mean_direction)
         calibrated = release.calibrated(recording, estimate, alpha)
         aimed = calibrated.direction_vs_aim_deg if calibrated.direction_vs_aim_deg is not None else direction
         tilted = calibrated.bank_vs_grip_deg if calibrated.bank_vs_grip_deg is not None else bank
-        path = _fly(estimate, aimed, tilted, knots, angles)
+        if calibrated.hand_turn_rad_s is not None:
+            turn = calibrated.hand_turn_rad_s
+        path = _fly(estimate, aimed, tilted, turn, knots, angles)
         throws.append(Throw(label, name, problems, estimate, direction, heading, bank, calibrated, path))
 
     # Lists the neutral label first and the others in their order of appearance.

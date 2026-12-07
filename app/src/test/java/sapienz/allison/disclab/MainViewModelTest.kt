@@ -894,7 +894,8 @@ class MainViewModelTest {
     @Test
     fun sendAgainResendsTheFrozenRequestAfterATimeout() = runTest {
         val client = FakeThrowClient()
-        val viewModel = viewModel(recorderWithSamples(), settings = FakeSettings(edge), client = client)
+        val settings = FakeSettings(edge)
+        val viewModel = viewModel(recorderWithSamples(), settings = settings, client = client)
         runCurrent()
         viewModel.throwOnce()
         advanceUntilIdle()
@@ -903,16 +904,21 @@ class MainViewModelTest {
         advanceUntilIdle()
         assertEquals(SendState.Failed("mock-id", "SocketTimeoutException: timeout", canSendAgain = true), viewModel.send)
 
+        // The power mode and the address change before the resend.
+        settings.range.value = RangeSettings(powerMode = PowerMode.REALISTIC)
+        settings.address.value = "10.0.2.3:8000"
+        runCurrent()
         viewModel.onSendAgain()
         viewModel.onSendAgain()
         advanceUntilIdle()
 
         assertEquals(2, client.requests.size)
         assertArrayEquals(client.requests[0].body, client.requests[1].body)
-        assertEquals(SendState.Sending("mock-id", edge), viewModel.send)
+        assertEquals("http://10.0.2.3:8000/v1/throws", client.requests[1].url)
+        assertEquals(SendState.Sending("mock-id", "10.0.2.3:8000"), viewModel.send)
         client.answer(1, 200, computedAnswer("mock-id"))
         advanceUntilIdle()
-        assertTrue(viewModel.send is SendState.Computed)
+        assertEquals(PowerMode.ENHANCED, (viewModel.send as SendState.Computed).mode)
     }
 
     @Test
@@ -1241,6 +1247,19 @@ class MainViewModelTest {
 
         viewModel.onSettingsClose()
         assertFalse(viewModel.uiState.value.settingsOpen)
+    }
+
+    @Test
+    fun aQuickSecondSettingsChangeBuildsOnTheFirstBeforeTheStoreEmitsIt() = runTest {
+        val settings = FakeSettings(emitsWrites = false)
+        val viewModel = viewModel(settings = settings)
+        runCurrent()
+
+        viewModel.onRangeSettingsChange(viewModel.uiState.value.rangeSettings.copy(speedUnit = SpeedUnit.KMH))
+        viewModel.onRangeSettingsChange(viewModel.uiState.value.rangeSettings.copy(trail = false))
+        advanceUntilIdle()
+
+        assertEquals(RangeSettings(speedUnit = SpeedUnit.KMH, trail = false), settings.writes.last())
     }
 
     @Test

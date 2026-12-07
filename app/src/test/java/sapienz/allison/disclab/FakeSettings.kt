@@ -6,14 +6,22 @@ import sapienz.allison.disclab.settings.SettingsStore
 
 /**
  * Mock [SettingsStore] that keeps the edge address in [address], [initialAddress] at first, and the
- * range's settings in [range], [initialRange] at first.
+ * range's settings in [range], [initialRange] at first. Each saved range setting is added to
+ * [writes], and it reaches [range] only while [emitsWrites], as a store that hasn't emitted yet.
  */
-class FakeSettings(initialAddress: String = "", initialRange: RangeSettings = RangeSettings()) : SettingsStore {
+class FakeSettings(
+    initialAddress: String = "",
+    initialRange: RangeSettings = RangeSettings(),
+    private val emitsWrites: Boolean = true,
+) : SettingsStore {
     /** The saved edge address. */
     val address = MutableStateFlow(initialAddress)
 
     /** The saved settings of the range. */
     val range = MutableStateFlow(initialRange)
+
+    /** The range's settings saved so far, in order. */
+    val writes = mutableListOf<RangeSettings>()
 
     override val edgeAddress = address
 
@@ -24,6 +32,7 @@ class FakeSettings(initialAddress: String = "", initialRange: RangeSettings = Ra
     }
 
     override suspend fun setRangeSettings(settings: RangeSettings) {
-        range.value = settings
+        writes += settings
+        if (emitsWrites) range.value = settings
     }
 }

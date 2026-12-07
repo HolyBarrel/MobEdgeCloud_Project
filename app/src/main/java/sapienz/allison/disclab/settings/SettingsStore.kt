@@ -2,6 +2,7 @@ package sapienz.allison.disclab.settings
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -77,5 +78,11 @@ class PreferencesSettingsStore(private val dataStore: DataStore<Preferences>) : 
     }
 }
 
+/** Replaces a settings file that can't be parsed with empty settings. */
+val settingsCorruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
+
 /** The app's settings file, `datastore/settings.preferences_pb` in the app's files directory. */
-val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
+val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "settings",
+    corruptionHandler = settingsCorruptionHandler,
+)

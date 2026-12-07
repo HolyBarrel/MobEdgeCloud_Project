@@ -18,7 +18,7 @@ import unittest
 from pathlib import Path
 
 import report
-from disclab import rotation, synthetic, throw_set
+from disclab import flight, rotation, synthetic, throw, throw_set
 
 # A resting pose with gravity on all three device axes.
 TILTED = tuple(
@@ -163,6 +163,18 @@ class ThrowSetTest(unittest.TestCase):
         self.assertIsNone(values["l.json"]["directionVsNeutralDeg"])
         self.assertGreater(values["l.json"]["landingYM"], 0.0)
         self.assertLess(values["r.json"]["landingYM"], 0.0)
+
+    def test_a_calibrated_throw_flies_as_the_throw_api_flies_it(self) -> None:
+        gesture = synthetic.Gesture(neutral_pose=TILTED, direction_deg=10.0, bank_deg=-20.0, turn_rate=-6.0)
+        recording = synthetic.recording(gesture, synthetic.calibration(gesture, aim_heading_deg=10.0))
+
+        flown = throw_set.analyze([("hyzer", "h.json", recording)], alpha=0.0).throws[0].flight
+        served = flight.simulate(
+            throw.launch_of(throw.release_of(recording, 0.0), (0.0, 0.0), 0.0, throw_set.RELEASE_HEIGHT_M)
+        )
+
+        self.assertAlmostEqual(served.distance_m, flown.distance_m, delta=1e-6)
+        self.assertAlmostEqual(served.landing[1], flown.landing[1], delta=1e-6)
 
     def test_an_uncalibrated_set_has_nothing_against_a_calibration(self) -> None:
         values = self.throw("l1.json").values()

@@ -196,7 +196,7 @@ object FlightSampleSerializer : KSerializer<FlightSample> {
         encoder.encodeSerializableValue(values, listOf(value.timeS, value.xM, value.yM, value.zM))
 }
 
-/** The server's durations in ms on its own clock: the motion analysis, the flight and the whole request. */
+/** The server's durations in ms on its own clock: the motion analysis, the flight, and the total from the request's whole body to the end of the flight. */
 @Serializable
 data class ServerTimings(val motionMs: Double, val flightMs: Double, val totalMs: Double)
 

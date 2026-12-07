@@ -131,7 +131,7 @@ Status 200, with a JSON body. The trajectory is shortened to three samples and t
 | `flight.samples` | The trajectory: `[t, x, y, z]` every `sampleIntervalMs` from the release, then the landing, which is at least 1 ms after the sample before it; a regular sample closer to the landing is left out. `t` is in s from the release, rounded to 0.1 ms, and the positions in m, rounded to 1 mm. |
 | `flight.landingM` | Where the disc first touches the ground, [x, y] in m. |
 | `flight.distanceM`, `flight.flightTimeS`, `flight.maxHeightM` | The horizontal distance from the release point to the landing, the time to it, and the largest height. |
-| `timings` | The server's durations in ms, from its own monotonic clock: the motion analysis, the flight, and the total from the start of the request's handling to the end of the flight. |
+| `timings` | The server's durations in ms, from its own monotonic clock: the motion analysis, the flight, and the total from the arrival of the request's whole body to the end of the flight, which leaves out the upload's network time. |
 
 ## Frame and conventions
 

@@ -386,6 +386,32 @@ class ThrowApiTest(unittest.TestCase):
         self.assertEqual(413, answers[0]["status"])
         self.assertEqual(server.MAX_REQUEST_BYTES // chunk + 1, pulled)
 
+    def test_the_total_time_leaves_out_the_wait_for_the_body(self) -> None:
+        body = json.dumps(request_for(recording(speed=4.0))).encode("utf-8")
+        parts = [body[: len(body) // 2], body[len(body) // 2:]]
+        answers = []
+
+        async def receive() -> dict:
+            part = parts.pop(0)
+            if not parts:
+                # The second half of the body arrives half a second late.
+                await asyncio.sleep(0.5)
+            return {"type": "http.request", "body": part, "more_body": bool(parts)}
+
+        async def send(message: dict) -> None:
+            answers.append(message)
+
+        scope = {
+            "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST",
+            "scheme": "http", "path": PATH, "raw_path": PATH.encode(), "query_string": b"", "root_path": "",
+            "headers": [(b"content-type", b"application/json"), (b"transfer-encoding", b"chunked")],
+            "client": ("testclient", 50000), "server": ("testserver", 80),
+        }
+        asyncio.run(server.app(scope, receive, send))
+
+        self.assertEqual(200, answers[0]["status"])
+        self.assertLess(json.loads(answers[1]["body"])["timings"]["totalMs"], 400.0)
+
     def test_a_chunked_body_within_the_limit_is_read_whole(self) -> None:
         body = json.dumps(request_for(recording(speed=4.0))).encode("utf-8")
 

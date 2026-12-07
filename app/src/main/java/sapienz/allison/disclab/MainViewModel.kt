@@ -303,7 +303,7 @@ class MainViewModel(
     /** Saves the edge PC's address in [text], or clears it when [text] is blank; does nothing when [text] is no address. */
     fun onEdgeAddressSave(text: String) {
         val address = if (text.isBlank()) "" else EdgeAddress.parse(text)?.toString() ?: return
-        viewModelScope.launch { settings.setEdgeAddress(address) }
+        viewModelScope.launch { saving { settings.setEdgeAddress(address) } }
     }
 
     /**
@@ -346,9 +346,10 @@ class MainViewModel(
     /** Closes the settings screen. */
     fun onSettingsClose() = _uiState.update { it.copy(settingsOpen = false) }
 
-    /** Saves [changed] as the range's settings. */
+    /** Shows [changed] as the range's settings at once, so a quick next change builds on it, and saves it. */
     fun onRangeSettingsChange(changed: RangeSettings) {
-        viewModelScope.launch { settings.setRangeSettings(changed) }
+        _uiState.update { it.copy(rangeSettings = changed) }
+        viewModelScope.launch { saving { settings.setRangeSettings(changed) } }
     }
 
     /** Closes the playback screen and arms capture for the next throw. */
@@ -577,6 +578,15 @@ class MainViewModel(
         if (recording != null && recording !== previous && json != null && edgeAddress() != null) {
             val body = ThrowApi.requestBody(recording.recordingId, json, saved.powerMode).encodeToByteArray()
             send(FrozenThrow(recording.recordingId, body, recording.releaseTimeNs, saved.powerMode))
+        }
+    }
+
+    /** Runs [save], a write to the settings file, and leaves the saved settings as they were when it fails. */
+    private suspend fun saving(save: suspend () -> Unit) {
+        try {
+            save()
+        } catch (_: IOException) {
+            // The settings on screen follow the file, which kept its earlier values.
         }
     }
 

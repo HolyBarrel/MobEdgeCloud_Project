@@ -213,7 +213,7 @@ class DiscSpinTest(unittest.TestCase):
         self.assertEqual(-throw.MIN_SPIN, throw.disc_spin(0.0))
 
     def test_the_spin_comes_from_the_hand_turn_and_reaches_the_launch(self) -> None:
-        gesture = synthetic.Gesture(speed=4.0, turn_rate=-6.0, neutral_pose=TILTED)
+        gesture = synthetic.Gesture(speed=4.0, turn_rate=-6.0, bank_deg=-40.0, neutral_pose=TILTED)
         result = throw.release_of(synthetic.recording(gesture, synthetic.calibration(gesture, 0.0)), 0.0)
 
         self.assertAlmostEqual(-6.0, result.hand_turn_rad_s, delta=0.01)

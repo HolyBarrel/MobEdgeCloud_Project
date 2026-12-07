@@ -229,7 +229,6 @@ def save(throw_id: str, recording: dict) -> None:
 @app.post(f"/v{API_VERSION}/throws")
 async def post_throw(request: Request) -> Response:
     """Computes the throw in the request body and answers with its release, flight and durations."""
-    started = time.perf_counter_ns()
     too_large = _error(413, None, BAD_REQUEST, f"the request is larger than {MAX_REQUEST_BYTES} bytes")
     declared = request.headers.get("content-length")
     if declared is not None and declared.isdigit() and int(declared) > MAX_REQUEST_BYTES:
@@ -242,6 +241,8 @@ async def post_throw(request: Request) -> Response:
             return too_large
         chunks.append(chunk)
     body = b"".join(chunks)
+    # The total starts once the whole body has arrived, so it leaves out the network's time.
+    started = time.perf_counter_ns()
     try:
         payload = json.loads(body, parse_constant=_reject_constant)
     except (ValueError, RecursionError) as error:

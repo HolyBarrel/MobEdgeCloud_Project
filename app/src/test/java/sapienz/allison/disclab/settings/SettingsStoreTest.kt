@@ -26,7 +26,10 @@ class SettingsStoreTest {
 
     /** Returns a store on [file] whose DataStore runs in a scope with [job]. */
     private fun store(job: Job) = PreferencesSettingsStore(
-        PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + job)) { file },
+        PreferenceDataStoreFactory.create(
+            corruptionHandler = settingsCorruptionHandler,
+            scope = CoroutineScope(Dispatchers.IO + job),
+        ) { file },
     )
 
     @Test
@@ -59,6 +62,18 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun aDamagedFileIsReplacedSoSavingStillWorks() = runTest {
+        file.writeBytes(byteArrayOf(-1, -1, -1, -1))
+        val store = store(Job())
+
+        store.setEdgeAddress("10.0.2.2:8000")
+        store.setRangeSettings(RangeSettings(trail = false))
+
+        assertEquals("10.0.2.2:8000", store.edgeAddress.first())
+        assertEquals(RangeSettings(trail = false), store.rangeSettings.first())
+    }
+
+    @Test
     fun withoutSavedRangeSettingsTheyAreTheDefaults() = runTest {
         val settings = store(Job()).rangeSettings.first()
 
@@ -67,7 +82,7 @@ class SettingsStoreTest {
 
     @Test
     fun eachRangeSettingIsReadBackFromTheFileBesideTheAddress() = runTest {
-        val changed = RangeSettings(PowerMode.REALISTIC, SpeedUnit.KMH, trail = false, haptics = false)
+        val changed = RangeSettings(PowerMode.REALISTIC, SpeedUnit.KMH, trail = false, haptics = true)
         val writer = Job()
         val writing = store(writer)
         writing.setEdgeAddress("10.0.2.2:8000")
@@ -77,6 +92,16 @@ class SettingsStoreTest {
         val reader = store(Job())
         assertEquals(changed, reader.rangeSettings.first())
         assertEquals("10.0.2.2:8000", reader.edgeAddress.first())
+    }
+
+    @Test
+    fun theTrailAndTheHapticsAreSavedUnderTheirOwnKeys() = runTest {
+        val changed = RangeSettings(PowerMode.ENHANCED, SpeedUnit.MPS, trail = true, haptics = false)
+        val writer = Job()
+        store(writer).setRangeSettings(changed)
+        writer.cancelAndJoin()
+
+        assertEquals(changed, store(Job()).rangeSettings.first())
     }
 
     @Test

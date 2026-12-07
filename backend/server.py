@@ -210,15 +210,19 @@ def recording_file_name(throw_id: str, recording: dict) -> str:
 
 
 def save(throw_id: str, recording: dict) -> None:
-    """Writes recording as compact JSON into app.state.save_dir, when it is set, and logs a failure."""
+    """Writes recording as compact JSON into app.state.save_dir, when it is set, and logs a failure.
+
+    A recording that JSON can't hold, such as one with a number that parsed as infinity, is logged
+    and not saved.
+    """
     folder = app.state.save_dir
     if folder is None:
         return
     try:
-        folder.mkdir(parents=True, exist_ok=True)
         text = json.dumps(recording, separators=(",", ":"), allow_nan=False)
+        folder.mkdir(parents=True, exist_ok=True)
         (folder / recording_file_name(throw_id, recording)).write_text(text, encoding="utf-8")
-    except OSError as error:
+    except (OSError, ValueError) as error:
         log.warning("throw %s not saved: %s", throw_id, error)
 
 

@@ -430,6 +430,17 @@ class SaveTest(unittest.TestCase):
         }
         self.assertEqual(expected, self.saved())
 
+    def test_a_recording_that_json_cannot_hold_is_refused_as_invalid_and_not_saved(self) -> None:
+        body = json.dumps(request_for(recording())).replace('"maximumRange": 78.4532', '"maximumRange": 1e400', 1)
+
+        with self.assertLogs("disclab.server", "WARNING") as logs:
+            answer = self.client.post(PATH, content=body.encode("utf-8"), headers={"content-type": "application/json"})
+
+        self.assertEqual(422, answer.status_code)
+        self.assertEqual("invalidRecording", answer.json()["error"]["kind"])
+        self.assertIn("not saved", logs.output[0])
+        self.assertEqual({}, self.saved())
+
     def test_a_request_that_breaks_the_format_saves_nothing(self) -> None:
         body = request_for(recording())
         body["throwId"] = "another-id"

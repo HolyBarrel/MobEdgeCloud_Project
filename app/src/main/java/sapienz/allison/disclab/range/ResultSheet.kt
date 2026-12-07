@@ -32,6 +32,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import sapienz.allison.disclab.R
 import sapienz.allison.disclab.network.PowerMode
+import sapienz.allison.disclab.settings.SpeedUnit
 
 /**
  * The sheet below the range. It shows [line], which is the hint before a play, the time and height
@@ -111,15 +112,16 @@ internal fun ResultSheet(
 }
 
 /**
- * The details of a computed throw's [figures] in the power mode named [mode], while [visible]: the
- * phone's measured figures, then the simulated disc's. They slide in from the bottom, and a swipe
- * down passes false to [onExpandedChange].
+ * The details of a computed throw's [figures] in the power mode named [mode], with speeds in
+ * [unit], while [visible]: the phone's measured figures, then the simulated disc's. They slide in
+ * from the bottom, and a swipe down passes false to [onExpandedChange].
  */
 @Composable
 internal fun ResultDetails(
     visible: Boolean,
     figures: ResultFigures,
     mode: String,
+    unit: SpeedUnit,
     onExpandedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) = AnimatedVisibility(
@@ -138,13 +140,13 @@ internal fun ResultDetails(
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(text = stringResource(R.string.sheet_measured), style = MaterialTheme.typography.titleSmall)
-            Figure(R.string.sheet_peak_speed, stringResource(R.string.value_speed_precise, figures.peakSpeedMps))
+            Figure(R.string.sheet_peak_speed, speedText(figures.peakSpeedMps, unit, precise = true))
             Figure(R.string.sheet_direction, directionText(figures.direction))
             Figure(R.string.sheet_bank, bankText(figures.phoneBank))
             Figure(R.string.sheet_launch, stringResource(R.string.value_angle, figures.phoneLaunchDeg))
             Spacer(modifier = Modifier.height(8.dp))
             Text(text = stringResource(R.string.sheet_simulated), style = MaterialTheme.typography.titleSmall)
-            Figure(R.string.sheet_release_speed, stringResource(R.string.value_speed, figures.discSpeedMps))
+            Figure(R.string.sheet_release_speed, speedText(figures.discSpeedMps, unit))
             Figure(R.string.sheet_bank, bankText(figures.discBank))
             Figure(R.string.sheet_launch, stringResource(R.string.value_angle, figures.discLaunchDeg))
             Figure(R.string.sheet_max_height, stringResource(R.string.value_height, figures.maxHeightM))
@@ -157,6 +159,14 @@ internal fun ResultDetails(
 @Composable
 internal fun powerModeName(mode: PowerMode): String = when (mode) {
     PowerMode.ENHANCED -> stringResource(R.string.power_mode_enhanced)
+    PowerMode.REALISTIC -> stringResource(R.string.power_mode_realistic)
+}
+
+/** Returns the speed [mps] in m/s as text in [unit], with two decimals in m/s when [precise]. */
+@Composable
+private fun speedText(mps: Double, unit: SpeedUnit, precise: Boolean = false): String = when (unit) {
+    SpeedUnit.MPS -> stringResource(if (precise) R.string.value_speed_precise else R.string.value_speed, mps)
+    SpeedUnit.KMH -> stringResource(R.string.value_speed_kmh, unit.of(mps))
 }
 
 /** Shows one figure: its [label] and its [value]. */

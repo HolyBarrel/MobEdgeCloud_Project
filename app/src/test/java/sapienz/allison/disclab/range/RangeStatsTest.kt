@@ -23,6 +23,17 @@ class RangeStatsTest {
     }
 
     @Test
+    fun eachPowerModeKeepsItsOwnStatistics() {
+        val stats = RangeStats()
+            .with("throw-1", PowerMode.ENHANCED, 54.5)
+            .with("throw-2", PowerMode.REALISTIC, 3.2)
+            .with("throw-3", PowerMode.ENHANCED, 44.4)
+
+        assertEquals(ModeStats(attempts = 2, lastM = 44.4, bestM = 54.5), stats.of(PowerMode.ENHANCED))
+        assertEquals(ModeStats(attempts = 1, lastM = 3.2, bestM = 3.2), stats.of(PowerMode.REALISTIC))
+    }
+
+    @Test
     fun aThrowIdCountsOnce() {
         val once = RangeStats().with("throw-1", PowerMode.ENHANCED, 54.5)
 

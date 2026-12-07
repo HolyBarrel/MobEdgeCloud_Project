@@ -282,6 +282,17 @@ class ThrowApiTest(unittest.TestCase):
                 self.assertNotEqual(json.dumps(request_for(recording())), body)
                 self.assert_rejected(422, "invalidRecording", body.encode("utf-8"), "is not")
 
+    def test_the_identity_as_knots_gives_the_disc_the_phones_peak_speed(self) -> None:
+        realistic = request_for(recording())
+        realistic["power"]["knots"] = [[0.0, 0.0], [50.0, 50.0]]
+
+        status, answer = self.post(realistic)
+        _, enhanced = self.post(request_for(recording()))
+
+        self.assertEqual(200, status)
+        self.assertAlmostEqual(answer["release"]["peakSpeedMps"], answer["release"]["virtualSpeedMps"], places=3)
+        self.assertLess(answer["flight"]["distanceM"], enhanced["flight"]["distanceM"])
+
     def test_a_zero_rotation_at_the_release_is_unusable_and_not_a_server_error(self) -> None:
         source = recording(speed=4.0, brake=0.3)
         rotations = source["streams"][2]

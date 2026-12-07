@@ -28,7 +28,7 @@ class ThrowApiTest {
 
     @Test
     fun theRequestHoldsTheRecordingVerbatimWithTheRangeSettings() {
-        val body = ThrowApi.requestBody("mock-id", recordingJson)
+        val body = ThrowApi.requestBody("mock-id", recordingJson, PowerMode.ENHANCED)
 
         assertTrue(body.contains("\"recording\":$recordingJson,"))
         val expected = """
@@ -41,8 +41,16 @@ class ThrowApiTest {
     }
 
     @Test
+    fun aRealisticRequestHoldsTheIdentityAsKnots() {
+        val body = Json.parseToJsonElement(ThrowApi.requestBody("mock-id", recordingJson, PowerMode.REALISTIC))
+
+        val knots = body.jsonObject["power"]!!.jsonObject["knots"]
+        assertEquals(Json.parseToJsonElement("[[0.0,0.0],[50.0,50.0]]"), knots)
+    }
+
+    @Test
     fun theThrowIdIsAJsonString() {
-        val body = ThrowApi.requestBody("a\"b\\c", "{}")
+        val body = ThrowApi.requestBody("a\"b\\c", "{}", PowerMode.ENHANCED)
 
         assertEquals(JsonPrimitive("a\"b\\c"), Json.parseToJsonElement(body).jsonObject["throwId"])
     }

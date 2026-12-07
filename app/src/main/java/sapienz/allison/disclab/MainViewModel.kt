@@ -43,6 +43,7 @@ import sapienz.allison.disclab.capture.ThrowKey
 import sapienz.allison.disclab.capture.ThrowOutcome
 import sapienz.allison.disclab.capture.ThrowRecording
 import sapienz.allison.disclab.capture.recordingFileName
+import sapienz.allison.disclab.haptics.Haptics
 import sapienz.allison.disclab.network.Answer
 import sapienz.allison.disclab.network.EdgeAddress
 import sapienz.allison.disclab.network.EdgeFinder
@@ -51,6 +52,7 @@ import sapienz.allison.disclab.network.ThrowApi
 import sapienz.allison.disclab.network.ThrowClient
 import sapienz.allison.disclab.network.ThrowResult
 import sapienz.allison.disclab.range.RangeStats
+import sapienz.allison.disclab.settings.RangeSettings
 import sapienz.allison.disclab.settings.SettingsStore
 import java.io.IOException
 import java.time.Instant
@@ -92,6 +94,10 @@ data class MainUiState(
     val playback: SendState.Computed? = null,
     /** The session's statistics on the range. */
     val stats: RangeStats = RangeStats(),
+    /** The saved settings of the range. */
+    val rangeSettings: RangeSettings = RangeSettings(),
+    /** Whether the settings screen is open. */
+    val settingsOpen: Boolean = false,
 )
 
 /** Progress or result of a search for the edge PC on the local network. */
@@ -159,9 +165,10 @@ sealed interface ExportStatus {
 /**
  * Runs [CaptureMachine] on incoming events, drives [recorder], builds a [ThrowRecording] for each
  * captured throw, exports it to [store] on request, sends it to the edge PC whose address
- * [settings] holds through [throwClient], searches for the edge PC with [edgeFinder] at the start
- * and on request, runs the calibration steps and the aim readout on [recorder]'s orientation
- * samples and publishes [uiState].
+ * [settings] holds through [throwClient] in the saved power mode, searches for the edge PC with
+ * [edgeFinder] at the start and on request, runs the calibration steps and the aim readout on
+ * [recorder]'s orientation samples and publishes [uiState]. While the saved settings allow it,
+ * [haptics] confirm each recorded release and each computed result.
  *
  * [app] and [device] are copied into each recording, [newRecordingId] returns its ID and
  * [wallClockMs] returns its creation time in ms since the Unix epoch. [elapsedRealtimeNs] returns
@@ -174,6 +181,7 @@ class MainViewModel(
     private val settings: SettingsStore,
     private val throwClient: ThrowClient,
     private val edgeFinder: EdgeFinder,
+    private val haptics: Haptics,
     private val app: AppInfo,
     private val device: DeviceInfo,
     private val elapsedRealtimeNs: () -> Long,
@@ -243,6 +251,9 @@ class MainViewModel(
         viewModelScope.launch {
             settings.edgeAddress.collect { address -> _uiState.update { it.copy(edgeAddress = address) } }
         }
+        viewModelScope.launch {
+            settings.rangeSettings.collect { saved -> _uiState.update { it.copy(rangeSettings = saved) } }
+        }
         onFindEdge()
     }
 
@@ -252,9 +263,9 @@ class MainViewModel(
     /** Disarms capture. */
     fun onDisarm() = handle(CaptureEvent.Disarm)
 
-    /** Applies [key]; returns true when the key is consumed. Ignores and doesn't consume it while the playback screen is open. */
+    /** Applies [key]; returns true when the key is consumed. Ignores and doesn't consume it while the playback or the settings screen is open. */
     fun onThrowKey(key: ThrowKey): Boolean {
-        if (_uiState.value.playback != null) return false
+        if (_uiState.value.playback != null || _uiState.value.settingsOpen) return false
         val consumed = CaptureMachine.consumesThrowKey(_uiState.value.capture.phase)
         handle(key)
         return consumed
@@ -325,6 +336,21 @@ class MainViewModel(
     /** Closes the playback screen. */
     fun onPlaybackClose() = _uiState.update { it.copy(playback = null) }
 
+    /** Opens the settings screen; does nothing while a throw is recorded or finalized. */
+    fun onSettingsOpen() {
+        val phase = _uiState.value.capture.phase
+        if (phase is CapturePhase.Recording || phase is CapturePhase.Finalizing) return
+        _uiState.update { it.copy(settingsOpen = true) }
+    }
+
+    /** Closes the settings screen. */
+    fun onSettingsClose() = _uiState.update { it.copy(settingsOpen = false) }
+
+    /** Saves [changed] as the range's settings. */
+    fun onRangeSettingsChange(changed: RangeSettings) {
+        viewModelScope.launch { settings.setRangeSettings(changed) }
+    }
+
     /** Closes the playback screen and arms capture for the next throw. */
     fun onNextThrow() {
         onPlaybackClose()
@@ -349,12 +375,8 @@ class MainViewModel(
                 withContext(ioDispatcher) {
                     val json = store.newest()
                     val throwId = RecordingJson.decode(json).recordingId
-                    FrozenThrow(
-                        throwId,
-                        ThrowApi.requestBody(throwId, json).encodeToByteArray(),
-                        releaseTimeNs = null,
-                        PowerMode.ENHANCED,
-                    )
+                    val mode = _uiState.value.rangeSettings.powerMode
+                    FrozenThrow(throwId, ThrowApi.requestBody(throwId, json, mode).encodeToByteArray(), releaseTimeNs = null, mode)
                 }
             } catch (e: IOException) {
                 unsent(e)
@@ -550,9 +572,11 @@ class MainViewModel(
         updatePhaseTimer(after.phase)
         val recording = lastRecording
         val json = lastRecordingJson
+        val saved = _uiState.value.rangeSettings
+        if (recording != null && recording !== previous && saved.haptics) haptics.releaseRecorded()
         if (recording != null && recording !== previous && json != null && edgeAddress() != null) {
-            val body = ThrowApi.requestBody(recording.recordingId, json).encodeToByteArray()
-            send(FrozenThrow(recording.recordingId, body, recording.releaseTimeNs, PowerMode.ENHANCED))
+            val body = ThrowApi.requestBody(recording.recordingId, json, saved.powerMode).encodeToByteArray()
+            send(FrozenThrow(recording.recordingId, body, recording.releaseTimeNs, saved.powerMode))
         }
     }
 
@@ -594,7 +618,9 @@ class MainViewModel(
             } catch (e: IllegalArgumentException) {
                 SendState.Failed(request.throwId, e.message ?: e.toString(), canSendAgain = false)
             }
-            if (sentThrow === request) _uiState.update { it.copy(send = state, stats = it.stats.counting(state)) }
+            if (sentThrow !== request) return@launch
+            _uiState.update { it.copy(send = state, stats = it.stats.counting(state)) }
+            if (state is SendState.Computed && _uiState.value.rangeSettings.haptics) haptics.resultReady()
         }
     }
 

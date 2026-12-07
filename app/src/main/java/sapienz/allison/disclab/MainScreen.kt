@@ -64,13 +64,14 @@ import sapienz.allison.disclab.ui.theme.DiscLabTheme
 import kotlin.math.abs
 
 /**
- * Renders [state] and forwards button taps to [onCalibrate], [onAimAgain], [onArm], [onDisarm],
+ * Renders [state] and forwards button taps to [onSettings], [onCalibrate], [onAimAgain], [onArm], [onDisarm],
  * [onFindEdge], [onPlay], [onSendAgain], [onExport] and [onSendNewestExport], the export switch to
  * [onExportEnabledChange] and a saved edge address to [onEdgeAddressSave].
  */
 @Composable
 fun MainScreen(
     state: MainUiState,
+    onSettings: () -> Unit,
     onCalibrate: () -> Unit,
     onAimAgain: () -> Unit,
     onArm: () -> Unit,
@@ -103,7 +104,14 @@ fun MainScreen(
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(32.dp))
+        // Opening the settings is disabled while recording or finalizing.
+        TextButton(
+            onClick = onSettings,
+            enabled = capture.phase == CapturePhase.Idle || capture.phase == CapturePhase.Ready,
+        ) {
+            Text(text = stringResource(R.string.settings_open))
+        }
+        Spacer(Modifier.height(16.dp))
         // Calibrating is disabled while recording or finalizing.
         Calibration(
             state = state,
@@ -670,6 +678,7 @@ private fun MainScreenPreview() {
                     lastThrow = ThrowOutcome.Captured(pressTimeMs = 812_400, releaseTimeMs = 813_040),
                 ),
             ),
+            onSettings = {},
             onCalibrate = {},
             onAimAgain = {},
             onArm = {},

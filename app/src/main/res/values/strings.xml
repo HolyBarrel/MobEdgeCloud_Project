@@ -111,6 +111,7 @@
     <string name="sheet_power">Power</string>
     <string name="value_speed_precise">%1$.2f m/s</string>
     <string name="value_speed">%1$.1f m/s</string>
+    <string name="value_speed_kmh">%1$.1f km/h</string>
     <string name="value_height">%1$.1f m</string>
     <string name="value_angle">%1$+.1f°</string>
     <string name="direction_left">%1$.1f° left of the aim</string>
@@ -122,13 +123,29 @@
     <string name="power_amplified">%1$s, %2$.1f× the phone\'s speed</string>
     <string name="playback_distance">%1$.1f m</string>
     <string name="playback_release_speed">%1$.1f m/s</string>
+    <string name="playback_release_speed_kmh">%1$.1f km/h</string>
     <string name="playback_release_caption">Release speed · %1$s</string>
     <string name="playback_clipped">Hard throw: power from the turn rate</string>
     <string name="power_mode_enhanced">Enhanced</string>
+    <string name="power_mode_realistic">Realistic</string>
     <string name="playback_grid">%1$d m</string>
     <string name="legend_height">Height</string>
     <string name="legend_tick">%1$d</string>
     <string name="legend_top">%1$d+ m</string>
+
+    <!-- Settings -->
+    <string name="settings_open">Settings</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_power_mode">Throw power</string>
+    <string name="settings_power_note">A change applies from the next throw.</string>
+    <string name="settings_enhanced_detail">A controlled gesture becomes a full disc speed, up to 24 m/s.</string>
+    <string name="settings_realistic_detail">The phone\'s own peak speed, unamplified: short flights.</string>
+    <string name="settings_speed_unit">Release speed in</string>
+    <string name="settings_mps">m/s</string>
+    <string name="settings_kmh">km/h</string>
+    <string name="settings_playback">Playback and feedback</string>
+    <string name="settings_trail">Height-colored trail</string>
+    <string name="settings_haptics">Vibrate when the release is recorded and the result is ready</string>
 
     <!-- Last throw -->
     <string name="no_throws_yet">No throws yet.</string>

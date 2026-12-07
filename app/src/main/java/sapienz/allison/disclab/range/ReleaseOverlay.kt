@@ -1,6 +1,7 @@
 package sapienz.allison.disclab.range
 
 import sapienz.allison.disclab.network.ThrowResult
+import sapienz.allison.disclab.settings.SpeedUnit
 import java.util.Locale
 
 /**
@@ -12,17 +13,18 @@ data class ReleaseOverlay(val speed: String, val caption: String, val clipped: B
     companion object {
         /**
          * Returns the overlay of [result]: [speedPattern] filled with the disc's release speed in
-         * m/s and [captionPattern] with [powerMode], the name of the power mode, both formatted for
-         * [locale].
+         * [unit] and [captionPattern] with [powerMode], the name of the power mode, both formatted
+         * for [locale].
          */
         fun of(
             result: ThrowResult,
             speedPattern: String,
             captionPattern: String,
             powerMode: String,
+            unit: SpeedUnit,
             locale: Locale,
         ) = ReleaseOverlay(
-            speed = String.format(locale, speedPattern, result.release.virtualSpeedMps),
+            speed = String.format(locale, speedPattern, unit.of(result.release.virtualSpeedMps)),
             caption = String.format(locale, captionPattern, powerMode),
             clipped = result.release.clippedSamples > 0,
         )

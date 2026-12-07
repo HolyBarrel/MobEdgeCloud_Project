@@ -49,10 +49,12 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import sapienz.allison.disclab.R
 import sapienz.allison.disclab.SendState
+import sapienz.allison.disclab.settings.SpeedUnit
 
 /**
  * Full-screen top-down playback of the computed throw [computed] on the range, with the session's
- * statistics [stats] of its power mode. A tap on the range, Play or Replay flies the disc from the
+ * statistics [stats] of its power mode, speeds in [unit], and the trail drawn while [showTrail].
+ * A tap on the range, Play or Replay flies the disc from the
  * release in real time by the trajectory's sample times and draws its path; after the landing the
  * landing marker shows the distance, and the sheet below the range shows the result, whose details
  * open above the sheet. An overlay at the top of the range shows the disc's release speed and the
@@ -63,6 +65,8 @@ import sapienz.allison.disclab.SendState
 fun PlaybackScreen(
     computed: SendState.Computed,
     stats: ModeStats,
+    unit: SpeedUnit,
+    showTrail: Boolean,
     onBack: () -> Unit,
     onNextThrow: () -> Unit,
     modifier: Modifier = Modifier,
@@ -91,9 +95,10 @@ fun PlaybackScreen(
     val mode = powerModeName(computed.mode)
     val overlay = ReleaseOverlay.of(
         computed.result,
-        stringResource(R.string.playback_release_speed),
+        stringResource(if (unit == SpeedUnit.KMH) R.string.playback_release_speed_kmh else R.string.playback_release_speed),
         stringResource(R.string.playback_release_caption),
         mode,
+        unit,
         LocalConfiguration.current.locales[0],
     )
     // Height in px of the overlay with its padding, which the flight's area stays below.
@@ -123,17 +128,20 @@ fun PlaybackScreen(
                 timeS = timeS,
                 landed = landed,
                 distanceM = flight.distanceM,
+                showTrail = showTrail,
                 topInsetPx = overlayHeightPx.toFloat(),
                 modifier = Modifier
                     .fillMaxSize()
                     .pointerInput(Unit) { detectTapGestures { plays++ } },
             )
-            HeightLegend(
-                stops = heightStops(),
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(12.dp),
-            )
+            if (showTrail) {
+                HeightLegend(
+                    stops = heightStops(),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(12.dp),
+                )
+            }
             ReleaseSpeed(
                 overlay = overlay,
                 modifier = Modifier
@@ -145,6 +153,7 @@ fun PlaybackScreen(
                 visible = landed && expanded,
                 figures = figures,
                 mode = mode,
+                unit = unit,
                 onExpandedChange = onExpandedChange,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
@@ -243,7 +252,8 @@ private fun landingText(distanceM: Double, flightTimeS: Double, sideM: Double): 
 
 /**
  * Draws the range with the grid, the tee and the forward line, the trail of [trajectory] flown by
- * [timeS] with the disc at its end, and once [landed] the landing marker labeled with [distanceM].
+ * [timeS] while [showTrail] with the disc at its end, and once [landed] the landing marker labeled
+ * with [distanceM].
  * The trail's color follows the height on the scale of [HeightStyle], and its width grows from the
  * release height to the flight's highest point. The flight's area lies below the canvas's top
  * [topInsetPx] px.
@@ -254,6 +264,7 @@ private fun RangeCanvas(
     timeS: Double,
     landed: Boolean,
     distanceM: Double,
+    showTrail: Boolean,
     topInsetPx: Float,
     modifier: Modifier,
 ) {
@@ -286,7 +297,8 @@ private fun RangeCanvas(
 
         val narrowPx = TRAIL_NARROW_DP.dp.toPx()
         val extraPx = (TRAIL_WIDE_DP - TRAIL_NARROW_DP).dp.toPx()
-        for (segment in trailOf(trajectory.pathUntil(timeS), releaseM, highestM)) {
+        val trail = if (showTrail) trailOf(trajectory.pathUntil(timeS), releaseM, highestM) else emptyList()
+        for (segment in trail) {
             drawLine(
                 color = Color(HeightStyle.colorAt(segment.heightM, stops)),
                 start = view.toScreen(segment.from.xM, segment.from.yM).offset,

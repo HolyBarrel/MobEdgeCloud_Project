@@ -48,6 +48,8 @@ import sapienz.allison.disclab.network.EdgeAddress
 import sapienz.allison.disclab.network.PowerMode
 import sapienz.allison.disclab.network.ThrowApi
 import sapienz.allison.disclab.range.ModeStats
+import sapienz.allison.disclab.settings.RangeSettings
+import sapienz.allison.disclab.settings.SpeedUnit
 import java.io.IOException
 import java.net.SocketTimeoutException
 
@@ -73,12 +75,14 @@ class MainViewModelTest {
         clockNs: () -> Long = { 0L },
         newRecordingId: () -> String = { "mock-id" },
         finder: FakeEdgeFinder = FakeEdgeFinder(),
+        haptics: FakeHaptics = FakeHaptics(),
     ) = MainViewModel(
         recorder = recorder,
         store = store,
         settings = settings,
         throwClient = client,
         edgeFinder = finder,
+        haptics = haptics,
         app = app,
         device = device,
         elapsedRealtimeNs = clockNs,
@@ -819,7 +823,7 @@ class MainViewModelTest {
         viewModel.throwOnce()
         advanceUntilIdle()
 
-        val body = ThrowApi.requestBody("mock-id", viewModel.lastRecordingJson!!).encodeToByteArray()
+        val body = ThrowApi.requestBody("mock-id", viewModel.lastRecordingJson!!, PowerMode.ENHANCED).encodeToByteArray()
         assertEquals("http://10.0.2.2:8000/v1/throws", client.requests.single().url)
         assertArrayEquals(body, client.requests.single().body)
         assertEquals(SendState.Sending("mock-id", edge), viewModel.send)
@@ -965,7 +969,7 @@ class MainViewModelTest {
         client.answer(0, 200, computedAnswer("file-id"))
         advanceUntilIdle()
 
-        assertArrayEquals(ThrowApi.requestBody("file-id", json).encodeToByteArray(), client.requests.single().body)
+        assertArrayEquals(ThrowApi.requestBody("file-id", json, PowerMode.ENHANCED).encodeToByteArray(), client.requests.single().body)
         assertNull((viewModel.send as SendState.Computed).timings.releaseToResultMs)
 
         viewModel.onSendNewestExport()
@@ -1135,6 +1139,120 @@ class MainViewModelTest {
 
         assertTrue(viewModel.send is SendState.Failed)
         assertEquals(ModeStats(), viewModel.uiState.value.stats.of(PowerMode.ENHANCED))
+    }
+
+    @Test
+    fun theSavedPowerModeIsFrozenInTheRequestAndCountedUnderItsMode() = runTest {
+        val client = FakeThrowClient()
+        val settings = FakeSettings(edge, RangeSettings(powerMode = PowerMode.REALISTIC))
+        val viewModel = viewModel(recorderWithSamples(), settings = settings, client = client)
+        runCurrent()
+
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        settings.range.value = RangeSettings(powerMode = PowerMode.ENHANCED)
+        runCurrent()
+        client.answer(0, 200, computedAnswer("mock-id"))
+        advanceUntilIdle()
+
+        val body = ThrowApi.requestBody("mock-id", viewModel.lastRecordingJson!!, PowerMode.REALISTIC).encodeToByteArray()
+        assertArrayEquals(body, client.requests.single().body)
+        assertEquals(PowerMode.REALISTIC, (viewModel.send as SendState.Computed).mode)
+        assertEquals(1, viewModel.uiState.value.stats.of(PowerMode.REALISTIC).attempts)
+        assertEquals(0, viewModel.uiState.value.stats.of(PowerMode.ENHANCED).attempts)
+    }
+
+    @Test
+    fun aRecordedReleaseAndAComputedResultEachVibrateOnce() = runTest {
+        val client = FakeThrowClient()
+        val haptics = FakeHaptics()
+        val viewModel = viewModel(recorderWithSamples(), settings = FakeSettings(edge), client = client, haptics = haptics)
+        runCurrent()
+
+        viewModel.onArm()
+        viewModel.onThrowKey(ThrowKey.Down(MOCK_PRESS_MS, repeatCount = 0))
+        viewModel.onThrowKey(ThrowKey.Up(MOCK_RELEASE_MS, canceled = false))
+        assertEquals(0, haptics.releases)
+        advanceTimeBy(tailTimerMs + 1)
+        assertEquals(1, haptics.releases)
+        assertEquals(0, haptics.results)
+
+        client.answer(0, 200, computedAnswer("mock-id"))
+        advanceUntilIdle()
+        assertEquals(1, haptics.releases)
+        assertEquals(1, haptics.results)
+    }
+
+    @Test
+    fun aRefusedThrowAndACancelledOneDontVibrateForAResult() = runTest {
+        val client = FakeThrowClient()
+        val haptics = FakeHaptics()
+        val viewModel = viewModel(recorderWithSamples(), settings = FakeSettings(edge), client = client, haptics = haptics)
+        runCurrent()
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        client.answer(0, 422, """{"apiVersion":1,"throwId":"mock-id","error":{"kind":"tooSmall","reason":"too slow"}}""")
+        advanceUntilIdle()
+
+        viewModel.onThrowKey(ThrowKey.Down(5_000, repeatCount = 0))
+        viewModel.onInterrupted(CancelReason.APP_PAUSED)
+        advanceUntilIdle()
+
+        assertEquals(1, haptics.releases)
+        assertEquals(0, haptics.results)
+    }
+
+    @Test
+    fun theHapticsSwitchTurnsBothVibrationsOff() = runTest {
+        val client = FakeThrowClient()
+        val haptics = FakeHaptics()
+        val settings = FakeSettings(edge, RangeSettings(haptics = false))
+        val viewModel = viewModel(recorderWithSamples(), settings = settings, client = client, haptics = haptics)
+        runCurrent()
+
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        client.answer(0, 200, computedAnswer("mock-id"))
+        advanceUntilIdle()
+
+        assertTrue(viewModel.send is SendState.Computed)
+        assertEquals(0, haptics.releases)
+        assertEquals(0, haptics.results)
+    }
+
+    @Test
+    fun theSettingsOpenSaveAndCloseAndVolumeDownIsNotAThrowWhileTheyShow() = runTest {
+        val settings = FakeSettings()
+        val viewModel = viewModel(settings = settings)
+        runCurrent()
+        viewModel.onArm()
+
+        viewModel.onSettingsOpen()
+        val consumed = viewModel.onThrowKey(ThrowKey.Down(5_000, repeatCount = 0))
+        val changed = RangeSettings(PowerMode.REALISTIC, SpeedUnit.KMH, trail = false, haptics = false)
+        viewModel.onRangeSettingsChange(changed)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.settingsOpen)
+        assertFalse(consumed)
+        assertEquals(CapturePhase.Ready, viewModel.capture.phase)
+        assertEquals(changed, settings.range.value)
+        assertEquals(changed, viewModel.uiState.value.rangeSettings)
+
+        viewModel.onSettingsClose()
+        assertFalse(viewModel.uiState.value.settingsOpen)
+    }
+
+    @Test
+    fun theSettingsDontOpenDuringAThrow() = runTest {
+        val viewModel = viewModel()
+        runCurrent()
+        viewModel.onArm()
+        viewModel.onThrowKey(ThrowKey.Down(MOCK_PRESS_MS, repeatCount = 0))
+
+        viewModel.onSettingsOpen()
+
+        assertFalse(viewModel.uiState.value.settingsOpen)
     }
 
     @Test

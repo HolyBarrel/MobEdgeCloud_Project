@@ -39,22 +39,25 @@ import sapienz.allison.disclab.capture.DeviceInfo
 import sapienz.allison.disclab.capture.FileRecordingStore
 import sapienz.allison.disclab.capture.SensorRecorder
 import sapienz.allison.disclab.capture.ThrowKey
+import sapienz.allison.disclab.haptics.VibratorHaptics
 import sapienz.allison.disclab.network.NsdEdgeFinder
 import sapienz.allison.disclab.network.OkHttpThrowClient
 import sapienz.allison.disclab.range.PlaybackScreen
 import sapienz.allison.disclab.settings.PreferencesSettingsStore
+import sapienz.allison.disclab.settings.SettingsScreen
 import sapienz.allison.disclab.settings.settingsDataStore
 import sapienz.allison.disclab.ui.theme.DiscLabTheme
 
 /**
- * Hosts [MainScreen], [AimScreen], [GripScreen] and [PlaybackScreen] and forwards key, lifecycle and
- * focus events to [MainViewModel].
+ * Hosts [MainScreen], [AimScreen], [GripScreen], [PlaybackScreen] and [SettingsScreen] and forwards
+ * key, lifecycle and focus events to [MainViewModel].
  */
 class MainActivity : ComponentActivity() {
     /**
-     * ViewModel created with a [SensorRecorder], a [FileRecordingStore], the settings and an
-     * [NsdEdgeFinder] on the application context, an [OkHttpThrowClient], the installed app
-     * version, the device's model and Android version, and the elapsedRealtimeNanos clock.
+     * ViewModel created with a [SensorRecorder], a [FileRecordingStore], the settings, an
+     * [NsdEdgeFinder] and the [VibratorHaptics] on the application context, an [OkHttpThrowClient],
+     * the installed app version, the device's model and Android version, and the
+     * elapsedRealtimeNanos clock.
      */
     private val viewModel: MainViewModel by viewModels {
         viewModelFactory {
@@ -72,6 +75,7 @@ class MainActivity : ComponentActivity() {
                         nsd = appContext.getSystemService(NsdManager::class.java),
                         wifi = appContext.getSystemService(WifiManager::class.java),
                     ),
+                    haptics = VibratorHaptics.of(appContext),
                     app = AppInfo(
                         versionName = packageInfo.versionName.orEmpty(),
                         versionCode = PackageInfoCompat.getLongVersionCode(packageInfo),
@@ -120,13 +124,22 @@ class MainActivity : ComponentActivity() {
                     PlaybackScreen(
                         computed = playback,
                         stats = state.stats.of(playback.mode),
+                        unit = state.rangeSettings.speedUnit,
+                        showTrail = state.rangeSettings.trail,
                         onBack = viewModel::onPlaybackClose,
                         onNextThrow = viewModel::onNextThrow,
+                    )
+                } else if (state.settingsOpen) {
+                    SettingsScreen(
+                        settings = state.rangeSettings,
+                        onChange = viewModel::onRangeSettingsChange,
+                        onBack = viewModel::onSettingsClose,
                     )
                 } else {
                     Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
                         MainScreen(
                             state = state,
+                            onSettings = viewModel::onSettingsOpen,
                             onCalibrate = viewModel::onCalibrate,
                             onAimAgain = viewModel::onAimAgain,
                             onArm = viewModel::onArm,

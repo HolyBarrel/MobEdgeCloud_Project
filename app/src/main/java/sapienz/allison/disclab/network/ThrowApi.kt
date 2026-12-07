@@ -28,6 +28,9 @@ object ThrowApi {
     /** The Enhanced knots: pairs of the phone's peak speed and the disc's release speed. */
     val ENHANCED_KNOTS = listOf(2.0 to 15.0, 3.0 to 19.0, 4.5 to 22.0, 6.0 to 24.0)
 
+    /** The Realistic knots: the identity, so the disc's release speed is the phone's peak speed up to 50 m/s. */
+    val REALISTIC_KNOTS = listOf(0.0 to 0.0, 50.0 to 50.0)
+
     /** The disc's launch angle as a fraction of the phone's. */
     const val LAUNCH_SCALE = 0.4
 
@@ -54,11 +57,11 @@ object ThrowApi {
     /**
      * Returns the request body of the throw [throwId] with the recording's JSON text
      * [recordingJson] copied verbatim, [ALPHA], the angle mapping ([LAUNCH_SCALE], [LAUNCH_LIMITS_DEG]
-     * and [BANK_SCALE]), [ENHANCED_KNOTS] and the range's launch: the tee at the origin, the forward
-     * heading 0 and [RELEASE_HEIGHT_M].
+     * and [BANK_SCALE]), the knots of the power mode [mode] and the range's launch: the tee at the
+     * origin, the forward heading 0 and [RELEASE_HEIGHT_M].
      */
-    fun requestBody(throwId: String, recordingJson: String): String {
-        val knots = ENHANCED_KNOTS.joinToString(",") { (peak, virtual) -> "[$peak,$virtual]" }
+    fun requestBody(throwId: String, recordingJson: String, mode: PowerMode): String {
+        val knots = mode.knots.joinToString(",") { (peak, virtual) -> "[$peak,$virtual]" }
         return buildString(recordingJson.length + 256) {
             append("{\"throwId\":").append(JsonPrimitive(throwId))
             append(",\"recording\":").append(recordingJson)
@@ -90,10 +93,13 @@ object ThrowApi {
     }
 }
 
-/** How the phone's peak speed becomes the disc's release speed. */
-enum class PowerMode {
+/** How the phone's peak speed becomes the disc's release speed: through the [knots] of peak and release speeds in m/s. */
+enum class PowerMode(val knots: List<Pair<Double, Double>>) {
     /** The peak speed amplified through [ThrowApi.ENHANCED_KNOTS]. */
-    ENHANCED,
+    ENHANCED(ThrowApi.ENHANCED_KNOTS),
+
+    /** The peak speed as it is, through [ThrowApi.REALISTIC_KNOTS]. */
+    REALISTIC(ThrowApi.REALISTIC_KNOTS),
 }
 
 /** A decoded answer of the throw API. */

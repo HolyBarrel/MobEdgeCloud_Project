@@ -1,6 +1,9 @@
 package sapienz.allison.disclab.settings
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -11,6 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import sapienz.allison.disclab.network.PowerMode
 import java.io.File
 
 /** Tests [PreferencesSettingsStore] on a DataStore file in a temporary folder. */
@@ -49,6 +53,42 @@ class SettingsStoreTest {
     fun anUnreadableFileCountsAsEmpty() = runTest {
         file.writeBytes(byteArrayOf(-1, -1, -1, -1))
 
-        assertEquals("", store(Job()).edgeAddress.first())
+        val store = store(Job())
+        assertEquals("", store.edgeAddress.first())
+        assertEquals(RangeSettings(), store.rangeSettings.first())
+    }
+
+    @Test
+    fun withoutSavedRangeSettingsTheyAreTheDefaults() = runTest {
+        val settings = store(Job()).rangeSettings.first()
+
+        assertEquals(RangeSettings(PowerMode.ENHANCED, SpeedUnit.MPS, trail = true, haptics = true), settings)
+    }
+
+    @Test
+    fun eachRangeSettingIsReadBackFromTheFileBesideTheAddress() = runTest {
+        val changed = RangeSettings(PowerMode.REALISTIC, SpeedUnit.KMH, trail = false, haptics = false)
+        val writer = Job()
+        val writing = store(writer)
+        writing.setEdgeAddress("10.0.2.2:8000")
+        writing.setRangeSettings(changed)
+        writer.cancelAndJoin()
+
+        val reader = store(Job())
+        assertEquals(changed, reader.rangeSettings.first())
+        assertEquals("10.0.2.2:8000", reader.edgeAddress.first())
+    }
+
+    @Test
+    fun anUnknownPowerModeOrUnitInTheFileIsTheDefault() = runTest {
+        val writer = Job()
+        PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + writer)) { file }.edit {
+            it[stringPreferencesKey("powerMode")] = "TURBO"
+            it[stringPreferencesKey("speedUnit")] = "MPH"
+            it[booleanPreferencesKey("trail")] = false
+        }
+        writer.cancelAndJoin()
+
+        assertEquals(RangeSettings(trail = false), store(Job()).rangeSettings.first())
     }
 }

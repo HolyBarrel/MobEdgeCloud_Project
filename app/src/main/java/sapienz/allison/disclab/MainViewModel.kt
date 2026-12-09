@@ -626,7 +626,7 @@ class MainViewModel(
      * Sends [request] by its route in place of any pending request and publishes its result while it
      * is still the request sent last; does nothing while the route has no destination. On the cloud
      * route a 401 renews the token once and repeats the request; the round trip is that of the last
-     * request, without the sign-in.
+     * request, without the sign-in. A 503 fails with "Send again", as a timeout does.
      */
     private fun send(request: FrozenThrow) {
         val target = target(request.route) ?: return
@@ -657,7 +657,11 @@ class MainViewModel(
                         request.mode,
                     )
 
-                    is Answer.Refused -> SendState.Refused(request.throwId, answer.kind, answer.reason)
+                    is Answer.Refused -> if (answer.status == HTTP_UNAVAILABLE) {
+                        SendState.Failed(request.throwId, "HTTP 503 ${answer.kind}: ${answer.reason}", canSendAgain = true)
+                    } else {
+                        SendState.Refused(request.throwId, answer.kind, answer.reason)
+                    }
                     is Answer.Unreadable -> SendState.Failed(request.throwId, answer.message, canSendAgain = false)
                 }
             } catch (e: IOException) {
@@ -782,6 +786,9 @@ class MainViewModel(
     private companion object {
         /** HTTP status of a request without a valid sign-in token. */
         const val HTTP_UNAUTHORIZED = 401
+
+        /** HTTP status of a request the server can't handle at the moment. */
+        const val HTTP_UNAVAILABLE = 503
 
         /** Time in ms allowed for the last tail samples to be delivered. */
         const val TAIL_DELIVERY_MS = 50L

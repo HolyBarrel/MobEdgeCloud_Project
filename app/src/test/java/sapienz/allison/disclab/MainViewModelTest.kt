@@ -1012,6 +1012,30 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aServerThatIsUnavailableCanBeSentTheSameThrowAgain() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = viewModel(recorderWithSamples(), settings = cloudSettings(), client = client, cloud = cloud, tokens = FakeTokens())
+        runCurrent()
+        viewModel.throwOnce()
+        advanceUntilIdle()
+
+        val unavailable = """{"apiVersion":1,"throwId":null,"error":{"kind":"unavailable","reason":"the token can't be checked"}}"""
+        client.answer(0, 503, unavailable)
+        advanceUntilIdle()
+        val failed = viewModel.send as SendState.Failed
+        assertTrue(failed.canSendAgain)
+        assertTrue(failed.message.contains("unavailable"))
+
+        viewModel.onSendAgain()
+        advanceUntilIdle()
+        assertEquals(2, client.requests.size)
+        assertArrayEquals(client.requests[0].body, client.requests[1].body)
+        client.answer(1, 200, computedAnswer("mock-id"))
+        advanceUntilIdle()
+        assertEquals("mock-id", (viewModel.send as SendState.Computed).throwId)
+    }
+
+    @Test
     fun aThrowKeepsItsRouteWhenItIsSentAgain() = runTest {
         val client = FakeThrowClient()
         val settings = cloudSettings()

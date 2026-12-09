@@ -41,6 +41,9 @@ import sapienz.allison.disclab.capture.FileRecordingStore
 import sapienz.allison.disclab.capture.SensorRecorder
 import sapienz.allison.disclab.capture.ThrowKey
 import sapienz.allison.disclab.haptics.VibratorHaptics
+import sapienz.allison.disclab.network.Authenticator
+import sapienz.allison.disclab.network.CloudConfig
+import sapienz.allison.disclab.network.FileSessionStore
 import sapienz.allison.disclab.network.NsdEdgeFinder
 import sapienz.allison.disclab.network.OkHttpThrowClient
 import sapienz.allison.disclab.range.PlaybackScreen
@@ -48,6 +51,7 @@ import sapienz.allison.disclab.settings.PreferencesSettingsStore
 import sapienz.allison.disclab.settings.SettingsScreen
 import sapienz.allison.disclab.settings.settingsDataStore
 import sapienz.allison.disclab.ui.theme.DiscLabTheme
+import java.io.File
 
 /**
  * Hosts [MainScreen], [AimScreen], [GripScreen], [PlaybackScreen] and [SettingsScreen] and forwards
@@ -57,8 +61,9 @@ class MainActivity : ComponentActivity() {
     /**
      * ViewModel created with a [SensorRecorder], a [FileRecordingStore], the settings, an
      * [NsdEdgeFinder] and the [VibratorHaptics] on the application context, an [OkHttpThrowClient],
-     * the installed app version, the device's model and Android version, and the
-     * elapsedRealtimeNanos clock.
+     * the installed app version, the device's model and Android version, the elapsedRealtimeNanos
+     * clock, and the build's cloud with an [Authenticator] that keeps its session in the app's
+     * no-backup files.
      */
     private val viewModel: MainViewModel by viewModels {
         viewModelFactory {
@@ -66,12 +71,14 @@ class MainActivity : ComponentActivity() {
                 val appContext = applicationContext
                 val sensorManager = appContext.getSystemService(SensorManager::class.java)
                 val packageInfo = packageManager.getPackageInfo(packageName, 0)
+                val client = OkHttpThrowClient()
+                val cloud = CloudConfig.of(BuildConfig.CLOUD_URL, BuildConfig.FIREBASE_API_KEY)
                 MainViewModel(
                     recorder = SensorRecorder(sensorManager),
                     // Resolves the app-specific external files directory at each export.
                     store = FileRecordingStore { appContext.getExternalFilesDir(null) },
                     settings = PreferencesSettingsStore(appContext.settingsDataStore),
-                    throwClient = OkHttpThrowClient(),
+                    throwClient = client,
                     edgeFinder = NsdEdgeFinder(
                         nsd = appContext.getSystemService(NsdManager::class.java),
                         wifi = appContext.getSystemService(WifiManager::class.java),
@@ -88,6 +95,10 @@ class MainActivity : ComponentActivity() {
                         sdkInt = Build.VERSION.SDK_INT,
                     ),
                     elapsedRealtimeNs = SystemClock::elapsedRealtimeNanos,
+                    cloud = cloud,
+                    tokens = cloud?.let {
+                        Authenticator(it, client, FileSessionStore(File(appContext.noBackupFilesDir, SESSION_FILE)))
+                    },
                 )
             }
         }
@@ -134,6 +145,7 @@ class MainActivity : ComponentActivity() {
                 } else if (state.settingsOpen) {
                     SettingsScreen(
                         settings = state.rangeSettings,
+                        cloudAvailable = state.cloudHost != null,
                         onChange = viewModel::onRangeSettingsChange,
                         onBack = viewModel::onSettingsClose,
                     )
@@ -237,6 +249,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+
+/** Name of the file in the app's no-backup files that keeps the player's sign-in. */
+private const val SESSION_FILE = "firebase-session.json"
 
 /** Calls [onFrame] once per frame while this composable is shown and the screen is started. */
 @Composable

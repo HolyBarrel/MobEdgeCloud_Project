@@ -59,6 +59,7 @@ import sapienz.allison.disclab.capture.SensorInfo
 import sapienz.allison.disclab.capture.StreamSummary
 import sapienz.allison.disclab.capture.ThrowOutcome
 import sapienz.allison.disclab.network.EdgeAddress
+import sapienz.allison.disclab.network.Route
 import sapienz.allison.disclab.network.ThrowApi
 import sapienz.allison.disclab.ui.theme.DiscLabTheme
 import kotlin.math.abs
@@ -146,6 +147,9 @@ fun MainScreen(
         Column(modifier = Modifier.fillMaxWidth()) {
             Edge(
                 address = state.edgeAddress,
+                route = state.rangeSettings.route,
+                cloudHost = state.cloudHost,
+                signedInAs = state.signedInAs,
                 search = state.search,
                 send = state.send,
                 onSave = onEdgeAddressSave,
@@ -169,7 +173,10 @@ fun MainScreen(
             Export(
                 enabled = state.exportEnabled,
                 hasRecording = state.lastRecording != null,
-                hasAddress = state.edgeAddress.isNotEmpty(),
+                hasAddress = when (state.rangeSettings.route) {
+                    Route.EDGE -> state.edgeAddress.isNotEmpty()
+                    Route.CLOUD -> state.cloudHost != null
+                },
                 status = state.exportStatus,
                 onEnabledChange = onExportEnabledChange,
                 onExport = onExport,
@@ -239,7 +246,8 @@ private fun Calibration(state: MainUiState, enabled: Boolean, onCalibrate: () ->
 }
 
 /**
- * Shows the edge address field, which saves a valid or blank address through [onSave], the find
+ * Shows the [route] with the cloud's host [cloudHost] and the sign-in [signedInAs], the edge
+ * address field, which saves a valid or blank address through [onSave], the find
  * button, which calls [onFind], with the [search]'s progress or result, and the progress or result
  * [send] of the throw sent last, with a button that calls [onPlay] for a computed throw, enabled
  * when [canPlay], and one that calls [onSendAgain] after a failed connection or a timeout. Asks for the local network permission when an address is saved or a search is started
@@ -249,6 +257,9 @@ private fun Calibration(state: MainUiState, enabled: Boolean, onCalibrate: () ->
 @Composable
 private fun Edge(
     address: String,
+    route: Route,
+    cloudHost: String?,
+    signedInAs: String?,
     search: SearchState?,
     send: SendState?,
     onSave: (String) -> Unit,
@@ -279,6 +290,20 @@ private fun Edge(
     }
     val find = { if (localNetwork) onFind() else request.launch(LOCAL_NETWORK_PERMISSION) }
     Text(text = stringResource(R.string.edge_title), style = MaterialTheme.typography.titleSmall)
+    Text(
+        text = when (route) {
+            Route.EDGE -> stringResource(R.string.connection_route, stringResource(R.string.route_edge))
+            Route.CLOUD -> stringResource(R.string.connection_route, stringResource(R.string.route_cloud))
+        },
+    )
+    Text(
+        text = when {
+            cloudHost == null -> stringResource(R.string.connection_no_cloud)
+            signedInAs == null -> stringResource(R.string.connection_cloud, cloudHost)
+            else -> stringResource(R.string.connection_cloud_signed_in, cloudHost, signedInAs.take(8))
+        },
+        style = MaterialTheme.typography.bodySmall,
+    )
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedTextField(
             value = draft,
@@ -326,10 +351,11 @@ private fun Edge(
     }
     when (send) {
         null -> Text(
-            text = if (address.isEmpty()) {
-                stringResource(R.string.edge_none)
-            } else {
-                stringResource(R.string.edge_ready, address)
+            text = when {
+                route == Route.CLOUD && cloudHost != null -> stringResource(R.string.edge_ready, cloudHost)
+                route == Route.CLOUD -> stringResource(R.string.connection_no_cloud)
+                address.isEmpty() -> stringResource(R.string.edge_none)
+                else -> stringResource(R.string.edge_ready, address)
             },
             style = small,
         )

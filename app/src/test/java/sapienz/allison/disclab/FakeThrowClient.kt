@@ -7,17 +7,17 @@ import java.io.IOException
 
 /** Mock [ThrowClient] that logs each request in [requests] and holds it until [answer] or [fail]. */
 class FakeThrowClient : ThrowClient {
-    /** The [url] and the [body] of one request. */
-    class Request(val url: String, val body: ByteArray)
+    /** The [url], the [body] and the Bearer [token] of one request. */
+    class Request(val url: String, val body: ByteArray, val token: String?)
 
     /** The requests, in the order they were sent. */
     val requests = mutableListOf<Request>()
 
     private val replies = mutableListOf<CompletableDeferred<HttpReply>>()
 
-    override suspend fun post(url: String, body: ByteArray): HttpReply {
+    override suspend fun post(url: String, body: ByteArray, token: String?): HttpReply {
         val reply = CompletableDeferred<HttpReply>()
-        requests += Request(url, body)
+        requests += Request(url, body, token)
         replies += reply
         return reply.await()
     }

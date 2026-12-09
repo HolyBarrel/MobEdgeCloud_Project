@@ -45,9 +45,13 @@ import sapienz.allison.disclab.capture.ThrowRecording
 import sapienz.allison.disclab.capture.recordingFileName
 import sapienz.allison.disclab.haptics.Haptics
 import sapienz.allison.disclab.network.Answer
+import sapienz.allison.disclab.network.CloudConfig
 import sapienz.allison.disclab.network.EdgeAddress
 import sapienz.allison.disclab.network.EdgeFinder
 import sapienz.allison.disclab.network.PowerMode
+import sapienz.allison.disclab.network.Route
+import sapienz.allison.disclab.network.SignInRefused
+import sapienz.allison.disclab.network.TokenSource
 import sapienz.allison.disclab.network.ThrowApi
 import sapienz.allison.disclab.network.ThrowClient
 import sapienz.allison.disclab.network.ThrowResult
@@ -98,6 +102,10 @@ data class MainUiState(
     val rangeSettings: RangeSettings = RangeSettings(),
     /** Whether the settings screen is open. */
     val settingsOpen: Boolean = false,
+    /** The cloud's host; null when this build has no cloud. */
+    val cloudHost: String? = null,
+    /** The Firebase user of the player's sign-in; null before the first. */
+    val signedInAs: String? = null,
 )
 
 /** Progress or result of a search for the edge PC on the local network. */
@@ -115,9 +123,9 @@ sealed interface SearchState {
     data class Failed(val message: String) : SearchState
 }
 
-/** Progress or result of sending a throw to the edge PC. */
+/** Progress or result of sending a throw to the edge PC or the cloud. */
 sealed interface SendState {
-    /** The throw [throwId] is being sent to [address] and computed there. */
+    /** The throw [throwId] is being sent to [address], the edge PC's "host:port" or the cloud's host, and computed there. */
     data class Sending(val throwId: String, val address: String) : SendState
 
     /** The throw [throwId], sent in the power mode [mode], was computed as [result], and the phone measured [timings]. */
@@ -164,8 +172,9 @@ sealed interface ExportStatus {
 
 /**
  * Runs [CaptureMachine] on incoming events, drives [recorder], builds a [ThrowRecording] for each
- * captured throw, exports it to [store] on request, sends it to the edge PC whose address
- * [settings] holds through [throwClient] in the saved power mode, searches for the edge PC with
+ * captured throw, exports it to [store] on request, sends it through [throwClient] in the saved
+ * power mode by the saved route: to the edge PC whose address [settings] holds, or to [cloud] with
+ * [tokens]' sign-in token, renewed once after a 401. It searches for the edge PC with
  * [edgeFinder] at the start and on request, runs the calibration steps and the aim readout on
  * [recorder]'s orientation samples and publishes [uiState]. While the saved settings allow it,
  * [haptics] confirm each recorded release and each computed result.
@@ -185,6 +194,8 @@ class MainViewModel(
     private val app: AppInfo,
     private val device: DeviceInfo,
     private val elapsedRealtimeNs: () -> Long,
+    private val cloud: CloudConfig? = null,
+    private val tokens: TokenSource? = null,
     private val newRecordingId: () -> String = { UUID.randomUUID().toString() },
     private val wallClockMs: () -> Long = System::currentTimeMillis,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -193,6 +204,7 @@ class MainViewModel(
         MainUiState(
             deviceModel = "${device.manufacturer} ${device.model}",
             sensors = recorder.sensors,
+            cloudHost = cloud?.host?.takeIf { tokens != null },
         ),
     )
 
@@ -366,18 +378,19 @@ class MainViewModel(
     }
 
     /**
-     * Reads the newest recording file in [store] and sends it like a fresh throw; does nothing while
-     * the export is off or without an edge address.
+     * Reads the newest recording file in [store] and sends it like a fresh throw by the saved route;
+     * does nothing while the export is off or while that route has no destination.
      */
     fun onSendNewestExport() {
-        if (!_uiState.value.exportEnabled || edgeAddress() == null) return
+        val route = _uiState.value.rangeSettings.route
+        if (!_uiState.value.exportEnabled || target(route) == null) return
         viewModelScope.launch {
             val request = try {
                 withContext(ioDispatcher) {
                     val json = store.newest()
                     val throwId = RecordingJson.decode(json).recordingId
                     val mode = _uiState.value.rangeSettings.powerMode
-                    FrozenThrow(throwId, ThrowApi.requestBody(throwId, json, mode).encodeToByteArray(), releaseTimeNs = null, mode)
+                    FrozenThrow(throwId, ThrowApi.requestBody(throwId, json, mode).encodeToByteArray(), releaseTimeNs = null, mode, route)
                 }
             } catch (e: IOException) {
                 unsent(e)
@@ -575,9 +588,9 @@ class MainViewModel(
         val json = lastRecordingJson
         val saved = _uiState.value.rangeSettings
         if (recording != null && recording !== previous && saved.haptics) haptics.releaseRecorded()
-        if (recording != null && recording !== previous && json != null && edgeAddress() != null) {
+        if (recording != null && recording !== previous && json != null && target(saved.route) != null) {
             val body = ThrowApi.requestBody(recording.recordingId, json, saved.powerMode).encodeToByteArray()
-            send(FrozenThrow(recording.recordingId, body, recording.releaseTimeNs, saved.powerMode))
+            send(FrozenThrow(recording.recordingId, body, recording.releaseTimeNs, saved.powerMode, saved.route))
         }
     }
 
@@ -594,18 +607,42 @@ class MainViewModel(
     private fun edgeAddress(): EdgeAddress? = EdgeAddress.parse(_uiState.value.edgeAddress)
 
     /**
-     * Sends [request] to the edge address in place of any pending request and publishes its result
-     * while it is still the request sent last; does nothing without an edge address.
+     * Returns where a throw on [route] goes: the edge PC's saved address, or the cloud of this build
+     * with its sign-in; null when the route has none.
+     */
+    private fun target(route: Route): Target? = when (route) {
+        Route.EDGE -> edgeAddress()?.let { Target(it.throwsUrl, it.toString()) }
+        Route.CLOUD -> cloud?.takeIf { tokens != null }?.let { Target(it.throwsUrl, it.host) }
+    }
+
+    /** Returns the sign-in token for a request on [route], renewed when [renew] is true; null on the edge route. */
+    private suspend fun tokenFor(route: Route, renew: Boolean): String? {
+        if (route != Route.CLOUD) return null
+        val source = tokens ?: return null
+        return source.token(renew).also { _uiState.update { it.copy(signedInAs = source.userId) } }
+    }
+
+    /**
+     * Sends [request] by its route in place of any pending request and publishes its result while it
+     * is still the request sent last; does nothing while the route has no destination. On the cloud
+     * route a 401 renews the token once and repeats the request; the round trip is that of the last
+     * request, without the sign-in.
      */
     private fun send(request: FrozenThrow) {
-        val address = edgeAddress() ?: return
+        val target = target(request.route) ?: return
         sendJob?.cancel()
         sentThrow = request
-        _uiState.update { it.copy(send = SendState.Sending(request.throwId, address.toString())) }
+        _uiState.update { it.copy(send = SendState.Sending(request.throwId, target.label)) }
         sendJob = viewModelScope.launch {
-            val startNs = elapsedRealtimeNs()
             val state = try {
-                val reply = throwClient.post(address.throwsUrl, request.body)
+                var token = tokenFor(request.route, renew = false)
+                var startNs = elapsedRealtimeNs()
+                var reply = throwClient.post(target.url, request.body, token)
+                if (reply.status == HTTP_UNAUTHORIZED && token != null) {
+                    token = tokenFor(request.route, renew = true)
+                    startNs = elapsedRealtimeNs()
+                    reply = throwClient.post(target.url, request.body, token)
+                }
                 val resultNs = elapsedRealtimeNs()
                 when (val answer = ThrowApi.decode(reply.status, reply.body.decodeToString(), request.throwId)) {
                     is Answer.Computed -> SendState.Computed(
@@ -625,6 +662,8 @@ class MainViewModel(
                 }
             } catch (e: IOException) {
                 SendState.Failed(request.throwId, "${e.javaClass.simpleName}: ${e.message}", canSendAgain = true)
+            } catch (e: SignInRefused) {
+                SendState.Failed(request.throwId, "Sign-in refused: ${e.message}", canSendAgain = false)
             } catch (e: IllegalArgumentException) {
                 SendState.Failed(request.throwId, e.message ?: e.toString(), canSendAgain = false)
             }
@@ -727,11 +766,23 @@ class MainViewModel(
     /**
      * The frozen request of one throw: its [throwId], the request [body], the recording's key-up
      * time [releaseTimeNs] in ns (elapsedRealtimeNanos base), null for a recording read from a file,
-     * and the power [mode] of its knots.
+     * the power [mode] of its knots and the [route] it is sent by.
      */
-    private class FrozenThrow(val throwId: String, val body: ByteArray, val releaseTimeNs: Long?, val mode: PowerMode)
+    private class FrozenThrow(
+        val throwId: String,
+        val body: ByteArray,
+        val releaseTimeNs: Long?,
+        val mode: PowerMode,
+        val route: Route,
+    )
+
+    /** Where a request goes: the throw endpoint's [url] and the [label] the screen shows for it. */
+    private class Target(val url: String, val label: String)
 
     private companion object {
+        /** HTTP status of a request without a valid sign-in token. */
+        const val HTTP_UNAUTHORIZED = 401
+
         /** Time in ms allowed for the last tail samples to be delivered. */
         const val TAIL_DELIVERY_MS = 50L
 

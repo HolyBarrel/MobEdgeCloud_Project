@@ -112,8 +112,9 @@ internal fun ResultSheet(
 }
 
 /**
- * The details of a computed throw's [figures] in the power mode named [mode], with speeds in
- * [unit], while [visible]: the phone's measured figures, then the simulated disc's. They slide in
+ * The details of a computed throw's [figures] in the power mode named [mode], computed on the
+ * [tier], with speeds in [unit], while [visible]: the phone's measured figures, then the simulated
+ * disc's and the tier. They slide in
  * from the bottom, and a swipe down passes false to [onExpandedChange].
  */
 @Composable
@@ -121,6 +122,7 @@ internal fun ResultDetails(
     visible: Boolean,
     figures: ResultFigures,
     mode: String,
+    tier: String,
     unit: SpeedUnit,
     onExpandedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -151,6 +153,7 @@ internal fun ResultDetails(
             Figure(R.string.sheet_launch, stringResource(R.string.value_angle, figures.discLaunchDeg))
             Figure(R.string.sheet_max_height, stringResource(R.string.value_height, figures.maxHeightM))
             Figure(R.string.sheet_power, stringResource(R.string.power_amplified, mode, figures.amplification))
+            Figure(R.string.sheet_tier, tier)
         }
     }
 }

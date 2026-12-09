@@ -1,17 +1,19 @@
 package sapienz.allison.disclab.settings
 
 import sapienz.allison.disclab.network.PowerMode
+import sapienz.allison.disclab.network.Route
 
 /**
  * The player's settings of the range: the [powerMode] that each throw's request freezes, the
- * [speedUnit] of the shown speeds, whether the height-colored [trail] shows, and whether [haptics]
- * vibrate.
+ * [speedUnit] of the shown speeds, whether the height-colored [trail] shows, whether [haptics]
+ * vibrate, and the [route] that each throw's request freezes.
  */
 data class RangeSettings(
     val powerMode: PowerMode = PowerMode.ENHANCED,
     val speedUnit: SpeedUnit = SpeedUnit.MPS,
     val trail: Boolean = true,
     val haptics: Boolean = true,
+    val route: Route = Route.EDGE,
 )
 
 /** A unit of the speeds on screen, [perMps] of it to 1 m/s; the requests and the answers stay in m/s. */

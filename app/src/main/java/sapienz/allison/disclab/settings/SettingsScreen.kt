@@ -29,15 +29,17 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import sapienz.allison.disclab.R
 import sapienz.allison.disclab.network.PowerMode
+import sapienz.allison.disclab.network.Route
 
 /**
- * Full-screen settings of the range: the power mode, the speed unit, the trail and the haptics of
- * [settings]. Each change passes the changed settings to [onChange]; Back and the system back call
- * [onBack].
+ * Full-screen settings of the range: the route, the power mode, the speed unit, the trail and the
+ * haptics of [settings]; the cloud route can be chosen only when [cloudAvailable]. Each change
+ * passes the changed settings to [onChange]; Back and the system back call [onBack].
  */
 @Composable
 fun SettingsScreen(
     settings: RangeSettings,
+    cloudAvailable: Boolean,
     onChange: (RangeSettings) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -61,6 +63,18 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                Heading(R.string.settings_route, R.string.settings_route_note)
+                Choice(
+                    selected = settings.route == Route.EDGE,
+                    label = R.string.route_edge,
+                    detail = R.string.settings_route_edge_detail,
+                ) { onChange(settings.copy(route = Route.EDGE)) }
+                Choice(
+                    selected = settings.route == Route.CLOUD,
+                    label = R.string.route_cloud,
+                    detail = if (cloudAvailable) R.string.settings_route_cloud_detail else R.string.settings_route_cloud_missing,
+                    enabled = cloudAvailable,
+                ) { onChange(settings.copy(route = Route.CLOUD)) }
                 Heading(R.string.settings_power_mode, R.string.settings_power_note)
                 Choice(
                     selected = settings.powerMode == PowerMode.ENHANCED,
@@ -102,16 +116,25 @@ private fun Heading(@StringRes title: Int, @StringRes note: Int? = null) {
     }
 }
 
-/** Shows one choice of a group, [selected] or not, with its [label] and an optional [detail]; a tap calls [onSelect]. */
+/**
+ * Shows one choice of a group, [selected] or not, with its [label] and an optional [detail]; a tap
+ * calls [onSelect] while it is [enabled].
+ */
 @Composable
-private fun Choice(selected: Boolean, @StringRes label: Int, @StringRes detail: Int? = null, onSelect: () -> Unit) {
+private fun Choice(
+    selected: Boolean,
+    @StringRes label: Int,
+    @StringRes detail: Int? = null,
+    enabled: Boolean = true,
+    onSelect: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .selectable(selected = selected, onClick = onSelect, role = Role.RadioButton),
+            .selectable(selected = selected, enabled = enabled, onClick = onSelect, role = Role.RadioButton),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RadioButton(selected = selected, onClick = null)
+        RadioButton(selected = selected, onClick = null, enabled = enabled)
         Column(modifier = Modifier.padding(start = 12.dp)) {
             Text(text = stringResource(label))
             if (detail != null) {

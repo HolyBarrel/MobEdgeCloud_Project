@@ -211,13 +211,14 @@ private data class ErrorDetails(val kind: String, val reason: String)
 /** The HTTP answer to a request: its [status] code and its [body] as received. */
 class HttpReply(val status: Int, val body: ByteArray)
 
-/** Sends throw requests over HTTP. */
+/** Sends JSON requests over HTTP: the throws and the sign-in. */
 fun interface ThrowClient {
     /**
-     * Posts the JSON [body] to [url] and returns the answer; throws [IOException] when the
-     * connection fails or times out, and [IllegalArgumentException] when [url] is not an HTTP URL.
+     * Posts the JSON [body] to [url], with [token] as its Bearer token when it isn't null, and
+     * returns the answer; throws [IOException] when the connection fails or times out, and
+     * [IllegalArgumentException] when [url] is not an HTTP URL.
      */
-    suspend fun post(url: String, body: ByteArray): HttpReply
+    suspend fun post(url: String, body: ByteArray, token: String?): HttpReply
 }
 
 /** The edge PC's [host] and [port]. */

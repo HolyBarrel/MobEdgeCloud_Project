@@ -155,6 +155,7 @@ fun PlaybackScreen(
                     visible = landed && expanded,
                     figures = figures,
                     mode = mode,
+                    tier = computed.result.tier,
                     unit = unit,
                     onExpandedChange = onExpandedChange,
                     modifier = Modifier.align(Alignment.BottomCenter),

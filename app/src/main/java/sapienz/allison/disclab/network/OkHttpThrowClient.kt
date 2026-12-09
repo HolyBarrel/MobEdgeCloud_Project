@@ -26,8 +26,10 @@ class OkHttpThrowClient : ThrowClient {
         .callTimeout(CALL_TIMEOUT_S, TimeUnit.SECONDS)
         .build()
 
-    override suspend fun post(url: String, body: ByteArray): HttpReply {
-        val request = Request.Builder().url(url).post(body.toRequestBody(JSON)).build()
+    override suspend fun post(url: String, body: ByteArray, token: String?): HttpReply {
+        val request = Request.Builder().url(url).post(body.toRequestBody(JSON))
+            .apply { if (token != null) header("Authorization", "Bearer $token") }
+            .build()
         val call = client.newCall(request)
         return suspendCancellableCoroutine { continuation ->
             continuation.invokeOnCancellation { call.cancel() }

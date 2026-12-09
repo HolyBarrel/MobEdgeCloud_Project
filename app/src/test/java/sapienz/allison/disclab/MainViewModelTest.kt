@@ -49,6 +49,7 @@ import sapienz.allison.disclab.network.EdgeAddress
 import sapienz.allison.disclab.network.PowerMode
 import sapienz.allison.disclab.network.Route
 import sapienz.allison.disclab.network.SignInRefused
+import sapienz.allison.disclab.network.SignInUnavailable
 import sapienz.allison.disclab.network.ThrowApi
 import sapienz.allison.disclab.range.ModeStats
 import sapienz.allison.disclab.settings.RangeSettings
@@ -1079,6 +1080,12 @@ class MainViewModelTest {
         advanceUntilIdle()
 
         assertEquals(SendState.Failed("mock-id", "IOException: offline", canSendAgain = true), viewModel.send)
+        assertTrue(client.requests.isEmpty())
+
+        tokens.failure = SignInUnavailable(503, "HTTP 503: UNAVAILABLE")
+        viewModel.onSendAgain()
+        advanceUntilIdle()
+        assertTrue((viewModel.send as SendState.Failed).canSendAgain)
         assertTrue(client.requests.isEmpty())
 
         tokens.failure = SignInRefused(400, "HTTP 400: ADMIN_ONLY_OPERATION")

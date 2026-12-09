@@ -49,8 +49,17 @@ data class AuthSession(val idToken: String, val refreshToken: String, val userId
     override fun toString() = "AuthSession(userId=$userId, expiresAtMs=$expiresAtMs)"
 }
 
-/** Firebase Auth refused a sign-in or a renewal with the HTTP status [status] and its [message]. */
-class SignInRefused(val status: Int, message: String) : Exception(message)
+/**
+ * Firebase Auth refused a sign-in or a renewal with the HTTP status [status], its [message] and the
+ * error code that leads the message, such as "INVALID_REFRESH_TOKEN" ([code], empty without one).
+ */
+class SignInRefused(val status: Int, message: String, val code: String = "") : Exception(message) {
+    /** Whether the refusal says that the session can't be renewed any more, so only a new sign-in helps. */
+    val endsSession: Boolean get() = status == 400 && code in FirebaseAuthApi.SESSION_ENDED_CODES
+}
+
+/** Firebase Auth answered a sign-in or a renewal with a temporary failure: the HTTP status [status], 429 or 5xx. */
+class SignInUnavailable(val status: Int, message: String) : IOException(message)
 
 /**
  * Firebase Auth's REST API for an anonymous sign-in: the request bodies and the decoding of the
@@ -59,6 +68,12 @@ class SignInRefused(val status: Int, message: String) : Exception(message)
 object FirebaseAuthApi {
     /** Time in ms before an ID token's expiry from which it is renewed. */
     const val RENEW_MARGIN_MS = 5 * 60_000L
+
+    /** Error codes of a renewal whose session has ended: the refresh token is invalid or expired, or its user is gone. */
+    val SESSION_ENDED_CODES = setOf("INVALID_REFRESH_TOKEN", "TOKEN_EXPIRED", "USER_NOT_FOUND")
+
+    /** An error code: capital letters and underscores. */
+    private val ERROR_CODE = Regex("[A-Z_]+")
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -95,7 +110,10 @@ object FirebaseAuthApi {
         AuthSession(answer.idToken, answer.refreshToken, answer.userId, nowMs + answer.expiresIn.toLong() * 1000)
     }
 
-    /** Returns [read]'s session for a 200 answer, and throws [SignInRefused] with the answer's message otherwise. */
+    /**
+     * Returns [read]'s session for a 200 answer; throws [SignInUnavailable] for a 429 or a 5xx, and
+     * [SignInRefused] with the answer's message and error code for any other status.
+     */
     private fun decode(status: Int, body: String, read: () -> AuthSession): AuthSession {
         if (status != 200) {
             val message = try {
@@ -103,7 +121,9 @@ object FirebaseAuthApi {
             } catch (_: IllegalArgumentException) {
                 body.take(200)
             }
-            throw SignInRefused(status, "HTTP $status: $message")
+            if (status == 429 || status >= 500) throw SignInUnavailable(status, "HTTP $status: $message")
+            val code = message.substringBefore(' ').substringBefore(':').takeIf { ERROR_CODE.matches(it) }.orEmpty()
+            throw SignInRefused(status, "HTTP $status: $message", code)
         }
         return try {
             read()
@@ -172,7 +192,8 @@ interface TokenSource {
 
     /**
      * Returns a valid ID token, signing in or renewing as needed, and a renewed one when [renew] is
-     * true; throws [IOException] when Firebase can't be reached and [SignInRefused] when it refuses.
+     * true; throws [IOException] when Firebase can't be reached or fails for a while
+     * ([SignInUnavailable]), and [SignInRefused] when it refuses.
      */
     suspend fun token(renew: Boolean): String
 }
@@ -180,8 +201,9 @@ interface TokenSource {
 /**
  * [TokenSource] that signs in anonymously at the first need through [client] with [config]'s key,
  * renews the ID token before it expires, keeps the session in [store] and reads the time from
- * [nowMs] in ms since the Unix epoch. A renewal that Firebase refuses starts a new sign-in. The
- * store is read and written on [ioDispatcher].
+ * [nowMs] in ms since the Unix epoch. Only a renewal refused because the session has ended
+ * ([SignInRefused.endsSession]) starts a new sign-in; any other failed renewal keeps the session
+ * and is thrown. The store is read and written on [ioDispatcher].
  */
 class Authenticator(
     private val config: CloudConfig,
@@ -206,7 +228,8 @@ class Authenticator(
             current == null -> signUp()
             renew || !current.isFreshAt(nowMs()) -> try {
                 refresh(current)
-            } catch (_: SignInRefused) {
+            } catch (e: SignInRefused) {
+                if (!e.endsSession) throw e
                 signUp()
             }
 

@@ -84,9 +84,35 @@ class CloudTest {
             FirebaseAuthApi.decodeSignUp(400, errorAnswer("ADMIN_ONLY_OPERATION"), nowMs = 0)
         }
         assertEquals(400, refused.status)
+        assertEquals("ADMIN_ONLY_OPERATION", refused.code)
+        assertFalse(refused.endsSession)
         assertTrue(refused.message!!.contains("ADMIN_ONLY_OPERATION"))
-        assertThrows(SignInRefused::class.java) { FirebaseAuthApi.decodeRefresh(503, "Service Unavailable", nowMs = 0) }
         assertThrows(SignInRefused::class.java) { FirebaseAuthApi.decodeSignUp(200, """{"idToken":"x"}""", nowMs = 0) }
+    }
+
+    @Test
+    fun aTemporaryFailureIsUnavailableLikeALostConnection() {
+        val unavailable = assertThrows(SignInUnavailable::class.java) {
+            FirebaseAuthApi.decodeRefresh(503, "Service Unavailable", nowMs = 0)
+        }
+        assertEquals(503, unavailable.status)
+        assertTrue(IOException::class.java.isInstance(unavailable))
+        assertThrows(SignInUnavailable::class.java) {
+            FirebaseAuthApi.decodeSignUp(429, errorAnswer("TOO_MANY_ATTEMPTS_TRY_LATER"), nowMs = 0)
+        }
+    }
+
+    @Test
+    fun onlyTheCodesOfAnEndedSessionEndIt() {
+        for (code in listOf("INVALID_REFRESH_TOKEN", "TOKEN_EXPIRED", "USER_NOT_FOUND")) {
+            val refused = assertThrows(SignInRefused::class.java) { FirebaseAuthApi.decodeRefresh(400, errorAnswer(code), nowMs = 0) }
+            assertTrue(code, refused.endsSession)
+        }
+        for (message in listOf("USER_DISABLED", "API key not valid. Please pass a valid API key.", "WEAK_PASSWORD : too short")) {
+            val refused = assertThrows(SignInRefused::class.java) { FirebaseAuthApi.decodeRefresh(400, errorAnswer(message), nowMs = 0) }
+            assertFalse(message, refused.endsSession)
+        }
+        assertEquals("WEAK_PASSWORD", SignInRefused(400, "", "WEAK_PASSWORD").code)
     }
 
     @Test
@@ -157,19 +183,63 @@ class CloudTest {
     }
 
     @Test
-    fun aRefusedRenewalStartsANewSignIn() = runTest {
+    fun aRenewalRefusedBecauseTheSessionEndedStartsANewSignIn() = runTest {
+        for (code in FirebaseAuthApi.SESSION_ENDED_CODES) {
+            val client = FakeThrowClient()
+            val store = MemoryStore(AuthSession("id-1", "refresh-1", "user-1", expiresAtMs = 3_600_000))
+            val auth = Authenticator(config, client, store, nowMs = { 0L }, ioDispatcher = UnconfinedTestDispatcher(testScheduler))
+
+            val token = async { auth.token(renew = true) }
+            runCurrent()
+            client.answer(0, 400, errorAnswer(code))
+            runCurrent()
+            client.answer(1, 200, signUpAnswer("id-new"))
+
+            assertEquals(code, "id-new", token.await())
+            assertTrue(code, client.requests[1].url.contains("accounts:signUp"))
+        }
+    }
+
+    @Test
+    fun aRenewalThatFailsForAWhileKeepsTheSessionAndTriesItAgain() = runTest {
         val client = FakeThrowClient()
-        val store = MemoryStore(AuthSession("id-1", "refresh-1", "user-1", expiresAtMs = 3_600_000))
+        val kept = AuthSession("id-1", "refresh-1", "user-1", expiresAtMs = 3_600_000)
+        val store = MemoryStore(kept)
         val auth = Authenticator(config, client, store, nowMs = { 0L }, ioDispatcher = UnconfinedTestDispatcher(testScheduler))
 
-        val token = async { auth.token(renew = true) }
+        val failed = async { runCatching { auth.token(renew = true) } }
         runCurrent()
-        client.answer(0, 400, errorAnswer("INVALID_REFRESH_TOKEN"))
-        runCurrent()
-        client.answer(1, 200, signUpAnswer("id-new"))
+        client.answer(0, 503, errorAnswer("UNAVAILABLE"))
 
-        assertEquals("id-new", token.await())
-        assertTrue(client.requests[1].url.contains("accounts:signUp"))
+        assertTrue(failed.await().exceptionOrNull() is SignInUnavailable)
+        assertEquals(1, client.requests.size)
+        assertEquals(kept, store.session)
+        assertEquals(0, store.saves)
+        assertEquals("user-1", auth.userId)
+
+        val renewed = async { auth.token(renew = true) }
+        runCurrent()
+        client.answer(1, 200, refreshAnswer("id-2"))
+        assertEquals("id-2", renewed.await())
+        assertTrue(client.requests[1].body.decodeToString().contains("refresh-1"))
+        assertEquals("user-1", auth.userId)
+    }
+
+    @Test
+    fun aRenewalRefusedForAnotherReasonKeepsTheSession() = runTest {
+        val client = FakeThrowClient()
+        val kept = AuthSession("id-1", "refresh-1", "user-1", expiresAtMs = 3_600_000)
+        val store = MemoryStore(kept)
+        val auth = Authenticator(config, client, store, nowMs = { 0L }, ioDispatcher = UnconfinedTestDispatcher(testScheduler))
+
+        val failed = async { runCatching { auth.token(renew = true) } }
+        runCurrent()
+        client.answer(0, 400, errorAnswer("USER_DISABLED"))
+
+        assertTrue(failed.await().exceptionOrNull() is SignInRefused)
+        assertEquals(1, client.requests.size)
+        assertEquals(kept, store.session)
+        assertEquals("user-1", auth.userId)
     }
 
     @Test

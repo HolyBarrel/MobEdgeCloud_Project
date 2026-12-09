@@ -1,0 +1,86 @@
+# Cloud setup
+
+The cloud tier of the throw API runs on Cloud Run in Milan (`europe-west8`), from the image of
+`backend/Dockerfile`. Terraform in `infra/` holds every resource except the ones made by hand below.
+The commands are for PowerShell on the PC, from the repo root, with the Google Cloud CLI and Terraform
+installed and on `PATH`.
+
+## One-time setup, by hand
+
+1. Create a Google Cloud project on the billing account with the course's credit.
+2. Add Firebase to the project (Firebase console: add Firebase to a Google Cloud project), with
+   Google Analytics off.
+3. In Firebase's Authentication, switch on the **Anonymous** sign-in method. Leave the automatic
+   clean-up of anonymous accounts off.
+4. Create a monthly budget for the project that excludes all credits, with mails at 10%, 50% and 90%:
+   ```powershell
+   gcloud services enable billingbudgets.googleapis.com --project $project
+   gcloud billing budgets create --billing-account=<billing account ID> --display-name="DiscLab 50 USD" --budget-amount=50USD --calendar-period=month --filter-projects=projects/$project --credit-types-treatment=exclude-all-credits --threshold-rule=percent=0.10 --threshold-rule=percent=0.50 --threshold-rule=percent=0.90
+   ```
+5. Sign in, once for the CLI and once for Terraform, and set the project:
+   ```powershell
+   gcloud auth login
+   gcloud auth application-default login
+   gcloud config set project $project
+   ```
+6. Put the project into `infra/terraform.tfvars`, which git ignores (see
+   `infra/terraform.tfvars.example`), and Firebase's web API key into `local.properties` as
+   `disclab.firebaseApiKey`. The key is the one named "Browser key (auto created by Firebase)":
+   ```powershell
+   gcloud services api-keys list --project $project
+   gcloud services api-keys get-key-string <uid> --project $project
+   ```
+
+`$project` stands for the project's ID, and `$tag` below for the image's tag, the commit's short
+hash (`$tag = git rev-parse --short HEAD`).
+
+## Deploy
+
+1. Create the APIs, the registry and the service accounts, without the service:
+   ```powershell
+   terraform -chdir=infra init
+   terraform -chdir=infra apply
+   ```
+2. Build the image in Cloud Build and push it to the registry:
+   ```powershell
+   gcloud builds submit backend --config backend/cloudbuild.yaml --region europe-west8 --service-account "projects/$project/serviceAccounts/disclab-build@$project.iam.gserviceaccount.com" --substitutions "_IMAGE=europe-west8-docker.pkg.dev/$project/disclab/server:$tag"
+   ```
+3. Create or update the service with that image:
+   ```powershell
+   terraform -chdir=infra apply -var "image_tag=$tag"
+   ```
+   `terraform -chdir=infra output service_url` prints the service's address. Only Terraform changes
+   the service; a new version is steps 2 and 3 with the new commit's tag.
+
+## Check
+
+```powershell
+tools/.venv/Scripts/python backend/cloud_smoke.py <service URL>
+```
+
+It signs in a new anonymous user, then checks that `GET /v1/health` answers, that a mock throw
+without a token gets 401, and that the same throw with the token is computed with `tier: cloud`. The
+same script checks a cloud tier on the PC:
+`tools/.venv/Scripts/python backend/server.py --tier cloud --firebase-project $project --port 8001`,
+then `cloud_smoke.py http://127.0.0.1:8001`.
+
+## Logs and cost
+
+- Each request logs one JSON line (see `docs/throw-api.md`):
+  ```powershell
+  gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="disclab-api"' --limit 20 --project $project
+  ```
+- The service scales to zero and runs at most two instances. The registry keeps the three newest
+  images. The billing page and the budget's mails show the cost against the credit.
+
+## Cleanup
+
+After the course, once the evidence is exported:
+
+```powershell
+terraform -chdir=infra destroy -var "image_tag=$tag"
+```
+
+This removes the service, the registry with its images, and the service accounts; the APIs stay
+switched on. The project itself, Firebase and the budget are removed by hand in the console, or the
+whole project is shut down with `gcloud projects delete $project`.

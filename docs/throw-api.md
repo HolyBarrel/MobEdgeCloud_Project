@@ -28,6 +28,31 @@ named as the app names its exports. Recordings are private: keep them under `rec
 ignores. Opening `http://<address>/openapi.json` in the phone's browser
 shows the API's description, which checks that the phone reaches the PC.
 
+## Tiers and sign-in
+
+The same server runs on two tiers, named by `tier` in each answer:
+
+- **Edge** (the default, `--tier edge`): the PC on the local network, as above. It needs no token.
+- **Cloud** (`--tier cloud`): Cloud Run, from the image of `backend/Dockerfile` (see
+  `docs/cloud-setup.md`). It announces nothing, listens on `$PORT`, and writes its log as JSON lines
+  for Cloud Logging. Every route except `GET /v1/health` needs the header
+  `Authorization: Bearer <ID token>`, where the ID token is a Firebase Auth ID token of the project
+  named by `--firebase-project` or `$FIREBASE_PROJECT`. The app gets one by an anonymous sign-in.
+  The token's signature, expiry, audience (the project) and issuer
+  (`https://securetoken.google.com/<project>`) are checked; the signing certificates are fetched
+  from Google and kept for as long as their answer allows.
+
+`GET /v1/health` answers on both tiers, without a token:
+
+```json
+{ "apiVersion": 1, "status": "ok", "tier": "cloud" }
+```
+
+Each request logs one line once its answer is sent: the method, the path, the status, the tier, the
+time from the request's arrival to the answer's end in ms, the request's and the answer's body sizes
+in bytes, and the throw ID and the backend's timings when the route computed a throw. On the cloud
+tier the line is JSON with these fields beside `severity` and `message`.
+
 The app searches for the announcement when it starts and on "Find PC", saves the address of the
 first server found, and sends each captured throw there with the values of the example below:
 alpha 0, the effective release at the swing's speed peak, the tuned angle mapping and the Enhanced
@@ -188,6 +213,8 @@ reason:
 
 | Status | Kind | Meaning |
 |---|---|---|
+| 401 | `unauthorized` | Cloud tier only: the request has no Bearer token, or the token is malformed, expired, signed by another key, or issued for another project. |
+| 503 | `unavailable` | Cloud tier only: the token can't be checked, because Google's signing certificates can't be fetched. |
 | 400 | `badRequest` | The body breaks this format: not JSON, a missing or unknown field, a value out of range, unusable knots, or a throw ID that isn't the recording's `recordingId`. |
 | 413 | `badRequest` | The body is larger than 2 000 000 bytes. |
 | 422 | `invalidRecording` | The recording breaks its format. |
@@ -195,5 +222,6 @@ reason:
 | 422 | `unusableMotion` | The motion can't be analyzed: a motion stream is missing, the gyroscope is clipped before the key-up, the phone is never still before the swing of an unclipped throw, the release has no horizontal direction, or the motion gives a speed or an angle that is not finite. |
 | 422 | `tooSmall` | The phone's peak speed is below 1.5 m/s. |
 
-The same request always gets the same answer, so a request with a 4xx answer is not sent again.
-Only a failed connection or a timeout is worth another try, with the same request.
+The same request always gets the same answer, so a request with a 4xx answer is not sent again,
+except a 401, which is sent once more with a renewed token. Only a failed connection, a timeout or a
+503 is worth another try, with the same request.

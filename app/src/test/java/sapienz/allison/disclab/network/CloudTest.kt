@@ -270,6 +270,26 @@ class CloudTest {
     }
 
     @Test
+    fun aSessionThatCannotBeKeptStaysInMemory() = runTest {
+        val client = FakeThrowClient()
+        val store = object : SessionStore {
+            override fun load(): AuthSession? = null
+
+            override fun save(session: AuthSession) = throw IOException("disk full")
+        }
+        val auth = Authenticator(config, client, store, nowMs = { 0L }, ioDispatcher = UnconfinedTestDispatcher(testScheduler))
+
+        val token = async { auth.token(renew = false) }
+        runCurrent()
+        client.answer(0, 200, signUpAnswer())
+
+        assertEquals("id-1", token.await())
+        assertEquals("user-1", auth.userId)
+        assertEquals("id-1", auth.token(renew = false))
+        assertEquals(1, client.requests.size)
+    }
+
+    @Test
     fun theSessionFileIsReadBackAndAnUnreadableOneIsNoSession() {
         val file = File(temporaryFolder.root, "session.json")
         val store = FileSessionStore(file)

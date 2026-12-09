@@ -1,8 +1,8 @@
 """Checks a running cloud tier of the throw API with a real anonymous Firebase sign-in.
 
-It signs in a new anonymous user through Firebase Auth's REST API, then checks that GET /v1/health
-answers, that a mock throw without a token is refused with 401, and that the same throw with the
-user's ID token is computed with tier "cloud". It prints each step's status and time, and exits with
+It signs in a new anonymous user through Firebase Auth's REST API and renews its ID token with the
+body the app sends, then checks that GET /v1/health answers, that a mock throw without a token is
+refused with 401, and that the same throw with the renewed ID token is computed with tier "cloud". It prints each step's status and time, and exits with
 1 when a check fails.
 
 Usage:
@@ -25,6 +25,7 @@ from pathlib import Path
 from disclab import power, synthetic
 
 SIGN_UP_URL = "https://identitytoolkit.googleapis.com/v1/accounts:signUp?key={key}"
+REFRESH_URL = "https://securetoken.googleapis.com/v1/token?key={key}"
 LOCAL_PROPERTIES = Path(__file__).resolve().parent.parent / "local.properties"
 TIMEOUT_S = 30.0
 
@@ -88,8 +89,21 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{'ok  ' if ok else 'FAIL'} {name}: {status} in {elapsed_ms:.0f} ms {detail}".rstrip())
 
     status, answer, ms = call("POST", SIGN_UP_URL.format(key=key), {"returnSecureToken": True})
-    token = answer.get("idToken")
-    check("anonymous sign-in", status == 200 and bool(token), status, ms)
+    user, refresh_token = answer.get("localId"), answer.get("refreshToken")
+    check("anonymous sign-in", status == 200 and bool(answer.get("idToken")) and bool(refresh_token), status, ms)
+    if not refresh_token:
+        return 1
+    status, renewed, ms = call(
+        "POST", REFRESH_URL.format(key=key), {"grant_type": "refresh_token", "refresh_token": refresh_token}
+    )
+    token = renewed.get("id_token")
+    check(
+        "token renewal",
+        status == 200 and bool(token) and renewed.get("user_id") == user and str(renewed.get("expires_in", "")).isdigit(),
+        status,
+        ms,
+        "same user" if renewed.get("user_id") == user else "another user",
+    )
     if not token:
         return 1
     status, answer, ms = call("GET", f"{base}/v1/health")
@@ -100,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
     status, answer, ms = call("POST", f"{base}/v1/throws", body, token)
     flight = answer.get("flight") or {}
     check(
-        "throw with a token",
+        "throw with the renewed token",
         status == 200 and answer.get("tier") == "cloud",
         status,
         ms,

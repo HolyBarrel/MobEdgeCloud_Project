@@ -1037,6 +1037,27 @@ class MainViewModelTest {
     }
 
     @Test
+    fun anOverloadedOrUnreachableServerCanBeSentAgainWhateverItsAnswerSays() = runTest {
+        for ((status, body) in listOf(503 to "Service Unavailable", 504 to "<html>Gateway Timeout</html>", 429 to "Rate exceeded.", 502 to "")) {
+            val client = FakeThrowClient()
+            val viewModel = viewModel(recorderWithSamples(), settings = cloudSettings(), client = client, cloud = cloud, tokens = FakeTokens())
+            runCurrent()
+            viewModel.throwOnce()
+            advanceUntilIdle()
+
+            client.answer(0, status, body)
+            advanceUntilIdle()
+            val failed = viewModel.send as SendState.Failed
+            assertTrue("$status", failed.canSendAgain)
+            assertTrue("$status", failed.message.startsWith("HTTP $status"))
+
+            viewModel.onSendAgain()
+            advanceUntilIdle()
+            assertEquals("$status", 2, client.requests.size)
+        }
+    }
+
+    @Test
     fun aThrowKeepsItsRouteWhenItIsSentAgain() = runTest {
         val client = FakeThrowClient()
         val settings = cloudSettings()

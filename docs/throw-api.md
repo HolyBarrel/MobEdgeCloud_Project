@@ -37,7 +37,9 @@ The same server runs on two tiers, named by `tier` in each answer:
   `docs/cloud-setup.md`). It announces nothing, listens on `$PORT`, and writes its log as JSON lines
   for Cloud Logging. Every route except `GET /v1/health` needs the header
   `Authorization: Bearer <ID token>`, where the ID token is a Firebase Auth ID token of the project
-  named by `--firebase-project` or `$FIREBASE_PROJECT`. The app gets one by an anonymous sign-in.
+  named by `--firebase-project` or `$FIREBASE_PROJECT`; on the cloud tier that includes the API's
+  description (`/docs`, `/redoc`, `/openapi.json`), which the edge tier serves openly. The app gets
+  the token by an anonymous sign-in.
   The token's signature, expiry, audience (the project) and issuer
   (`https://securetoken.google.com/<project>`) are checked; the signing certificates are fetched
   from Google and kept for as long as their answer allows.
@@ -214,7 +216,7 @@ reason:
 | Status | Kind | Meaning |
 |---|---|---|
 | 401 | `unauthorized` | Cloud tier only: the request has no Bearer token, or the token is malformed, expired, signed by another key, or issued for another project. |
-| 503 | `unavailable` | Cloud tier only: the token can't be checked, because Google's signing certificates can't be fetched. |
+| 503 | `unavailable` | Cloud tier only: the token can't be checked, because Google's signing certificates can't be fetched or read. |
 | 400 | `badRequest` | The body breaks this format: not JSON, a missing or unknown field, a value out of range, unusable knots, or a throw ID that isn't the recording's `recordingId`. |
 | 413 | `badRequest` | The body is larger than 2 000 000 bytes. |
 | 422 | `invalidRecording` | The recording breaks its format. |
@@ -223,5 +225,6 @@ reason:
 | 422 | `tooSmall` | The phone's peak speed is below 1.5 m/s. |
 
 The same request always gets the same answer, so a request with a 4xx answer is not sent again,
-except a 401, which is sent once more with a renewed token. Only a failed connection, a timeout or a
-503 is worth another try, with the same request.
+except a 401, which is sent once more with a renewed token. Only a failed connection, a timeout, or
+an answer with the status 429, 502, 503 or 504 is worth another try, with the same request. Cloud
+Run's front end can answer with these statuses and a body that isn't this API's error.

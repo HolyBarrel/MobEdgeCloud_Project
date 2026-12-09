@@ -45,10 +45,13 @@ hash (`$tag = git rev-parse --short HEAD`).
    ```powershell
    gcloud builds submit backend --config backend/cloudbuild.yaml --region europe-west8 --service-account "projects/$project/serviceAccounts/disclab-build@$project.iam.gserviceaccount.com" --substitutions "_IMAGE=europe-west8-docker.pkg.dev/$project/disclab/server:$tag"
    ```
-3. Create or update the service with that image:
+3. Put the tag into `infra/terraform.tfvars` as `image_tag = "<tag>"`, then create or update the
+   service with that image:
    ```powershell
-   terraform -chdir=infra apply -var "image_tag=$tag"
+   terraform -chdir=infra apply
    ```
+   Every later apply reads the tag from `terraform.tfvars` and keeps the service; a plan that destroys
+   `disclab-api` means the tag is missing there.
    `terraform -chdir=infra output service_url` prints the service's address. Only Terraform changes
    the service; a new version is steps 2 and 3 with the new commit's tag.
 
@@ -58,8 +61,9 @@ hash (`$tag = git rev-parse --short HEAD`).
 tools/.venv/Scripts/python backend/cloud_smoke.py <service URL>
 ```
 
-It signs in a new anonymous user, then checks that `GET /v1/health` answers, that a mock throw
-without a token gets 401, and that the same throw with the token is computed with `tier: cloud`. The
+It signs in a new anonymous user and renews its ID token with the body the app sends, then checks
+that `GET /v1/health` answers, that a mock throw without a token gets 401, and that the same throw
+with the renewed token is computed with `tier: cloud`. The
 same script checks a cloud tier on the PC:
 `tools/.venv/Scripts/python backend/server.py --tier cloud --firebase-project $project --port 8001`,
 then `cloud_smoke.py http://127.0.0.1:8001`.
@@ -81,7 +85,7 @@ then `cloud_smoke.py http://127.0.0.1:8001`.
 After the course, once the evidence is exported:
 
 ```powershell
-terraform -chdir=infra destroy -var "image_tag=$tag"
+terraform -chdir=infra destroy
 ```
 
 This removes the service, the registry with its images, and the service accounts; the APIs stay

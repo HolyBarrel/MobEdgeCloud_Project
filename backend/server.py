@@ -20,6 +20,7 @@ $FIREBASE_PROJECT) in the Authorization header.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import logging
 import os
@@ -32,6 +33,7 @@ from typing import Annotated, Any
 import ifaddr
 from fastapi import FastAPI, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from starlette.datastructures import Headers
 from zeroconf import IPVersion, ServiceInfo, Zeroconf
 
 from disclab import flight, power, throw
@@ -59,6 +61,8 @@ UNAUTHORIZED = "unauthorized"
 UNAVAILABLE = "unavailable"
 # The tier that requires a sign-in token.
 CLOUD_TIER = "cloud"
+# The paths that answer without a sign-in token on the cloud tier.
+PUBLIC_PATHS = frozenset({f"/v{API_VERSION}/health"})
 
 log = logging.getLogger("disclab.server")
 
@@ -267,7 +271,54 @@ class JsonLogFormatter(logging.Formatter):
         return json.dumps(entry, separators=(",", ":"), default=str)
 
 
+async def check_token(verify, authorization: str) -> tuple[Response | None, str | None]:
+    """Returns the error answer to the Authorization header authorization, or None and its user ID.
+
+    A missing or invalid Bearer token answers 401, and a token that can't be checked at the moment,
+    because the signing certificates can't be fetched or read, answers 503. verify runs on a
+    worker thread.
+    """
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        return _error(401, None, UNAUTHORIZED, "the request has no Bearer token"), None
+    from cloud import InvalidToken
+
+    try:
+        return None, await asyncio.to_thread(verify, token.strip())
+    except InvalidToken as error:
+        return _error(401, None, UNAUTHORIZED, f"the token is not valid: {error}"), None
+    except OSError as error:
+        log.warning("the token of a request could not be checked: %s", error)
+        return _error(503, None, UNAVAILABLE, "the token can't be checked at the moment"), None
+
+
+class TokenCheck:
+    """ASGI middleware that lets an HTTP request reach a route only with a valid sign-in token.
+
+    It lets every request through while the app's verify_token is None, and the paths in
+    PUBLIC_PATHS always. Otherwise it answers check_token's error, or stores the token's user ID in
+    the request's state and goes on.
+    """
+
+    def __init__(self, inner) -> None:
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send) -> None:
+        verify = scope["app"].state.verify_token if scope["type"] == "http" else None
+        if verify is None or scope["path"] in PUBLIC_PATHS:
+            await self.inner(scope, receive, send)
+            return
+        refused, user_id = await check_token(verify, Headers(scope=scope).get("authorization", ""))
+        if refused is not None:
+            await refused(scope, receive, send)
+            return
+        scope.setdefault("state", {})["user_id"] = user_id
+        await self.inner(scope, receive, send)
+
+
 app = FastAPI(title="DiscLab throw API", version=str(API_VERSION))
+# The request log wraps the token check and logs the requests it refuses.
+app.add_middleware(TokenCheck)
 app.add_middleware(RequestLog)
 app.state.tier = "edge"
 app.state.save_dir = None
@@ -306,34 +357,9 @@ def save(throw_id: str, recording: dict) -> None:
         log.warning("throw %s not saved: %s", throw_id, error)
 
 
-def unauthorized(request: Request) -> Response | None:
-    """Returns the error answer to a request without a valid sign-in token, or None when it may go on.
-
-    A missing or invalid token answers 401, and a token that can't be checked because the signing
-    certificates can't be fetched answers 503. The user ID of a valid token is stored in the
-    request's state.
-    """
-    verify = request.app.state.verify_token
-    if verify is None:
-        return None
-    scheme, _, token = request.headers.get("authorization", "").partition(" ")
-    if scheme.lower() != "bearer" or not token.strip():
-        return _error(401, None, UNAUTHORIZED, "the request has no Bearer token")
-    from cloud import InvalidToken
-
-    try:
-        request.state.user_id = verify(token.strip())
-    except InvalidToken as error:
-        return _error(401, None, UNAUTHORIZED, f"the token is not valid: {error}")
-    except OSError as error:
-        log.warning("the token of a request could not be checked: %s", error)
-        return _error(503, None, UNAVAILABLE, "the token can't be checked at the moment")
-    return None
-
-
 @app.get(f"/v{API_VERSION}/health")
 async def get_health(request: Request) -> Response:
-    """Answers that the server runs, with the API version and the tier, without a token."""
+    """Answers that the server runs, with the API version and the tier; it needs no token."""
     return Response(_json({"apiVersion": API_VERSION, "status": "ok", "tier": request.app.state.tier}),
                     media_type="application/json")
 
@@ -341,9 +367,6 @@ async def get_health(request: Request) -> Response:
 @app.post(f"/v{API_VERSION}/throws")
 async def post_throw(request: Request) -> Response:
     """Computes the throw in the request body and answers with its release, flight and durations."""
-    refused = unauthorized(request)
-    if refused is not None:
-        return refused
     too_large = _error(413, None, BAD_REQUEST, f"the request is larger than {MAX_REQUEST_BYTES} bytes")
     declared = request.headers.get("content-length")
     if declared is not None and declared.isdigit() and int(declared) > MAX_REQUEST_BYTES:

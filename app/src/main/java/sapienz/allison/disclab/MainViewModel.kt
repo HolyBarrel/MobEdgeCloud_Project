@@ -141,7 +141,8 @@ sealed interface SendState {
 
     /**
      * The throw [throwId], or a recording file without one, wasn't computed, as [message] says;
-     * [canSendAgain] is true after a failed connection or a timeout.
+     * [canSendAgain] is true after a failed connection, a timeout, an HTTP 429, 502, 503 or 504, or a
+     * sign-in that can't reach Firebase.
      */
     data class Failed(val throwId: String?, val message: String, val canSendAgain: Boolean) : SendState
 }
@@ -370,7 +371,7 @@ class MainViewModel(
         handle(CaptureEvent.Arm)
     }
 
-    /** Sends the request of the throw sent last again after a failed connection or a timeout; does nothing otherwise. */
+    /** Sends the request of the throw sent last again by its own route when its failure allows it ([SendState.Failed.canSendAgain]); does nothing otherwise. */
     fun onSendAgain() {
         val request = sentThrow ?: return
         val state = _uiState.value.send
@@ -626,7 +627,8 @@ class MainViewModel(
      * Sends [request] by its route in place of any pending request and publishes its result while it
      * is still the request sent last; does nothing while the route has no destination. On the cloud
      * route a 401 renews the token once and repeats the request; the round trip is that of the last
-     * request, without the sign-in. A 503 fails with "Send again", as a timeout does.
+     * request, without the sign-in. A 429, 502, 503 or 504 fails with "Send again", as a timeout
+     * does, whatever its body.
      */
     private fun send(request: FrozenThrow) {
         val target = target(request.route) ?: return
@@ -644,7 +646,12 @@ class MainViewModel(
                     reply = throwClient.post(target.url, request.body, token)
                 }
                 val resultNs = elapsedRealtimeNs()
-                when (val answer = ThrowApi.decode(reply.status, reply.body.decodeToString(), request.throwId)) {
+                val text = reply.body.decodeToString()
+                val answer = ThrowApi.decode(reply.status, text, request.throwId)
+                if (reply.status in RETRYABLE_STATUSES) {
+                    val reason = if (answer is Answer.Refused) "${answer.kind}: ${answer.reason}" else text.trim().take(QUOTED_CHARS)
+                    SendState.Failed(request.throwId, "HTTP ${reply.status} $reason", canSendAgain = true)
+                } else when (answer) {
                     is Answer.Computed -> SendState.Computed(
                         request.throwId,
                         answer.result,
@@ -657,11 +664,7 @@ class MainViewModel(
                         request.mode,
                     )
 
-                    is Answer.Refused -> if (answer.status == HTTP_UNAVAILABLE) {
-                        SendState.Failed(request.throwId, "HTTP 503 ${answer.kind}: ${answer.reason}", canSendAgain = true)
-                    } else {
-                        SendState.Refused(request.throwId, answer.kind, answer.reason)
-                    }
+                    is Answer.Refused -> SendState.Refused(request.throwId, answer.kind, answer.reason)
                     is Answer.Unreadable -> SendState.Failed(request.throwId, answer.message, canSendAgain = false)
                 }
             } catch (e: IOException) {
@@ -787,8 +790,11 @@ class MainViewModel(
         /** HTTP status of a request without a valid sign-in token. */
         const val HTTP_UNAUTHORIZED = 401
 
-        /** HTTP status of a request the server can't handle at the moment. */
-        const val HTTP_UNAVAILABLE = 503
+        /** HTTP statuses of a request that may succeed when it is sent again, whatever the answer's body. */
+        val RETRYABLE_STATUSES = setOf(429, 502, 503, 504)
+
+        /** Longest part in characters of an answer's body that a failure quotes. */
+        const val QUOTED_CHARS = 120
 
         /** Time in ms allowed for the last tail samples to be delivered. */
         const val TAIL_DELIVERY_MS = 50L

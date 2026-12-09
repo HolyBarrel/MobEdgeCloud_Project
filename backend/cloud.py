@@ -7,6 +7,7 @@ https://securetoken.google.com/<project>, and it names a user. The PC's tier nev
 
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import threading
@@ -28,6 +29,10 @@ FETCH_TIMEOUT_S = 10.0
 
 class InvalidToken(Exception):
     """A token that is missing, malformed, expired or issued for another project."""
+
+
+class CertificatesUnavailable(OSError):
+    """Google's certificates for Firebase ID tokens can't be fetched or read at the moment."""
 
 
 def fetch_certs() -> tuple[dict[str, str], float]:
@@ -63,20 +68,31 @@ class FirebaseVerifier:
         self._expires_at = float("-inf")
 
     def _current_certs(self) -> Mapping[str, str]:
-        """Returns the kept certificates, fetched again once they have expired."""
+        """Returns the kept certificates, fetched again once they have expired.
+
+        Raises CertificatesUnavailable when they can't be fetched or read.
+        """
         with self._lock:
             if self._clock() >= self._expires_at:
-                certs, max_age_s = self._fetch()
-                self._certs = dict(certs)
+                try:
+                    certs, max_age_s = self._fetch()
+                    certs = dict(certs)
+                    max_age_s = float(max_age_s)
+                except (OSError, ValueError, TypeError, http.client.HTTPException) as error:
+                    raise CertificatesUnavailable(f"the signing certificates can't be fetched: {error}") from error
+                self._certs = certs
                 self._expires_at = self._clock() + max_age_s
             return self._certs
 
     def __call__(self, token: str) -> str:
-        """Returns the user ID of a valid token and raises InvalidToken for any other."""
+        """Returns the user ID of a valid token.
+
+        Raises InvalidToken for any other token, and CertificatesUnavailable when the certificates
+        can't be fetched or read.
+        """
+        certs = self._current_certs()
         try:
-            claims = jwt.decode(
-                token, certs=self._current_certs(), audience=self.project_id, clock_skew_in_seconds=CLOCK_SKEW_S
-            )
+            claims = jwt.decode(token, certs=certs, audience=self.project_id, clock_skew_in_seconds=CLOCK_SKEW_S)
         except (ValueError, exceptions.GoogleAuthError) as error:
             raise InvalidToken(str(error)) from error
         if claims.get("iss") != self.issuer:

@@ -9,8 +9,10 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import logging
+import re
 import time
 import unittest
 
@@ -118,6 +120,25 @@ class FirebaseVerifierTest(unittest.TestCase):
         self.verify(token())
         self.assertEqual(2, self.fetch.calls)
 
+    def test_certificates_that_cannot_be_fetched_or_read_are_unavailable(self) -> None:
+        failures = {
+            "offline": OSError("no network"),
+            "not JSON": ValueError("Expecting value"),
+            "cut short": http.client.IncompleteRead(b"{"),
+        }
+        for name, error in failures.items():
+            with self.subTest(name):
+                def fetch(error=error):
+                    raise error
+
+                verify = cloud.FirebaseVerifier(PROJECT, fetch=fetch, clock=lambda: 0.0)
+                with self.assertRaises(cloud.CertificatesUnavailable):
+                    verify(token())
+        verify = cloud.FirebaseVerifier(PROJECT, fetch=lambda: (["not", "a", "map"], 60.0), clock=lambda: 0.0)
+        with self.assertRaises(cloud.CertificatesUnavailable):
+            verify(token())
+        self.assertTrue(issubclass(cloud.CertificatesUnavailable, OSError))
+
     def test_an_empty_project_is_refused(self) -> None:
         with self.assertRaises(ValueError):
             cloud.FirebaseVerifier("")
@@ -168,6 +189,36 @@ class CloudTierTest(unittest.TestCase):
             code, answer = self.post("Bearer offline")
         self.assertEqual(503, code, answer)
         self.assertEqual("unavailable", answer["error"]["kind"])
+
+    def test_certificates_that_cannot_be_read_make_the_token_unavailable_not_unauthorized(self) -> None:
+        def fetch():
+            raise ValueError("Expecting value")
+
+        server.app.state.verify_token = cloud.FirebaseVerifier(PROJECT, fetch=fetch)
+        with self.assertLogs("disclab.server", "WARNING"):
+            code, answer = self.post(f"Bearer {token()}")
+        self.assertEqual(503, code, answer)
+        self.assertEqual("unavailable", answer["error"]["kind"])
+
+    def test_every_route_but_health_needs_a_token_on_the_cloud_tier(self) -> None:
+        checked = []
+        for route in server.app.routes:
+            if route.path in server.PUBLIC_PATHS:
+                continue
+            method = sorted(set(route.methods) - {"HEAD"})[0]
+            path = re.sub(r"\{[^}]+\}", "x", route.path)
+            with self.subTest(route=route.path):
+                answer = self.client.request(method, path)
+                self.assertEqual(401, answer.status_code)
+                self.assertEqual("unauthorized", answer.json()["error"]["kind"])
+                checked.append(route.path)
+        self.assertIn(PATH, checked)
+        self.assertIn("/openapi.json", checked)
+        self.assertIn("/docs", checked)
+
+    def test_the_edge_tier_serves_its_api_description_without_a_token(self) -> None:
+        server.app.state.tier, server.app.state.verify_token = "edge", None
+        self.assertEqual(200, self.client.get("/openapi.json").status_code)
 
     def test_the_health_route_answers_without_a_token(self) -> None:
         answer = self.client.get("/v1/health")

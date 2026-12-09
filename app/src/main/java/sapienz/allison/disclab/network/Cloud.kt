@@ -9,6 +9,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 
 /** Where a throw is computed: on the edge PC over the local network, or in the cloud. */
@@ -165,7 +166,10 @@ interface SessionStore {
     fun save(session: AuthSession)
 }
 
-/** [SessionStore] in [file], which lies in the app's no-backup files and holds the session as JSON. */
+/**
+ * [SessionStore] in [file], which lies in the app's no-backup files and holds the session as JSON. A
+ * save writes a file beside it, synced to the disk, and renames it over [file].
+ */
 class FileSessionStore(private val file: File) : SessionStore {
     override fun load(): AuthSession? = try {
         Json.decodeFromString(AuthSession.serializer(), file.readText())
@@ -177,7 +181,10 @@ class FileSessionStore(private val file: File) : SessionStore {
 
     override fun save(session: AuthSession) {
         val partial = File(file.parentFile, file.name + ".tmp")
-        partial.writeText(Json.encodeToString(AuthSession.serializer(), session))
+        FileOutputStream(partial).use { out ->
+            out.write(Json.encodeToString(AuthSession.serializer(), session).encodeToByteArray())
+            out.fd.sync()
+        }
         if (!partial.renameTo(file)) {
             file.delete()
             if (!partial.renameTo(file)) throw IOException("the session file ${file.name} can't be replaced")

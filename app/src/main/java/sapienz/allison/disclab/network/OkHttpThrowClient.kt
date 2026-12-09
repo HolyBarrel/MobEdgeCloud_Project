@@ -54,13 +54,13 @@ class OkHttpThrowClient : ThrowClient {
 
     private companion object {
         /** Longest time in s to connect to the server. */
-        const val CONNECT_TIMEOUT_S = 3L
+        const val CONNECT_TIMEOUT_S = 10L
 
         /** Longest time in s between two reads or two writes. */
-        const val READ_WRITE_TIMEOUT_S = 5L
+        const val READ_WRITE_TIMEOUT_S = 30L
 
         /** Longest time in s for the whole call. */
-        const val CALL_TIMEOUT_S = 10L
+        const val CALL_TIMEOUT_S = 30L
 
         /** Media type of the request body. */
         val JSON = "application/json".toMediaType()

@@ -70,8 +70,11 @@ then `cloud_smoke.py http://127.0.0.1:8001`.
   ```powershell
   gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="disclab-api"' --limit 20 --project $project
   ```
-- The service scales to zero and runs at most two instances. The registry keeps the three newest
-  images. The billing page and the budget's mails show the cost against the credit.
+- The service scales to zero and runs at most two instances. A request that finds no instance waits
+  for a cold start, about 5 s: the server process starts in about 4 s, and the startup probe checks
+  `/v1/health` every second. The app waits up to 30 s for an answer.
+- The registry keeps the three newest images. The billing page and the budget's mails show the cost
+  against the credit.
 
 ## Cleanup
 

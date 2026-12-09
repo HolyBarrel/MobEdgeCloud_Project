@@ -108,7 +108,12 @@ resource "google_cloud_run_v2_service" "api" {
         cpu_idle          = true
         startup_cpu_boost = true
       }
+      # Checks the health route every second, for up to 30 s, before a new instance takes requests.
       startup_probe {
+        initial_delay_seconds = 0
+        period_seconds        = 1
+        timeout_seconds       = 1
+        failure_threshold     = 30
         http_get {
           path = "/v1/health"
         }

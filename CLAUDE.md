@@ -28,6 +28,7 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
 - **Stage 2 (Controller feasibility)** is done and released as **v0.2.0** (5 Dec 2026), through #44–#51 and #53 of the "Stage 2: Controller feasibility" milestone and pull request #52. The closed issues hold the per-issue verification details; "Stage 2 results" below keeps the figures an agent needs.
 - **Stage 3 (Driving range)** is done and released as **v0.3.0** (7 Dec 2026), through #56–#58, #60–#65 and #68–#71 of the "Stage 3: Driving range" milestone and pull request #59, in three batches that each ended in a phone session. The closed issues hold the per-issue verification details; "Stage 3 results" below keeps what an agent needs.
 - **v0.3.1** adds the app icon (`docs/images/disclab-icon.svg`, the developer's design, shown in the README), as the adaptive launcher icon and a short launch screen.
+- **Stage 4 (Cloud)** is under way on `feature/stage4-cloud`, in two batches for the delivery on 18 Dec 2026. Batch 1 is #74 (the throw API on Cloud Run behind a Firebase sign-in) and #75 (the phone's anonymous sign-in, the Route setting and the tier shown); batch 2 is the saved results and the pending saves.
 - **Later, in no stage yet:**
   - #67, the design revision. It covers the release-speed card's size and look, the result sheet's details, the flight path's look, and where #66 goes. Design comes after the main components (the developer, 7 Dec 2026). One thing seen on the emulator: a flight far to one side is fitted by the canvas's width, which leaves most of its height empty.
   - #66, a live view of the disc's tilt and spin in the playback's upper right.
@@ -182,7 +183,7 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
 - The phone reaches the PC over plain HTTP on the local network. The app needs a cleartext exception for it (Android blocks cleartext HTTP from API 28), the PC's firewall must allow the port, and a network that isolates its clients needs a phone hotspot or a private router. On API 37, an app that targets it also needs the runtime permission `ACCESS_LOCAL_NETWORK` (the NEARBY_DEVICES group) to reach the local network; without it, connections time out.
 - The cloud stack is Google Cloud with Firebase, confirmed by the developer on 4 Dec 2026. Cloud Run, Firebase Anonymous Auth and Firestore are the candidate services within it.
 - The developer's decisions for the cloud, of 7 Dec 2026 (brainstorm-v5 §3.1):
-  - The region is Milan (`europe-west8`), and the budget is the course's credit of about €50 on the developer's Google Cloud account.
+  - The region is Milan (`europe-west8`), and the budget is the course's credit of 50 USD on the developer's Google Cloud account. The project is `disclabproject`, with Firebase's anonymous sign-in switched on and the monthly budget alert "DiscLab 50 USD" (all credits excluded, mails at 10%, 50% and 90%).
   - The phone signs in through Firebase Auth's REST API, not the Android SDK.
   - Saves through the PC carry the sign-in token over plain HTTP on a private network. This is a stated limit, and TLS on the PC is later hardening.
   - A saved result holds the computed answer with its mode, tier and timings, never the raw recording, the calibration or a device identifier.

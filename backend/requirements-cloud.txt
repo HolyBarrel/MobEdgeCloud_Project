@@ -1,0 +1,4 @@
+# The cloud tier's own requirements, on top of requirements.txt; the PC's tier needs none of them.
+# Verifies the Firebase ID tokens.
+google-auth==2.63.4
+cryptography==51.0.1

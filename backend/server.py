@@ -1,15 +1,20 @@
-"""Serves DiscLab's throw API on the local network.
+"""Serves DiscLab's throw API on the local network or in the cloud.
 
 The phone posts a throw recording to /v1/throws, and the server answers with the release, the
 ballistic flight and its own durations. The server keeps no data between requests.
 
 Usage:
     python backend/server.py [--host HOST] [--port PORT] [--tier TIER] [--no-announce] [--save FOLDER]
+                             [--firebase-project ID]
 
-The host defaults to 0.0.0.0, every network interface, and the port to 8000. On start it prints
-the addresses the phone can use and announces itself on the interface of each of them as a
-DNS-SD service of the type _disclab._tcp, which the app finds over mDNS. With --save it writes
-every recording it receives in a usable request into FOLDER.
+The host defaults to 0.0.0.0, every network interface, and the port to 8000, or to $PORT when it is
+set. On the edge tier it prints the addresses the phone can use and announces itself on the
+interface of each of them as a DNS-SD service of the type _disclab._tcp, which the app finds over
+mDNS. With --save it writes every recording it receives in a usable request into FOLDER.
+
+The cloud tier (--tier cloud) announces nothing, writes its log as JSON lines, and answers every
+route but /v1/health only with a Firebase ID token of the project --firebase-project (default:
+$FIREBASE_PROJECT) in the Authorization header.
 """
 
 from __future__ import annotations
@@ -17,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import re
 import socket
 import time
@@ -47,6 +53,12 @@ SERVICE_TYPE = "_disclab._tcp.local."
 MAX_NAME_CHARS = 40
 # The longest part of a recording's creation time in characters that its file name keeps.
 MAX_TIME_CHARS = 40
+# The kind of rejection of a request without a valid sign-in token.
+UNAUTHORIZED = "unauthorized"
+# The kind of rejection of a request whose token can't be checked at the moment.
+UNAVAILABLE = "unavailable"
+# The tier that requires a sign-in token.
+CLOUD_TIER = "cloud"
 
 log = logging.getLogger("disclab.server")
 
@@ -191,9 +203,77 @@ def answer(
     }
 
 
+class RequestLog:
+    """ASGI middleware that logs one line per HTTP request once its answer is sent.
+
+    The line holds the method, the path, the status, the tier, the time in ms from the request's
+    arrival to the answer's end, the request's and the answer's body sizes in bytes, and the throw
+    ID and the backend's timings that the route stored in the request's state.
+    """
+
+    def __init__(self, inner) -> None:
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.inner(scope, receive, send)
+            return
+        started = time.perf_counter_ns()
+        status, received, sent = 500, 0, 0
+
+        async def counting_receive():
+            nonlocal received
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+            return message
+
+        async def counting_send(message) -> None:
+            nonlocal status, sent
+            if message["type"] == "http.response.start":
+                status = message["status"]
+            elif message["type"] == "http.response.body":
+                sent += len(message.get("body", b""))
+            await send(message)
+
+        try:
+            await self.inner(scope, counting_receive, counting_send)
+        finally:
+            state = scope.get("state", {})
+            fields = {
+                "method": scope["method"],
+                "path": scope["path"],
+                "status": status,
+                "tier": scope["app"].state.tier,
+                "requestMs": round(_ms(started, time.perf_counter_ns()), 3),
+                "requestBytes": received,
+                "responseBytes": sent,
+                "throwId": state.get("throw_id"),
+                "timings": state.get("timings"),
+            }
+            log.info(
+                "%s %s %d in %.1f ms, request %d B, answer %d B, throw %s",
+                fields["method"], fields["path"], status, fields["requestMs"], received, sent, fields["throwId"],
+                extra={"fields": fields},
+            )
+
+
+class JsonLogFormatter(logging.Formatter):
+    """Formats a log record as one JSON line for Cloud Logging: its severity, its message and its fields."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        entry = {"severity": record.levelname, "message": record.getMessage()}
+        entry.update(getattr(record, "fields", {}))
+        return json.dumps(entry, separators=(",", ":"), default=str)
+
+
 app = FastAPI(title="DiscLab throw API", version=str(API_VERSION))
+app.add_middleware(RequestLog)
 app.state.tier = "edge"
 app.state.save_dir = None
+# The check of a request's sign-in token: None accepts every request, and otherwise it returns the
+# user ID of a valid token and raises cloud.InvalidToken for any other.
+app.state.verify_token = None
 
 
 def recording_file_name(throw_id: str, recording: dict) -> str:
@@ -226,9 +306,44 @@ def save(throw_id: str, recording: dict) -> None:
         log.warning("throw %s not saved: %s", throw_id, error)
 
 
+def unauthorized(request: Request) -> Response | None:
+    """Returns the error answer to a request without a valid sign-in token, or None when it may go on.
+
+    A missing or invalid token answers 401, and a token that can't be checked because the signing
+    certificates can't be fetched answers 503. The user ID of a valid token is stored in the
+    request's state.
+    """
+    verify = request.app.state.verify_token
+    if verify is None:
+        return None
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        return _error(401, None, UNAUTHORIZED, "the request has no Bearer token")
+    from cloud import InvalidToken
+
+    try:
+        request.state.user_id = verify(token.strip())
+    except InvalidToken as error:
+        return _error(401, None, UNAUTHORIZED, f"the token is not valid: {error}")
+    except OSError as error:
+        log.warning("the token of a request could not be checked: %s", error)
+        return _error(503, None, UNAVAILABLE, "the token can't be checked at the moment")
+    return None
+
+
+@app.get(f"/v{API_VERSION}/health")
+async def get_health(request: Request) -> Response:
+    """Answers that the server runs, with the API version and the tier, without a token."""
+    return Response(_json({"apiVersion": API_VERSION, "status": "ok", "tier": request.app.state.tier}),
+                    media_type="application/json")
+
+
 @app.post(f"/v{API_VERSION}/throws")
 async def post_throw(request: Request) -> Response:
     """Computes the throw in the request body and answers with its release, flight and durations."""
+    refused = unauthorized(request)
+    if refused is not None:
+        return refused
     too_large = _error(413, None, BAD_REQUEST, f"the request is larger than {MAX_REQUEST_BYTES} bytes")
     declared = request.headers.get("content-length")
     if declared is not None and declared.isdigit() and int(declared) > MAX_REQUEST_BYTES:
@@ -252,6 +367,7 @@ async def post_throw(request: Request) -> Response:
     except ValidationError as error:
         reasons = "; ".join(f"{'.'.join(str(p) for p in e['loc']) or 'body'}: {e['msg']}" for e in error.errors())
         return _error(400, _throw_id(payload), BAD_REQUEST, reasons)
+    request.state.throw_id = parsed.throwId
     if parsed.throwId != parsed.recording.get("recordingId"):
         return _error(400, parsed.throwId, BAD_REQUEST, "the throw ID is not the recording's recordingId")
 
@@ -281,6 +397,7 @@ async def post_throw(request: Request) -> Response:
         "flightMs": _ms(flight_started, finished),
         "totalMs": _ms(started, finished),
     }
+    request.state.timings = timings
     content = _json(answer(parsed, result, launch, path, request.app.state.tier, timings))
     log.info(
         "throw %s: %.1f m in %.2f s, y %+.1f m; direction %+.1f° vs aim, bank %+.1f° vs grip, launch %+.1f°; "
@@ -341,24 +458,50 @@ def announce(port: int, phone_addresses: list[str], tier: str) -> list[tuple[Zer
     return announcements
 
 
+def configure(args: argparse.Namespace) -> None:
+    """Sets the app's tier, save folder and token check, and the log's format, from the start options.
+
+    The cloud tier checks Firebase ID tokens of args.firebase_project and logs JSON lines; the other
+    tiers check no token and log plain lines. Raises SystemExit for a cloud tier without a project.
+    """
+    app.state.tier = args.tier
+    app.state.save_dir = args.save
+    handler = logging.StreamHandler()
+    if args.tier == CLOUD_TIER:
+        if not args.firebase_project:
+            raise SystemExit("the cloud tier needs --firebase-project or $FIREBASE_PROJECT")
+        import cloud
+
+        app.state.verify_token = cloud.FirebaseVerifier(args.firebase_project)
+        handler.setFormatter(JsonLogFormatter())
+    else:
+        app.state.verify_token = None
+        handler.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
+    logging.basicConfig(level=logging.INFO, handlers=[handler], force=True)
+
+
 def main(argv: list[str] | None = None) -> None:
-    """Serves the API until the process is stopped, and announces it while it runs."""
-    parser = argparse.ArgumentParser(description="Serves DiscLab's throw API on the local network.")
+    """Serves the API until the process is stopped, and announces it on the edge tier while it runs."""
+    parser = argparse.ArgumentParser(description="Serves DiscLab's throw API on the local network or in the cloud.")
     parser.add_argument("--host", default="0.0.0.0", help="the interface to listen on (default: all)")
-    parser.add_argument("--port", type=int, default=8000, help="the port to listen on (default: 8000)")
-    parser.add_argument("--tier", default="edge", help="the tier named in each answer (default: edge)")
+    parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8000")),
+                        help="the port to listen on (default: $PORT or 8000)")
+    parser.add_argument("--tier", default="edge", help="the tier named in each answer: edge or cloud (default: edge)")
     parser.add_argument("--no-announce", dest="announce", action="store_false",
                         help="don't announce the server on the local network")
     parser.add_argument("--save", type=Path, metavar="FOLDER",
                         help="write every recording received in a usable request into FOLDER (default: none)")
+    parser.add_argument("--firebase-project", default=os.environ.get("FIREBASE_PROJECT"), metavar="ID",
+                        help="the Firebase project whose ID tokens the cloud tier accepts (default: $FIREBASE_PROJECT)")
     args = parser.parse_args(argv)
 
     import uvicorn
 
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
-    app.state.tier = args.tier
-    app.state.save_dir = args.save
+    configure(args)
     print(f"DiscLab throw API, version {API_VERSION}, tier {args.tier}", flush=True)
+    if args.tier == CLOUD_TIER:
+        uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+        return
     phone_addresses = addresses() if args.host == "0.0.0.0" else [args.host]
     for address in phone_addresses:
         print(f"  phone address: {address}:{args.port}", flush=True)

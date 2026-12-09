@@ -1,0 +1,3 @@
+# Copy to terraform.tfvars, which git ignores, and fill in the project.
+project_id = "your-project-id"
+# image_tag = "abc1234"

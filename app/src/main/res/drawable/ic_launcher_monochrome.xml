@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="256"
+    android:viewportHeight="256">
+    <!-- Centers the disc and its trails in the icon's safe zone. -->
+    <group
+        android:pivotX="108"
+        android:pivotY="121"
+        android:scaleX="0.84"
+        android:scaleY="0.84"
+        android:translateX="20"
+        android:translateY="7">
+        <path
+            android:pathData="M39,141Q50,132 65,128"
+            android:strokeColor="#FF000000"
+            android:strokeAlpha="1"
+            android:strokeWidth="4"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M26,164Q47,145 76,139"
+            android:strokeColor="#FF000000"
+            android:strokeAlpha="1"
+            android:strokeWidth="4.5"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M54,177Q69,163 86,158"
+            android:strokeColor="#FF000000"
+            android:strokeAlpha="1"
+            android:strokeWidth="3.5"
+            android:strokeLineCap="round" />
+        <group
+            android:pivotX="128"
+            android:pivotY="128"
+            android:rotation="-13">
+            <path
+                android:fillColor="#FF000000"
+                android:fillType="evenOdd"
+                android:pathData="M67,124a61,35 0 1,0 122,0a61,35 0 1,0 -122,0zM76,119a52,27 0 1,0 104,0a52,27 0 1,0 -104,0z" />
+            <path
+                android:fillAlpha="0.55"
+                android:fillColor="#FF000000"
+                android:pathData="M98,117a30,14.8 0 1,0 60,0a30,14.8 0 1,0 -60,0z" />
+        </group>
+    </group>
+</vector>

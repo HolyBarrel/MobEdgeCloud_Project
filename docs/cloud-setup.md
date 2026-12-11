@@ -43,7 +43,7 @@ hash (`$tag = git rev-parse --short HEAD`).
    ```
 2. Build the image in Cloud Build and push it to the registry:
    ```powershell
-   gcloud builds submit backend --config backend/cloudbuild.yaml --region europe-west8 --service-account "projects/$project/serviceAccounts/disclab-build@$project.iam.gserviceaccount.com" --substitutions "_IMAGE=europe-west8-docker.pkg.dev/$project/disclab/server:$tag"
+   gcloud builds submit backend --config backend/cloudbuild.yaml --region europe-west8 --service-account "projects/$project/serviceAccounts/disclab-build@$project.iam.gserviceaccount.com" --gcs-source-staging-dir "gs://$project-build-source/source" --substitutions "_IMAGE=europe-west8-docker.pkg.dev/$project/disclab/server:$tag"
    ```
 3. Put the tag into `infra/terraform.tfvars` as `image_tag = "<tag>"`, then create or update the
    service with that image:
@@ -68,6 +68,23 @@ same script checks a cloud tier on the PC:
 `tools/.venv/Scripts/python backend/server.py --tier cloud --firebase-project $project --port 8001`,
 then `cloud_smoke.py http://127.0.0.1:8001`.
 
+The smoke check also saves its throw's result, saves it again unchanged (200) and with other bytes
+(409), finds it in the list, reads it back, and checks that a second anonymous user gets 404. Run
+against the PC's edge tier, started with
+`tools/.venv/Scripts/python backend/server.py --cloud-url <service URL>`, it checks the same result
+routes passed through the PC: `cloud_smoke.py http://127.0.0.1:8000`.
+
+## Saved results
+
+- The results live in the project's Firestore database `(default)` in `europe-west8`, as documents
+  `users/{uid}/results/{throwId}`: the save body as text, its SHA-256, the creation time and the
+  list's summary fields. The service reaches them through Firestore's REST API as `disclab-run`
+  (`roles/datastore.user`); Firestore's rules refuse every other client, the phone included.
+- The PC keeps no results. Started with `--cloud-url <service URL>` (or `$DISCLAB_CLOUD_URL`), it
+  passes `/v1/results` on to the cloud with the caller's token.
+- Cloud Build's uploads stage their sources in `gs://$project-build-source`, which deletes them after
+  a week; the build account reads that bucket and no other.
+
 ## Logs and cost
 
 - Each request logs one JSON line (see `docs/throw-api.md`):
@@ -88,6 +105,6 @@ After the course, once the evidence is exported:
 terraform -chdir=infra destroy
 ```
 
-This removes the service, the registry with its images, and the service accounts; the APIs stay
-switched on. The project itself, Firebase and the budget are removed by hand in the console, or the
+This removes the service, the registry with its images, the database with its results, the build's
+source bucket and the service accounts; the APIs stay switched on. The project itself, Firebase and the budget are removed by hand in the console, or the
 whole project is shut down with `gcloud projects delete $project`.

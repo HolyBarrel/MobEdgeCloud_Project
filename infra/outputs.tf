@@ -3,6 +3,11 @@ output "image_base" {
   value       = local.image_base
 }
 
+output "build_source_bucket" {
+  description = "The bucket that Cloud Build's uploads stage their sources in."
+  value       = google_storage_bucket.build_source.name
+}
+
 output "build_service_account" {
   description = "The service account that Cloud Build builds the image as."
   value       = google_service_account.build.id

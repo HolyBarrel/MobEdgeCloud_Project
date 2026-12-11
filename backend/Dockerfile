@@ -8,7 +8,7 @@ COPY requirements.txt requirements-cloud.txt ./
 RUN pip install --no-cache-dir -r requirements.txt -r requirements-cloud.txt
 
 COPY disclab ./disclab
-COPY server.py cloud.py ./
+COPY server.py cloud.py results.py ./
 
 RUN useradd --system --no-create-home disclab
 USER disclab

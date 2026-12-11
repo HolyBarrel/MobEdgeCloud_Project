@@ -4,9 +4,12 @@ locals {
   apis = [
     "artifactregistry.googleapis.com",
     "cloudbuild.googleapis.com",
+    "firebaserules.googleapis.com",
+    "firestore.googleapis.com",
     "iam.googleapis.com",
     "logging.googleapis.com",
     "run.googleapis.com",
+    "storage.googleapis.com",
   ]
   image_base = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.disclab.repository_id}/server"
 }
@@ -43,7 +46,7 @@ resource "google_artifact_registry_repository" "disclab" {
   depends_on = [google_project_service.api]
 }
 
-# The identity the service runs as; it holds no roles until the service needs one.
+# The identity the service runs as.
 resource "google_service_account" "run" {
   account_id   = "disclab-run"
   display_name = "DiscLab throw API"
@@ -64,12 +67,90 @@ resource "google_artifact_registry_repository_iam_member" "build_push" {
   member     = "serviceAccount:${google_service_account.build.email}"
 }
 
-# Lets the build write its log and read the uploaded source.
+# Lets the build write its log.
 resource "google_project_iam_member" "build" {
-  for_each = toset(["roles/logging.logWriter", "roles/storage.objectViewer"])
+  for_each = toset(["roles/logging.logWriter"])
   project  = var.project_id
   role     = each.value
   member   = "serviceAccount:${google_service_account.build.email}"
+}
+
+# The bucket of the sources that Cloud Build's uploads stage; it deletes them after a week.
+resource "google_storage_bucket" "build_source" {
+  name                        = "${var.project_id}-build-source"
+  location                    = var.region
+  uniform_bucket_level_access = true
+  force_destroy               = true
+
+  lifecycle_rule {
+    condition {
+      age = 7
+    }
+    action {
+      type = "Delete"
+    }
+  }
+
+  depends_on = [google_project_service.api]
+}
+
+# Lets the build read the uploaded sources, and no other bucket.
+resource "google_storage_bucket_iam_member" "build_source" {
+  bucket = google_storage_bucket.build_source.name
+  role   = "roles/storage.objectViewer"
+  member = "serviceAccount:${google_service_account.build.email}"
+}
+
+# The Firestore database of the saved results, which only the service reaches.
+resource "google_firestore_database" "results" {
+  name                    = "(default)"
+  location_id             = var.region
+  type                    = "FIRESTORE_NATIVE"
+  delete_protection_state = "DELETE_PROTECTION_DISABLED"
+  deletion_policy         = "DELETE"
+  depends_on              = [google_project_service.api]
+}
+
+# Leaves the saved bodies out of Firestore's single-field indexes.
+resource "google_firestore_field" "result_body" {
+  database   = google_firestore_database.results.name
+  collection = "results"
+  field      = "body"
+
+  index_config {}
+}
+
+# Refuses every client of the database; the service's own account isn't bound by these rules.
+resource "google_firebaserules_ruleset" "firestore" {
+  source {
+    files {
+      name    = "firestore.rules"
+      content = <<-EOT
+        rules_version = '2';
+        service cloud.firestore {
+          match /databases/{database}/documents {
+            match /{document=**} {
+              allow read, write: if false;
+            }
+          }
+        }
+      EOT
+    }
+  }
+
+  depends_on = [google_firestore_database.results]
+}
+
+resource "google_firebaserules_release" "firestore" {
+  name         = "cloud.firestore"
+  ruleset_name = "projects/${var.project_id}/rulesets/${google_firebaserules_ruleset.firestore.name}"
+}
+
+# Lets the service read and write the saved results.
+resource "google_project_iam_member" "run_datastore" {
+  project = var.project_id
+  role    = "roles/datastore.user"
+  member  = "serviceAccount:${google_service_account.run.email}"
 }
 
 resource "google_cloud_run_v2_service" "api" {

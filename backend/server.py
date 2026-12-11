@@ -5,7 +5,7 @@ ballistic flight and its own durations. The server keeps no data between request
 
 Usage:
     python backend/server.py [--host HOST] [--port PORT] [--tier TIER] [--no-announce] [--save FOLDER]
-                             [--firebase-project ID]
+                             [--cloud-url URL] [--firebase-project ID]
 
 The host defaults to 0.0.0.0, every network interface, and the port to 8000, or to $PORT when it is
 set. On the edge tier it prints the addresses the phone can use and announces itself on the
@@ -14,7 +14,9 @@ mDNS. With --save it writes every recording it receives in a usable request into
 
 The cloud tier (--tier cloud) announces nothing, writes its log as JSON lines, and answers every
 route but /v1/health only with a Firebase ID token of the project --firebase-project (default:
-$FIREBASE_PROJECT) in the Authorization header.
+$FIREBASE_PROJECT) in the Authorization header. It stores the saved results in that project's
+Firestore database (/v1/results). The edge tier keeps no results: with --cloud-url (default:
+$DISCLAB_CLOUD_URL) it passes the result routes on to the cloud with the caller's token.
 """
 
 from __future__ import annotations
@@ -24,9 +26,12 @@ import asyncio
 import json
 import logging
 import os
+import datetime
 import re
 import socket
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -36,6 +41,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from starlette.datastructures import Headers
 from zeroconf import IPVersion, ServiceInfo, Zeroconf
 
+import results
 from disclab import flight, power, throw
 
 # The version of the API, which is also its path prefix.
@@ -61,6 +67,14 @@ UNAUTHORIZED = "unauthorized"
 UNAVAILABLE = "unavailable"
 # The tier that requires a sign-in token.
 CLOUD_TIER = "cloud"
+# The kinds of rejection of a save under a throw ID that holds another result, of a result that
+# doesn't exist, and of a cloud that the PC can't reach or that doesn't answer in time.
+CONFLICT = "conflict"
+NOT_FOUND = "notFound"
+CLOUD_UNREACHABLE = "cloudUnreachable"
+CLOUD_TIMEOUT = "cloudTimeout"
+# The time in s that the PC waits for the cloud's answer to a request it passes on.
+FORWARD_TIMEOUT_S = 20.0
 # The paths that answer without a sign-in token on the cloud tier.
 PUBLIC_PATHS = frozenset({f"/v{API_VERSION}/health"})
 
@@ -322,6 +336,11 @@ app.add_middleware(TokenCheck)
 app.add_middleware(RequestLog)
 app.state.tier = "edge"
 app.state.save_dir = None
+# The cloud tier's store of saved results; None on the edge tier, which passes the result routes on.
+app.state.results = None
+# The cloud's base URL that the edge tier passes the result routes on to; None without one.
+app.state.cloud_url = None
+app.state.forward_timeout_s = FORWARD_TIMEOUT_S
 # The check of a request's sign-in token: None accepts every request, and otherwise it returns the
 # user ID of a valid token and raises cloud.InvalidToken for any other.
 app.state.verify_token = None
@@ -364,21 +383,26 @@ async def get_health(request: Request) -> Response:
                     media_type="application/json")
 
 
-@app.post(f"/v{API_VERSION}/throws")
-async def post_throw(request: Request) -> Response:
-    """Computes the throw in the request body and answers with its release, flight and durations."""
-    too_large = _error(413, None, BAD_REQUEST, f"the request is larger than {MAX_REQUEST_BYTES} bytes")
+async def read_body(request: Request, limit: int) -> bytes | None:
+    """Returns the request's body, or None once it passes limit bytes, read chunk by chunk."""
     declared = request.headers.get("content-length")
-    if declared is not None and declared.isdigit() and int(declared) > MAX_REQUEST_BYTES:
-        return too_large
-    # Reads the body chunk by chunk and stops once it passes the limit.
+    if declared is not None and declared.isdigit() and int(declared) > limit:
+        return None
     chunks, size = [], 0
     async for chunk in request.stream():
         size += len(chunk)
-        if size > MAX_REQUEST_BYTES:
-            return too_large
+        if size > limit:
+            return None
         chunks.append(chunk)
-    body = b"".join(chunks)
+    return b"".join(chunks)
+
+
+@app.post(f"/v{API_VERSION}/throws")
+async def post_throw(request: Request) -> Response:
+    """Computes the throw in the request body and answers with its release, flight and durations."""
+    body = await read_body(request, MAX_REQUEST_BYTES)
+    if body is None:
+        return _error(413, None, BAD_REQUEST, f"the request is larger than {MAX_REQUEST_BYTES} bytes")
     # The total starts once the whole body has arrived, so it leaves out the network's time.
     started = time.perf_counter_ns()
     try:
@@ -432,6 +456,143 @@ async def post_throw(request: Request) -> Response:
         timings["motionMs"], timings["flightMs"], timings["totalMs"], len(body), len(content),
     )
     return Response(content, media_type="application/json")
+
+
+def _json_answer(value: dict, status: int = 200) -> Response:
+    """Returns value as a JSON answer with the HTTP status status."""
+    return Response(_json(value), status_code=status, media_type="application/json")
+
+
+async def forward(request: Request, body: bytes | None) -> Response:
+    """Passes the request with body on to the cloud with its Authorization header and relays the answer.
+
+    Answers 503 without a cloud address, 502 when the cloud can't be reached and 504 when it
+    doesn't answer within app.state.forward_timeout_s. The PC keeps nothing of the request.
+    """
+    base = request.app.state.cloud_url
+    throw_id = getattr(request.state, "throw_id", None)
+    if not base:
+        return _error(503, throw_id, UNAVAILABLE, "this PC has no cloud address (start it with --cloud-url)")
+    query = f"?{request.url.query}" if request.url.query else ""
+    url = base.rstrip("/") + request.url.path + query
+    headers = {"Content-Type": "application/json"}
+    authorization = request.headers.get("authorization")
+    if authorization:
+        headers["Authorization"] = authorization
+    timeout = request.app.state.forward_timeout_s
+
+    def send() -> tuple[int, bytes, str | None]:
+        outgoing = urllib.request.Request(url, data=body, method=request.method, headers=headers)
+        try:
+            with urllib.request.urlopen(outgoing, timeout=timeout) as answer:
+                return answer.status, answer.read(), answer.headers.get("Content-Type")
+        except urllib.error.HTTPError as error:
+            return error.code, error.read(), error.headers.get("Content-Type")
+
+    started = time.perf_counter_ns()
+    try:
+        status, data, content_type = await asyncio.to_thread(send)
+    except TimeoutError:
+        return _error(504, throw_id, CLOUD_TIMEOUT, f"the cloud didn't answer within {timeout:g} s")
+    except urllib.error.URLError as error:
+        if isinstance(error.reason, TimeoutError):
+            return _error(504, throw_id, CLOUD_TIMEOUT, f"the cloud didn't answer within {timeout:g} s")
+        return _error(502, throw_id, CLOUD_UNREACHABLE, f"the cloud can't be reached: {error.reason}")
+    except OSError as error:
+        return _error(502, throw_id, CLOUD_UNREACHABLE, f"the cloud can't be reached: {error}")
+    request.state.timings = {"forwardMs": _ms(started, time.perf_counter_ns())}
+    return Response(data, status_code=status, media_type=content_type or "application/json")
+
+
+def _store_unavailable(throw_id: str | None, error: OSError) -> Response:
+    """Logs error and returns the answer to a request whose results can't be reached at the moment."""
+    log.warning("the results of a request could not be reached: %s", error)
+    return _error(503, throw_id, UNAVAILABLE, "the results can't be reached at the moment")
+
+
+@app.put(f"/v{API_VERSION}/results/{{throw_id}}")
+async def put_result(throw_id: str, request: Request) -> Response:
+    """Stores the save body of throw_id once for the token's user, or passes it on to the cloud on the PC.
+
+    Answers 200 when the body is stored or was stored already with the same bytes, 409 when another
+    body is stored under throw_id, 400 for a malformed body or another throw ID, and 413 for a body
+    larger than results.MAX_SAVE_BYTES.
+    """
+    request.state.throw_id = throw_id
+    body = await read_body(request, results.MAX_SAVE_BYTES)
+    if body is None:
+        return _error(413, throw_id, BAD_REQUEST, f"the save is larger than {results.MAX_SAVE_BYTES} bytes")
+    store = request.app.state.results
+    if store is None:
+        return await forward(request, body)
+    try:
+        payload = json.loads(body, parse_constant=_reject_constant)
+    except (ValueError, RecursionError) as error:
+        return _error(400, throw_id, BAD_REQUEST, f"the body is not valid JSON: {error}")
+    try:
+        parsed = results.SaveBody.model_validate(payload)
+    except ValidationError as error:
+        reasons = "; ".join(f"{'.'.join(str(p) for p in e['loc']) or 'body'}: {e['msg']}" for e in error.errors())
+        return _error(400, throw_id, BAD_REQUEST, reasons)
+    if parsed.throwId != throw_id:
+        return _error(400, throw_id, BAD_REQUEST, "the body's throwId is not the path's")
+    owner = request.state.user_id
+    record = results.stored_result(body, parsed, datetime.datetime.now(datetime.timezone.utc))
+    started = time.perf_counter_ns()
+    try:
+        created = await asyncio.to_thread(store.create, owner, throw_id, record)
+        stored = record if created else await asyncio.to_thread(store.get, owner, throw_id)
+    except OSError as error:
+        return _store_unavailable(throw_id, error)
+    request.state.timings = {"storeMs": _ms(started, time.perf_counter_ns())}
+    if stored is None:
+        return _error(503, throw_id, UNAVAILABLE, "the result can't be stored at the moment")
+    if stored.sha256 != record.sha256:
+        return _error(409, throw_id, CONFLICT, "another result is stored under this throw ID")
+    return _json_answer({"apiVersion": API_VERSION, "throwId": throw_id, "stored": True, "createdAt": stored.created_at})
+
+
+@app.get(f"/v{API_VERSION}/results")
+async def list_results(request: Request) -> Response:
+    """Answers the token's user's newest results as summaries, or passes the request on to the cloud on the PC.
+
+    The query's limit is 1 to results.MAX_LIST_LIMIT, results.DEFAULT_LIST_LIMIT without one.
+    """
+    store = request.app.state.results
+    if store is None:
+        return await forward(request, None)
+    text = request.query_params.get("limit")
+    limit = int(text) if text is not None and text.isdigit() else (results.DEFAULT_LIST_LIMIT if text is None else 0)
+    if not 1 <= limit <= results.MAX_LIST_LIMIT:
+        return _error(400, None, BAD_REQUEST, f"the limit must be a whole number from 1 to {results.MAX_LIST_LIMIT}")
+    started = time.perf_counter_ns()
+    try:
+        newest = await asyncio.to_thread(store.newest, request.state.user_id, limit)
+    except OSError as error:
+        return _store_unavailable(None, error)
+    request.state.timings = {"storeMs": _ms(started, time.perf_counter_ns())}
+    return _json_answer({"apiVersion": API_VERSION, "results": [stored.summary_json(throw_id) for throw_id, stored in newest]})
+
+
+@app.get(f"/v{API_VERSION}/results/{{throw_id}}")
+async def get_result(throw_id: str, request: Request) -> Response:
+    """Answers the save body stored under throw_id for the token's user, or passes the request on to the cloud on the PC.
+
+    Answers 404 for a result that doesn't exist or belongs to another user.
+    """
+    request.state.throw_id = throw_id
+    store = request.app.state.results
+    if store is None:
+        return await forward(request, None)
+    started = time.perf_counter_ns()
+    try:
+        stored = await asyncio.to_thread(store.get, request.state.user_id, throw_id)
+    except OSError as error:
+        return _store_unavailable(throw_id, error)
+    request.state.timings = {"storeMs": _ms(started, time.perf_counter_ns())}
+    if stored is None:
+        return _error(404, throw_id, NOT_FOUND, "no result is stored under this throw ID")
+    return Response(stored.body.encode("utf-8"), media_type="application/json")
 
 
 def addresses() -> list[str]:
@@ -489,6 +650,8 @@ def configure(args: argparse.Namespace) -> None:
     """
     app.state.tier = args.tier
     app.state.save_dir = args.save
+    app.state.results = None
+    app.state.cloud_url = getattr(args, "cloud_url", None)
     handler = logging.StreamHandler()
     if args.tier == CLOUD_TIER:
         if not args.firebase_project:
@@ -496,6 +659,8 @@ def configure(args: argparse.Namespace) -> None:
         import cloud
 
         app.state.verify_token = cloud.FirebaseVerifier(args.firebase_project)
+        app.state.results = results.FirestoreResultStore(args.firebase_project)
+        app.state.cloud_url = None
         handler.setFormatter(JsonLogFormatter())
     else:
         app.state.verify_token = None
@@ -514,6 +679,8 @@ def main(argv: list[str] | None = None) -> None:
                         help="don't announce the server on the local network")
     parser.add_argument("--save", type=Path, metavar="FOLDER",
                         help="write every recording received in a usable request into FOLDER (default: none)")
+    parser.add_argument("--cloud-url", default=os.environ.get("DISCLAB_CLOUD_URL"), metavar="URL",
+                        help="the cloud tier that the edge tier passes the result routes on to (default: $DISCLAB_CLOUD_URL)")
     parser.add_argument("--firebase-project", default=os.environ.get("FIREBASE_PROJECT"), metavar="ID",
                         help="the Firebase project whose ID tokens the cloud tier accepts (default: $FIREBASE_PROJECT)")
     args = parser.parse_args(argv)
@@ -530,6 +697,8 @@ def main(argv: list[str] | None = None) -> None:
         print(f"  phone address: {address}:{args.port}", flush=True)
     if args.save is not None:
         print(f"  saving each recording received into {args.save}", flush=True)
+    if args.cloud_url:
+        print("  passing the result routes on to the cloud", flush=True)
     local = [a for a in phone_addresses if not a.startswith("127.")]
     announcements = announce(args.port, local, args.tier) if args.announce else []
     try:

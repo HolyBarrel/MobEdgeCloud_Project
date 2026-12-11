@@ -2,7 +2,10 @@
 
 It signs in a new anonymous user through Firebase Auth's REST API and renews its ID token with the
 body the app sends, then checks that GET /v1/health answers, that a mock throw without a token is
-refused with 401, and that the same throw with the renewed ID token is computed with tier "cloud". It prints each step's status and time, and exits with
+refused with 401 (computed on the edge tier, which needs none), and that the same throw with the
+renewed ID token is computed. Then it saves that throw's result, saves it again unchanged and with
+other bytes (409), finds it in the list, reads it back, and checks that a second anonymous user
+gets 404 for it. On the edge tier the result routes pass through the PC to its --cloud-url. It prints each step's status and time, and exits with
 1 when a check fails.
 
 Usage:
@@ -107,20 +110,61 @@ def main(argv: list[str] | None = None) -> int:
     if not token:
         return 1
     status, answer, ms = call("GET", f"{base}/v1/health")
-    check("health", status == 200 and answer.get("status") == "ok", status, ms, f"tier {answer.get('tier')}")
+    tier = answer.get("tier")
+    check("health", status == 200 and answer.get("status") == "ok", status, ms, f"tier {tier}")
     body = throw_request()
     status, answer, ms = call("POST", f"{base}/v1/throws", body)
-    check("throw without a token", status == 401, status, ms, (answer.get("error") or {}).get("kind", ""))
+    expected = 200 if tier == "edge" else 401
+    check("throw without a token", status == expected, status, ms, (answer.get("error") or {}).get("kind", ""))
     status, answer, ms = call("POST", f"{base}/v1/throws", body, token)
     flight = answer.get("flight") or {}
     check(
         "throw with the renewed token",
-        status == 200 and answer.get("tier") == "cloud",
+        status == 200 and answer.get("tier") == tier,
         status,
         ms,
         f"tier {answer.get('tier')}, {flight.get('distanceM', 0):.1f} m, backend {answer.get('timings', {}).get('totalMs', 0):.1f} ms",
     )
+    if status != 200:
+        return 1
+    throw_id = body["throwId"]
+    save = save_body(throw_id, answer, tier)
+    url = f"{base}/v1/results/{throw_id}"
+    status, stored, ms = call("PUT", url, save, token)
+    check("save", status == 200 and stored.get("stored") is True, status, ms)
+    status, _, ms = call("PUT", url, save, token)
+    check("the same save again", status == 200, status, ms)
+    other = {**save, "client": {**save["client"], "roundTripMs": save["client"]["roundTripMs"] + 1}}
+    status, refused, ms = call("PUT", url, other, token)
+    check("another save under that throw", status == 409, status, ms, (refused.get("error") or {}).get("kind", ""))
+    status, listed, ms = call("GET", f"{base}/v1/results?limit=5", token=token)
+    ids = [row.get("throwId") for row in listed.get("results", [])]
+    check("the list", status == 200 and throw_id in ids, status, ms, f"{len(ids)} result(s)")
+    status, read, ms = call("GET", url, token=token)
+    check("the read-back", status == 200 and read == save, status, ms)
+    status, second, _ = call("POST", SIGN_UP_URL.format(key=key), {"returnSecureToken": True})
+    status, _, ms = call("GET", url, token=second.get("idToken"))
+    check("another user's read", status == 404, status, ms)
     return 1 if failures else 0
+
+
+def save_body(throw_id: str, answer: dict, tier: str) -> dict:
+    """Returns the save body of the computed answer answer of throw_id, as the app builds it."""
+    return {
+        "throwId": throw_id,
+        "sessionId": "cloud-smoke",
+        "mode": "range",
+        "powerMode": "enhanced",
+        "client": {
+            "appVersion": "smoke",
+            "route": tier,
+            "roundTripMs": 1.0,
+            "releaseToResultMs": None,
+            "requestBytes": 1,
+            "responseBytes": 1,
+        },
+        "result": answer,
+    }
 
 
 if __name__ == "__main__":

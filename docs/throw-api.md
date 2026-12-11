@@ -200,6 +200,42 @@ clipped throw, and it counts:
 For every throw, a phone that doesn't rest during the hold may have rested in the 500 ms before the
 press, and that rest is used. An unclipped throw without any rest is refused.
 
+## Saved results
+
+The cloud keeps each accepted throw's result once per player; the PC passes these routes on to the
+cloud (started with `--cloud-url`) with the caller's token and keeps nothing. Every route needs the
+token, and the owner is always the token's user.
+
+| Route | Answer |
+|---|---|
+| `PUT /v1/results/{throwId}` | Stores the save body below. 200 `{"apiVersion": 1, "throwId": …, "stored": true, "createdAt": …}` when it is stored or was stored already with the same bytes; 409 `conflict` when other bytes are stored under the throw ID; 400 `badRequest` for a malformed body or a `throwId` that isn't the path's; 413 above 256 000 bytes. |
+| `GET /v1/results?limit=N` | `{"apiVersion": 1, "results": [...]}`, the owner's newest N results (1 to 50, 20 without a limit), the newest first, each as `throwId`, `sessionId`, `mode`, `powerMode`, `tier`, `distanceM`, `flightTimeS` and `createdAt` (UTC, ISO 8601). 400 for another limit. |
+| `GET /v1/results/{throwId}` | The save body exactly as it was stored; 404 `notFound` for a result that doesn't exist or belongs to another player. |
+
+The save body, which the phone freezes as bytes and sends again unchanged until it is stored:
+
+```json
+{
+  "throwId": "3f2a9c1e-5b7d-4e0a-9c1f-2d6b8a4e7f10",
+  "sessionId": "9d0e4a52-1c3b-4f6a-8e7d-5b2a1c0f9e88",
+  "mode": "range",
+  "powerMode": "enhanced",
+  "client": {
+    "appVersion": "0.4.0", "route": "edge", "roundTripMs": 41.2,
+    "releaseToResultMs": 512.0, "requestBytes": 47240, "responseBytes": 6380
+  },
+  "result": { "…": "the answer of POST /v1/throws, unchanged" }
+}
+```
+
+- `mode` is `range`; `powerMode` is `enhanced` or `realistic`; `client.route` is `edge` or `cloud`,
+  the route that computed the throw; `releaseToResultMs` may be null. The times are in ms on the
+  phone's monotonic clock and the sizes in bytes.
+- `result` must be a computed answer of API version 1 with a `tier` and the flight's `distanceM` and
+  `flightTimeS`. Nothing checks that the throw was really thrown.
+- Each result route logs `storeMs`, the time of its Firestore requests, and on the PC `forwardMs`, the
+  time until the cloud's answer.
+
 ## Errors
 
 An error answer has the throw ID when the request had a usable one, and the error's kind and
@@ -217,6 +253,11 @@ reason:
 |---|---|---|
 | 401 | `unauthorized` | Cloud tier only: the request has no Bearer token, or the token is malformed, expired, signed by another key, or issued for another project. |
 | 503 | `unavailable` | Cloud tier only: the token can't be checked, because Google's signing certificates can't be fetched or read. |
+| 409 | `conflict` | Saved results: other bytes are stored under this throw ID. |
+| 404 | `notFound` | Saved results: no result of this player is stored under this throw ID. |
+| 503 | `unavailable` | Saved results: Firestore can't be reached, or the PC has no cloud address. |
+| 502 | `cloudUnreachable` | Saved results on the PC: the cloud can't be reached. |
+| 504 | `cloudTimeout` | Saved results on the PC: the cloud didn't answer within 20 s. |
 | 400 | `badRequest` | The body breaks this format: not JSON, a missing or unknown field, a value out of range, unusable knots, or a throw ID that isn't the recording's `recordingId`. |
 | 413 | `badRequest` | The body is larger than 2 000 000 bytes. |
 | 422 | `invalidRecording` | The recording breaks its format. |

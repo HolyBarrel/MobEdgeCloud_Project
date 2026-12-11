@@ -8,6 +8,9 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -52,6 +55,8 @@ import sapienz.allison.disclab.network.SignInRefused
 import sapienz.allison.disclab.network.SignInUnavailable
 import sapienz.allison.disclab.network.ThrowApi
 import sapienz.allison.disclab.range.ModeStats
+import sapienz.allison.disclab.saves.SaveState
+import sapienz.allison.disclab.saves.StoredSave
 import sapienz.allison.disclab.settings.RangeSettings
 import sapienz.allison.disclab.settings.SpeedUnit
 import java.io.IOException
@@ -82,6 +87,7 @@ class MainViewModelTest {
         haptics: FakeHaptics = FakeHaptics(),
         cloud: CloudConfig? = null,
         tokens: FakeTokens? = null,
+        saveStore: FakeSaveStore? = null,
     ) = MainViewModel(
         recorder = recorder,
         store = store,
@@ -94,6 +100,8 @@ class MainViewModelTest {
         elapsedRealtimeNs = clockNs,
         cloud = cloud,
         tokens = tokens,
+        saveStore = saveStore,
+        sessionId = "session-1",
         newRecordingId = newRecordingId,
         wallClockMs = { 0L },
         ioDispatcher = UnconfinedTestDispatcher(),
@@ -1055,6 +1063,107 @@ class MainViewModelTest {
             advanceUntilIdle()
             assertEquals("$status", 2, client.requests.size)
         }
+    }
+
+    @Test
+    fun aComputedCaptureIsSavedOnceOnTheEdgeRouteWithASignInAndItsAnswerVerbatim() = runTest {
+        val client = FakeThrowClient()
+        val tokens = FakeTokens()
+        val saves = FakeSaveStore()
+        val viewModel = viewModel(recorderWithSamples(), settings = FakeSettings(edge), client = client, cloud = cloud, tokens = tokens, saveStore = saves)
+        runCurrent()
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        assertNull(client.requests[0].token)
+
+        client.answer(0, 200, computedAnswer("mock-id"))
+        advanceUntilIdle()
+
+        val save = client.requests[1]
+        assertEquals("PUT", save.method)
+        assertEquals("http://10.0.2.2:8000/v1/results/mock-id", save.url)
+        assertEquals("token-1", save.token)
+        assertEquals(listOf(false), tokens.calls)
+        assertEquals(listOf("mock-id"), saves.saves.keys.toList())
+        val body = Json.parseToJsonElement(save.body.decodeToString()).jsonObject
+        assertEquals(Json.parseToJsonElement(computedAnswer("mock-id")), body["result"])
+        assertTrue(save.body.decodeToString().endsWith(",\"result\":${computedAnswer("mock-id")}}"))
+        assertEquals("session-1", body["sessionId"]!!.jsonPrimitive.content)
+        val figures = body["client"]!!.jsonObject
+        assertEquals("edge", figures["route"]!!.jsonPrimitive.content)
+        assertEquals("${client.requests[0].body.size}", figures["requestBytes"]!!.jsonPrimitive.content)
+        assertEquals(SaveState.Saving, viewModel.uiState.value.saves.states["mock-id"])
+
+        client.answer(1, 200, "{}")
+        advanceUntilIdle()
+        assertTrue(saves.saves.isEmpty())
+        assertTrue(viewModel.uiState.value.saves.states["mock-id"] is SaveState.Saved)
+
+        viewModel.onPlaybackOpen()
+        viewModel.onPlaybackClose()
+        advanceUntilIdle()
+        assertEquals(2, client.requests.size)
+    }
+
+    @Test
+    fun aThrowSentFromAFileIsNeverSaved() = runTest {
+        val client = FakeThrowClient()
+        val json = RecordingJson.encode(mockRecording(mockSensors(), emptyList()).copy(recordingId = "file-id"))
+        val saves = FakeSaveStore()
+        val viewModel = viewModel(
+            store = FakeStore().apply { newestJson = json },
+            settings = FakeSettings(edge),
+            client = client,
+            cloud = cloud,
+            tokens = FakeTokens(),
+            saveStore = saves,
+        )
+        runCurrent()
+        viewModel.onExportEnabledChange(true)
+        viewModel.onSendNewestExport()
+        advanceUntilIdle()
+
+        client.answer(0, 200, computedAnswer("file-id"))
+        advanceUntilIdle()
+
+        assertTrue(viewModel.send is SendState.Computed)
+        assertEquals(1, client.requests.size)
+        assertTrue(saves.puts.isEmpty())
+    }
+
+    @Test
+    fun keptSavesAreSentWhenTheAppStartsAndAgainOnRetry() = runTest {
+        val client = FakeThrowClient()
+        val saves = FakeSaveStore(listOf(StoredSave("old-id", "{\"throwId\":\"old-id\"}", queuedAtMs = 1)))
+        val viewModel = viewModel(settings = cloudSettings(), client = client, cloud = cloud, tokens = FakeTokens(), saveStore = saves)
+        runCurrent()
+
+        assertEquals("https://disclab-api.example.run.app/v1/results/old-id", client.requests.single().url)
+        client.fail(0, IOException("offline"))
+        advanceUntilIdle()
+        assertEquals(1, viewModel.uiState.value.saves.pending)
+
+        viewModel.onRetrySaves()
+        advanceUntilIdle()
+        client.answer(1, 200, "{}")
+        advanceUntilIdle()
+
+        assertEquals(0, viewModel.uiState.value.saves.pending)
+        assertTrue(saves.saves.isEmpty())
+    }
+
+    @Test
+    fun withoutAStoreOrASignInNothingIsSaved() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = viewModel(recorderWithSamples(), settings = FakeSettings(edge), client = client, saveStore = FakeSaveStore())
+        runCurrent()
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        client.answer(0, 200, computedAnswer("mock-id"))
+        advanceUntilIdle()
+
+        assertEquals(1, client.requests.size)
+        assertTrue(viewModel.uiState.value.saves.states.isEmpty())
     }
 
     @Test

@@ -59,6 +59,20 @@
     <string name="settings_route_cloud_detail">Google Cloud, with an anonymous sign-in</string>
     <string name="settings_route_cloud_missing">Not in this build: it has no cloud address</string>
     <string name="sheet_tier">Computed on</string>
+    <string name="save_saving">Saving the result…</string>
+    <string name="save_saved">Saved in the cloud in %1$.0f ms</string>
+    <string name="save_pending">Save pending: %1$s</string>
+    <string name="save_waiting">waiting to be sent</string>
+    <string name="save_failed">Save failed: %1$s</string>
+    <string name="saves_retry">Retry saves</string>
+    <plurals name="saves_pending">
+        <item quantity="one">%d save waits on the phone</item>
+        <item quantity="other">%d saves wait on the phone</item>
+    </plurals>
+    <plurals name="saves_failed">
+        <item quantity="one">%d save was refused and isn\'t sent again</item>
+        <item quantity="other">%d saves were refused and aren\'t sent again</item>
+    </plurals>
     <string name="edge_address_label">Address (host:port)</string>
     <string name="edge_address_example">192.168.1.20:8000</string>
     <string name="edge_save">Save</string>

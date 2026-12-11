@@ -49,11 +49,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import sapienz.allison.disclab.R
+import sapienz.allison.disclab.saveText
+import sapienz.allison.disclab.saves.SaveState
 import sapienz.allison.disclab.SendState
 import sapienz.allison.disclab.settings.SpeedUnit
 
 /**
- * Full-screen top-down playback of the computed throw [computed] on the range, with the session's
+ * Full-screen top-down playback of the computed throw [computed] on the range, with its [save] state and the session's
  * statistics [stats] of its power mode, speeds in [unit], and the trail drawn while [showTrail].
  * A tap on the range, Play or Replay flies the disc from the
  * release in real time by the trajectory's sample times and draws its path; after the landing the
@@ -65,6 +67,7 @@ import sapienz.allison.disclab.settings.SpeedUnit
 @Composable
 fun PlaybackScreen(
     computed: SendState.Computed,
+    save: SaveState?,
     stats: ModeStats,
     unit: SpeedUnit,
     showTrail: Boolean,
@@ -167,6 +170,7 @@ fun PlaybackScreen(
                     flying -> stringResource(R.string.playback_flying, timeS, trajectory.positionAt(timeS).zM)
                     else -> stringResource(R.string.playback_hint)
                 },
+                save = save?.let { saveText(it) }.orEmpty(),
                 stats = stats,
                 mode = mode,
                 landed = landed,

@@ -9,6 +9,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -55,7 +56,12 @@ import sapienz.allison.disclab.network.TokenSource
 import sapienz.allison.disclab.network.ThrowApi
 import sapienz.allison.disclab.network.ThrowClient
 import sapienz.allison.disclab.network.ThrowResult
+import sapienz.allison.disclab.network.ResultsApi
+import sapienz.allison.disclab.network.SaveClient
 import sapienz.allison.disclab.range.RangeStats
+import sapienz.allison.disclab.saves.SaveQueue
+import sapienz.allison.disclab.saves.SaveStore
+import sapienz.allison.disclab.saves.SaveSummary
 import sapienz.allison.disclab.settings.RangeSettings
 import sapienz.allison.disclab.settings.SettingsStore
 import java.io.IOException
@@ -106,6 +112,8 @@ data class MainUiState(
     val cloudHost: String? = null,
     /** The Firebase user of the player's sign-in; null before the first. */
     val signedInAs: String? = null,
+    /** The saves of the computed throws, and how many wait on the phone or failed. */
+    val saves: SaveSummary = SaveSummary(),
 )
 
 /** Progress or result of a search for the edge PC on the local network. */
@@ -175,7 +183,9 @@ sealed interface ExportStatus {
  * Runs [CaptureMachine] on incoming events, drives [recorder], builds a [ThrowRecording] for each
  * captured throw, exports it to [store] on request, sends it through [throwClient] in the saved
  * power mode by the saved route: to the edge PC whose address [settings] holds, or to [cloud] with
- * [tokens]' sign-in token, renewed once after a 401. It searches for the edge PC with
+ * [tokens]' sign-in token, renewed once after a 401. With [saveStore] and [tokens], each fresh
+ * capture's computed answer is saved in the cloud by the route in force, kept in [saveStore] until
+ * it is delivered, with the session's ID [sessionId]. It searches for the edge PC with
  * [edgeFinder] at the start and on request, runs the calibration steps and the aim readout on
  * [recorder]'s orientation samples and publishes [uiState]. While the saved settings allow it,
  * [haptics] confirm each recorded release and each computed result.
@@ -197,6 +207,8 @@ class MainViewModel(
     private val elapsedRealtimeNs: () -> Long,
     private val cloud: CloudConfig? = null,
     private val tokens: TokenSource? = null,
+    private val saveStore: SaveStore? = null,
+    private val sessionId: String = UUID.randomUUID().toString(),
     private val newRecordingId: () -> String = { UUID.randomUUID().toString() },
     private val wallClockMs: () -> Long = System::currentTimeMillis,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -211,6 +223,13 @@ class MainViewModel(
 
     /** Current screen state. */
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
+
+    /** The delivery of the saves; null without a store or a sign-in. */
+    private val saves: SaveQueue? = if (saveStore != null && tokens != null) {
+        SaveQueue(saveStore, throwClient, tokens, ::saveTarget, elapsedRealtimeNs, wallClockMs, viewModelScope, ioDispatcher)
+    } else {
+        null
+    }
 
     /** Recording of the last captured throw; null before the first one and after a cancel. */
     var lastRecording: ThrowRecording? = null
@@ -266,6 +285,10 @@ class MainViewModel(
         }
         viewModelScope.launch {
             settings.rangeSettings.collect { saved -> _uiState.update { it.copy(rangeSettings = saved) } }
+        }
+        saves?.let { queue ->
+            viewModelScope.launch { queue.summary.collect { summary -> _uiState.update { it.copy(saves = summary) } } }
+            queue.deliver()
         }
         onFindEdge()
     }
@@ -369,6 +392,11 @@ class MainViewModel(
     fun onNextThrow() {
         onPlaybackClose()
         handle(CaptureEvent.Arm)
+    }
+
+    /** Sends the saves that wait on the phone again, by the route in force. */
+    fun onRetrySaves() {
+        saves?.deliver()
     }
 
     /** Sends the request of the throw sent last again by its own route when its failure allows it ([SendState.Failed.canSendAgain]); does nothing otherwise. */
@@ -636,6 +664,7 @@ class MainViewModel(
         sentThrow = request
         _uiState.update { it.copy(send = SendState.Sending(request.throwId, target.label)) }
         sendJob = viewModelScope.launch {
+            var answerJson: String? = null
             val state = try {
                 var token = tokenFor(request.route, renew = false)
                 var startNs = elapsedRealtimeNs()
@@ -647,6 +676,7 @@ class MainViewModel(
                 }
                 val resultNs = elapsedRealtimeNs()
                 val text = reply.body.decodeToString()
+                answerJson = text
                 val answer = ThrowApi.decode(reply.status, text, request.throwId)
                 if (reply.status in RETRYABLE_STATUSES) {
                     val reason = if (answer is Answer.Refused) "${answer.kind}: ${answer.reason}" else text.trim().take(QUOTED_CHARS)
@@ -677,7 +707,29 @@ class MainViewModel(
             if (sentThrow !== request) return@launch
             _uiState.update { it.copy(send = state, stats = it.stats.counting(state)) }
             if (state is SendState.Computed && _uiState.value.rangeSettings.haptics) haptics.resultReady()
+            if (state is SendState.Computed && request.releaseTimeNs != null && answerJson != null) save(request, state, answerJson)
         }
+    }
+
+    /** Saves the computed throw [computed] of [request] with the throw API's answer [answerJson] verbatim. */
+    private fun save(request: FrozenThrow, computed: SendState.Computed, answerJson: String) {
+        val queue = saves ?: return
+        val timings = computed.timings
+        val client = SaveClient(
+            appVersion = app.versionName,
+            route = request.route,
+            roundTripMs = timings.roundTripMs,
+            releaseToResultMs = timings.releaseToResultMs,
+            requestBytes = timings.requestBytes,
+            responseBytes = timings.responseBytes,
+        )
+        queue.enqueue(request.throwId, ResultsApi.saveBody(request.throwId, sessionId, request.mode, client, answerJson))
+    }
+
+    /** Returns the base URL of the results routes by the saved route: the edge PC's saved address, or the cloud; null without one. */
+    private suspend fun saveTarget(): String? = when (settings.rangeSettings.first().route) {
+        Route.EDGE -> EdgeAddress.parse(settings.edgeAddress.first())?.baseUrl
+        Route.CLOUD -> cloud?.baseUrl
     }
 
     /** Returns these statistics with [state] counted when it is a computed throw. */

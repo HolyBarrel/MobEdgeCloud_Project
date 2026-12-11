@@ -26,8 +26,8 @@ class OkHttpThrowClient : ThrowClient {
         .callTimeout(CALL_TIMEOUT_S, TimeUnit.SECONDS)
         .build()
 
-    override suspend fun post(url: String, body: ByteArray, token: String?): HttpReply {
-        val request = Request.Builder().url(url).post(body.toRequestBody(JSON))
+    override suspend fun send(method: String, url: String, body: ByteArray?, token: String?): HttpReply {
+        val request = Request.Builder().url(url).method(method, body?.toRequestBody(JSON))
             .apply { if (token != null) header("Authorization", "Bearer $token") }
             .build()
         val call = client.newCall(request)

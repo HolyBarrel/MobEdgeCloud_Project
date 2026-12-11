@@ -211,20 +211,27 @@ private data class ErrorDetails(val kind: String, val reason: String)
 /** The HTTP answer to a request: its [status] code and its [body] as received. */
 class HttpReply(val status: Int, val body: ByteArray)
 
-/** Sends JSON requests over HTTP: the throws and the sign-in. */
+/** Sends JSON requests over HTTP: the throws, the saves, the reads and the sign-in. */
 fun interface ThrowClient {
     /**
-     * Posts the JSON [body] to [url], with [token] as its Bearer token when it isn't null, and
-     * returns the answer; throws [IOException] when the connection fails or times out, and
-     * [IllegalArgumentException] when [url] is not an HTTP URL.
+     * Sends a request with the HTTP [method] to [url], with the JSON [body] when it isn't null and
+     * [token] as its Bearer token when it isn't null, and returns the answer; throws [IOException]
+     * when the connection fails or times out, and [IllegalArgumentException] when [url] is not an
+     * HTTP URL.
      */
-    suspend fun post(url: String, body: ByteArray, token: String?): HttpReply
+    suspend fun send(method: String, url: String, body: ByteArray?, token: String?): HttpReply
+
+    /** Posts the JSON [body] to [url], as [send] does. */
+    suspend fun post(url: String, body: ByteArray, token: String?): HttpReply = send("POST", url, body, token)
 }
 
 /** The edge PC's [host] and [port]. */
 data class EdgeAddress(val host: String, val port: Int) {
     /** URL of the throw endpoint. */
-    val throwsUrl: String get() = "http://$host:$port${ThrowApi.PATH}"
+    val throwsUrl: String get() = "$baseUrl${ThrowApi.PATH}"
+
+    /** URL of the server, "http://host:port". */
+    val baseUrl: String get() = "http://$host:$port"
 
     /** Returns the address as "host:port". */
     override fun toString() = "$host:$port"

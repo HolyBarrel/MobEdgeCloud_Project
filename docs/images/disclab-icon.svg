@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <title>DiscLab sleek driver disc icon</title>
+  <defs>
+    <linearGradient id="body" x1="76" y1="74" x2="181" y2="166" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F6FBFF"/>
+      <stop offset="0.58" stop-color="#DCE8F0"/>
+      <stop offset="1" stop-color="#B7C7D3"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="77" y1="93" x2="180" y2="151" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7EE6EA"/>
+      <stop offset="0.45" stop-color="#31C7D3"/>
+      <stop offset="1" stop-color="#0F8298"/>
+    </linearGradient>
+    <linearGradient id="shadow" x1="102" y1="125" x2="199" y2="184" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0A2430" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#0A2430" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="softGlow" x="54" y="58" width="142" height="122" filterUnits="userSpaceOnUse">
+      <feGaussianBlur stdDeviation="6" result="blur"/>
+      <feColorMatrix in="blur" type="matrix" values="0 0 0 0 0.19 0 0 0 0 0.78 0 0 0 0 0.83 0 0 0 0.22 0"/>
+    </filter>
+  </defs>
+
+  <!-- Three staggered, streamlined motion trails -->
+  <path d="M39 141 Q50 132 65 128" stroke="#22C7D6" stroke-opacity="0.48" stroke-width="4" stroke-linecap="round"/>
+  <path d="M26 164 Q47 145 76 139" stroke="#22C7D6" stroke-opacity="0.68" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M54 177 Q69 163 86 158" stroke="#22C7D6" stroke-opacity="0.36" stroke-width="3.5" stroke-linecap="round"/>
+
+  <!-- subtle glow -->
+  <ellipse cx="126" cy="118" rx="56" ry="36" transform="rotate(-13 126 118)" fill="#67E9F0" opacity="0.16" filter="url(#softGlow)"/>
+
+  <g transform="rotate(-13 128 128)">
+    <!-- underside / aerodynamic thickness -->
+    <ellipse cx="132" cy="134" rx="58" ry="34" fill="url(#shadow)"/>
+
+    <!-- outer rim / driver wing -->
+    <ellipse cx="128" cy="124" rx="61" ry="35" fill="url(#rim)"/>
+    <ellipse cx="128" cy="119" rx="52" ry="27" fill="url(#body)"/>
+
+    <!-- flight plate details -->
+    <ellipse cx="128" cy="117" rx="30" ry="14.8" fill="#EEF6FB" fill-opacity="0.96"/>
+    <ellipse cx="128" cy="117" rx="23" ry="10.6" fill="#F9FCFE"/>
+
+    <!-- highlight -->
+    <path d="M90 106C103 96 122 91 143 92" stroke="#FFFFFF" stroke-opacity="0.7" stroke-width="5" stroke-linecap="round"/>
+
+    <!-- crisp contour -->
+    <ellipse cx="128" cy="124" rx="61" ry="35" stroke="#0D4355" stroke-opacity="0.14" stroke-width="2"/>
+    <ellipse cx="128" cy="119" rx="52" ry="27" stroke="#0D4355" stroke-opacity="0.10" stroke-width="1.5"/>
+  </g>
+</svg>

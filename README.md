@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/images/disclab-icon.svg" width="160" alt="The DiscLab icon: a driver disc in flight"></p>
+
 # DiscLab
 
 **A Motion-Based Disc Golf Training Simulator**

@@ -27,6 +27,7 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
   - A real gesture was exported and inspected. Repeated keys, release timing and interruptions were checked on the developer's phone, except the notification shade (see "Controller and calibration").
 - **Stage 2 (Controller feasibility)** is done and released as **v0.2.0** (5 Dec 2026), through #44–#51 and #53 of the "Stage 2: Controller feasibility" milestone and pull request #52. The closed issues hold the per-issue verification details; "Stage 2 results" below keeps the figures an agent needs.
 - **Stage 3 (Driving range)** is done and released as **v0.3.0** (7 Dec 2026), through #56–#58, #60–#65 and #68–#71 of the "Stage 3: Driving range" milestone and pull request #59, in three batches that each ended in a phone session. The closed issues hold the per-issue verification details; "Stage 3 results" below keeps what an agent needs.
+- **v0.3.1** adds the app icon (`docs/images/disclab-icon.svg`, the developer's design, shown in the README), as the adaptive launcher icon and a short launch screen.
 - **Later, in no stage yet:**
   - #67, the design revision. It covers the release-speed card's size and look, the result sheet's details, the flight path's look, and where #66 goes. Design comes after the main components (the developer, 7 Dec 2026). One thing seen on the emulator: a flight far to one side is fitted by the canvas's width, which leaves most of its height empty.
   - #66, a live view of the disc's tilt and spin in the playback's upper right.
@@ -146,6 +147,7 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - CameraX is 1.6.2 (`camera-camera2`, `camera-lifecycle`, `camera-compose`): the newest release whose `camera-compose` needs no Compose UI newer than the Compose BOM's 1.10. CameraX 1.7 needs Compose UI 1.11, so bump CameraX together with the Compose BOM.
   - DataStore Preferences is 1.3.0, which needs kotlinx-coroutines 1.9.0, as Lifecycle does.
   - OkHttp is 5.5.1, the newest release whose dependencies (Okio 3.18, androidx.annotation 1.10, androidx.startup 1.2) need no Kotlin newer than 2.2.
+  - Core SplashScreen is 1.2.0 (`androidx.core:core-splashscreen`), whose Kotlin standard library (2.0.21) is older than the project's Kotlin.
 - Kotlin uses AGP 9's built-in support. Only `com.android.application`, `org.jetbrains.kotlin.plugin.compose` and `org.jetbrains.kotlin.plugin.serialization` are applied; don't add `org.jetbrains.kotlin.android`.
 - R8 keep rules go in `app/src/main/keepRules/`; there is no `proguard-rules.pro`. Optimization is enabled for release builds, and the Gradle configuration cache is on.
 - Don't migrate or upgrade the generated setup unless a feature needs it. When a stage needs a library, pick a compatible version from the official docs. Don't add dependencies for deferred features.
@@ -160,6 +162,7 @@ The host is Windows. Use `gradlew.bat` in PowerShell or cmd, and `./gradlew` in 
   - Pure functions hold the game rules and coordinate transforms.
 - Use unidirectional data flow. Keep high-frequency raw sensor samples out of UI state.
 - Each full-screen composable sits in a `Surface` or a `Scaffold`, which gives its text the theme's color. A screen that draws its own background leaves plain text black, which the developer's phone, set to a dark theme, can't show.
+- **App icon and launch screen:** `drawable/ic_launcher_foreground.xml` is the icon's disc and trails as a vector (the SVG's shapes and gradients without its faint blurred glow, scaled into the adaptive icon's safe zone), on the navy gradient of `ic_launcher_background.xml`; `ic_launcher_monochrome.xml` is the themed-icon silhouette. `mipmap-anydpi` serves every density, so there are no bitmaps. `MainActivity` runs `installSplashScreen()` before `super.onCreate`, under `Theme.DiscLab.Starting`, which shows the disc on `splash_background` until the first frame and then switches to `Theme.DiscLab`, also on Android 10.
 - Use one app module with ordinary packages. Add repositories, interfaces, DI or more modules only when a working feature needs them. Don't create empty packages, speculative layers or full Clean Architecture.
 - Gameplay is an explicit finite-state machine: a sealed class or enum plus transition logic, not one class per state. The phases are calibration → ready → recording → processing → awaiting playback → playback → result → completed, with cancel and retry handling. Only one throw can be active at a time.
 

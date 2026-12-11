@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
@@ -59,13 +60,16 @@ import sapienz.allison.disclab.capture.SensorInfo
 import sapienz.allison.disclab.capture.StreamSummary
 import sapienz.allison.disclab.capture.ThrowOutcome
 import sapienz.allison.disclab.network.EdgeAddress
+import sapienz.allison.disclab.network.Route
+import sapienz.allison.disclab.saves.SaveState
+import sapienz.allison.disclab.saves.SaveSummary
 import sapienz.allison.disclab.network.ThrowApi
 import sapienz.allison.disclab.ui.theme.DiscLabTheme
 import kotlin.math.abs
 
 /**
  * Renders [state] and forwards button taps to [onSettings], [onCalibrate], [onAimAgain], [onArm], [onDisarm],
- * [onFindEdge], [onPlay], [onSendAgain], [onExport] and [onSendNewestExport], the export switch to
+ * [onFindEdge], [onPlay], [onSendAgain], [onRetrySaves], [onExport] and [onSendNewestExport], the export switch to
  * [onExportEnabledChange] and a saved edge address to [onEdgeAddressSave].
  */
 @Composable
@@ -80,6 +84,7 @@ fun MainScreen(
     onFindEdge: () -> Unit,
     onPlay: () -> Unit,
     onSendAgain: () -> Unit,
+    onRetrySaves: () -> Unit,
     onExportEnabledChange: (Boolean) -> Unit,
     onExport: () -> Unit,
     onSendNewestExport: () -> Unit,
@@ -146,6 +151,9 @@ fun MainScreen(
         Column(modifier = Modifier.fillMaxWidth()) {
             Edge(
                 address = state.edgeAddress,
+                route = state.rangeSettings.route,
+                cloudHost = state.cloudHost,
+                signedInAs = state.signedInAs,
                 search = state.search,
                 send = state.send,
                 onSave = onEdgeAddressSave,
@@ -154,6 +162,8 @@ fun MainScreen(
                 canPlay = capture.phase == CapturePhase.Idle || capture.phase == CapturePhase.Ready,
                 onPlay = onPlay,
                 onSendAgain = onSendAgain,
+                saves = state.saves,
+                onRetrySaves = onRetrySaves,
             )
         }
         Spacer(Modifier.height(32.dp))
@@ -169,7 +179,10 @@ fun MainScreen(
             Export(
                 enabled = state.exportEnabled,
                 hasRecording = state.lastRecording != null,
-                hasAddress = state.edgeAddress.isNotEmpty(),
+                hasAddress = when (state.rangeSettings.route) {
+                    Route.EDGE -> state.edgeAddress.isNotEmpty()
+                    Route.CLOUD -> state.cloudHost != null
+                },
                 status = state.exportStatus,
                 onEnabledChange = onExportEnabledChange,
                 onExport = onExport,
@@ -239,7 +252,8 @@ private fun Calibration(state: MainUiState, enabled: Boolean, onCalibrate: () ->
 }
 
 /**
- * Shows the edge address field, which saves a valid or blank address through [onSave], the find
+ * Shows the [route] with the cloud's host [cloudHost] and the sign-in [signedInAs], the edge
+ * address field, which saves a valid or blank address through [onSave], the find
  * button, which calls [onFind], with the [search]'s progress or result, and the progress or result
  * [send] of the throw sent last, with a button that calls [onPlay] for a computed throw, enabled
  * when [canPlay], and one that calls [onSendAgain] after a failed connection or a timeout. Asks for the local network permission when an address is saved or a search is started
@@ -249,6 +263,9 @@ private fun Calibration(state: MainUiState, enabled: Boolean, onCalibrate: () ->
 @Composable
 private fun Edge(
     address: String,
+    route: Route,
+    cloudHost: String?,
+    signedInAs: String?,
     search: SearchState?,
     send: SendState?,
     onSave: (String) -> Unit,
@@ -256,6 +273,8 @@ private fun Edge(
     canPlay: Boolean,
     onPlay: () -> Unit,
     onSendAgain: () -> Unit,
+    saves: SaveSummary,
+    onRetrySaves: () -> Unit,
 ) {
     // Restarts from the saved address whenever it changes.
     var draft by rememberSaveable(address) { mutableStateOf(address) }
@@ -279,6 +298,20 @@ private fun Edge(
     }
     val find = { if (localNetwork) onFind() else request.launch(LOCAL_NETWORK_PERMISSION) }
     Text(text = stringResource(R.string.edge_title), style = MaterialTheme.typography.titleSmall)
+    Text(
+        text = when (route) {
+            Route.EDGE -> stringResource(R.string.connection_route, stringResource(R.string.route_edge))
+            Route.CLOUD -> stringResource(R.string.connection_route, stringResource(R.string.route_cloud))
+        },
+    )
+    Text(
+        text = when {
+            cloudHost == null -> stringResource(R.string.connection_no_cloud)
+            signedInAs == null -> stringResource(R.string.connection_cloud, cloudHost)
+            else -> stringResource(R.string.connection_cloud_signed_in, cloudHost, signedInAs.take(8))
+        },
+        style = MaterialTheme.typography.bodySmall,
+    )
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedTextField(
             value = draft,
@@ -326,10 +359,11 @@ private fun Edge(
     }
     when (send) {
         null -> Text(
-            text = if (address.isEmpty()) {
-                stringResource(R.string.edge_none)
-            } else {
-                stringResource(R.string.edge_ready, address)
+            text = when {
+                route == Route.CLOUD && cloudHost != null -> stringResource(R.string.edge_ready, cloudHost)
+                route == Route.CLOUD -> stringResource(R.string.connection_no_cloud)
+                address.isEmpty() -> stringResource(R.string.edge_none)
+                else -> stringResource(R.string.edge_ready, address)
             },
             style = small,
         )
@@ -337,6 +371,7 @@ private fun Edge(
         is SendState.Sending -> Text(text = stringResource(R.string.send_sending, send.throwId.take(8), send.address))
         is SendState.Computed -> {
             Computed(send)
+            saves.states[send.throwId]?.let { Text(text = saveText(it), style = small) }
             Button(onClick = onPlay, enabled = canPlay) {
                 Text(text = stringResource(R.string.send_play))
             }
@@ -363,6 +398,30 @@ private fun Edge(
             }
         }
     }
+    if (saves.pending > 0) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(text = pluralStringResource(R.plurals.saves_pending, saves.pending, saves.pending), modifier = Modifier.weight(1f))
+            OutlinedButton(onClick = onRetrySaves) {
+                Text(text = stringResource(R.string.saves_retry))
+            }
+        }
+    }
+    if (saves.failed > 0) {
+        Text(
+            text = pluralStringResource(R.plurals.saves_failed, saves.failed, saves.failed),
+            color = MaterialTheme.colorScheme.error,
+            style = small,
+        )
+    }
+}
+
+/** Returns the text of the save state [save] of a throw. */
+@Composable
+internal fun saveText(save: SaveState): String = when (save) {
+    SaveState.Saving -> stringResource(R.string.save_saving)
+    is SaveState.Saved -> stringResource(R.string.save_saved, save.roundTripMs)
+    is SaveState.Pending -> stringResource(R.string.save_pending, save.reason ?: stringResource(R.string.save_waiting))
+    is SaveState.Failed -> stringResource(R.string.save_failed, save.reason)
 }
 
 /** Returns true when the app may reach the local network: below API 37, or with the local network permission. */
@@ -687,6 +746,7 @@ private fun MainScreenPreview() {
             onFindEdge = {},
             onPlay = {},
             onSendAgain = {},
+            onRetrySaves = {},
             onExportEnabledChange = {},
             onExport = {},
             onSendNewestExport = {},

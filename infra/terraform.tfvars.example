@@ -1,0 +1,5 @@
+# Copy to terraform.tfvars, which git ignores, and fill in the project.
+project_id = "your-project-id"
+# The deployed image's tag, the commit's short hash: set it with the first deploy and keep it, or
+# an apply removes the service.
+# image_tag = "abc1234"

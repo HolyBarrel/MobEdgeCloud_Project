@@ -26,8 +26,10 @@ class OkHttpThrowClient : ThrowClient {
         .callTimeout(CALL_TIMEOUT_S, TimeUnit.SECONDS)
         .build()
 
-    override suspend fun post(url: String, body: ByteArray): HttpReply {
-        val request = Request.Builder().url(url).post(body.toRequestBody(JSON)).build()
+    override suspend fun send(method: String, url: String, body: ByteArray?, token: String?): HttpReply {
+        val request = Request.Builder().url(url).method(method, body?.toRequestBody(JSON))
+            .apply { if (token != null) header("Authorization", "Bearer $token") }
+            .build()
         val call = client.newCall(request)
         return suspendCancellableCoroutine { continuation ->
             continuation.invokeOnCancellation { call.cancel() }
@@ -52,13 +54,13 @@ class OkHttpThrowClient : ThrowClient {
 
     private companion object {
         /** Longest time in s to connect to the server. */
-        const val CONNECT_TIMEOUT_S = 3L
+        const val CONNECT_TIMEOUT_S = 10L
 
         /** Longest time in s between two reads or two writes. */
-        const val READ_WRITE_TIMEOUT_S = 5L
+        const val READ_WRITE_TIMEOUT_S = 30L
 
         /** Longest time in s for the whole call. */
-        const val CALL_TIMEOUT_S = 10L
+        const val CALL_TIMEOUT_S = 30L
 
         /** Media type of the request body. */
         val JSON = "application/json".toMediaType()

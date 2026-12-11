@@ -15,6 +15,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import sapienz.allison.disclab.network.PowerMode
+import sapienz.allison.disclab.network.Route
 import java.io.File
 
 /** Tests [PreferencesSettingsStore] on a DataStore file in a temporary folder. */
@@ -77,12 +78,12 @@ class SettingsStoreTest {
     fun withoutSavedRangeSettingsTheyAreTheDefaults() = runTest {
         val settings = store(Job()).rangeSettings.first()
 
-        assertEquals(RangeSettings(PowerMode.ENHANCED, SpeedUnit.MPS, trail = true, haptics = true), settings)
+        assertEquals(RangeSettings(PowerMode.ENHANCED, SpeedUnit.MPS, trail = true, haptics = true, route = Route.EDGE), settings)
     }
 
     @Test
     fun eachRangeSettingIsReadBackFromTheFileBesideTheAddress() = runTest {
-        val changed = RangeSettings(PowerMode.REALISTIC, SpeedUnit.KMH, trail = false, haptics = true)
+        val changed = RangeSettings(PowerMode.REALISTIC, SpeedUnit.KMH, trail = false, haptics = true, route = Route.CLOUD)
         val writer = Job()
         val writing = store(writer)
         writing.setEdgeAddress("10.0.2.2:8000")
@@ -105,11 +106,12 @@ class SettingsStoreTest {
     }
 
     @Test
-    fun anUnknownPowerModeOrUnitInTheFileIsTheDefault() = runTest {
+    fun anUnknownPowerModeUnitOrRouteInTheFileIsTheDefault() = runTest {
         val writer = Job()
         PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + writer)) { file }.edit {
             it[stringPreferencesKey("powerMode")] = "TURBO"
             it[stringPreferencesKey("speedUnit")] = "MPH"
+            it[stringPreferencesKey("route")] = "SATELLITE"
             it[booleanPreferencesKey("trail")] = false
         }
         writer.cancelAndJoin()

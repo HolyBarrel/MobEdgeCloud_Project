@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import sapienz.allison.disclab.R
 import sapienz.allison.disclab.network.PowerMode
@@ -36,8 +37,8 @@ import sapienz.allison.disclab.settings.SpeedUnit
 
 /**
  * The sheet below the range. It shows [line], which is the hint before a play, the time and height
- * in flight, or the result after the landing, and the session's [stats] of the power mode named
- * [mode]. While [landed], its handle shows or hides the details: a tap toggles [expanded], and a
+ * in flight, or the result after the landing, the throw's [save] state, and the session's [stats]
+ * of the power mode named [mode]. While [landed], its handle shows or hides the details: a tap toggles [expanded], and a
  * swipe up or down on the sheet passes true or false to [onExpandedChange]. Its buttons call
  * [onPlay], labeled [playLabel] and enabled while [canPlay], and [onNextThrow]. The sheet's height
  * is the same in every state.
@@ -45,6 +46,7 @@ import sapienz.allison.disclab.settings.SpeedUnit
 @Composable
 internal fun ResultSheet(
     line: String,
+    save: String,
     stats: ModeStats,
     mode: String,
     landed: Boolean,
@@ -98,6 +100,14 @@ internal fun ResultSheet(
                     minLines = 2,
                     maxLines = 2,
                 )
+                Text(
+                    text = save,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    minLines = 1,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Button(onClick = onPlay, enabled = canPlay) {
@@ -112,8 +122,9 @@ internal fun ResultSheet(
 }
 
 /**
- * The details of a computed throw's [figures] in the power mode named [mode], with speeds in
- * [unit], while [visible]: the phone's measured figures, then the simulated disc's. They slide in
+ * The details of a computed throw's [figures] in the power mode named [mode], computed on the
+ * [tier], with speeds in [unit], while [visible]: the phone's measured figures, then the simulated
+ * disc's and the tier. They slide in
  * from the bottom, and a swipe down passes false to [onExpandedChange].
  */
 @Composable
@@ -121,6 +132,7 @@ internal fun ResultDetails(
     visible: Boolean,
     figures: ResultFigures,
     mode: String,
+    tier: String,
     unit: SpeedUnit,
     onExpandedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -151,6 +163,7 @@ internal fun ResultDetails(
             Figure(R.string.sheet_launch, stringResource(R.string.value_angle, figures.discLaunchDeg))
             Figure(R.string.sheet_max_height, stringResource(R.string.value_height, figures.maxHeightM))
             Figure(R.string.sheet_power, stringResource(R.string.power_amplified, mode, figures.amplification))
+            Figure(R.string.sheet_tier, tier)
         }
     }
 }

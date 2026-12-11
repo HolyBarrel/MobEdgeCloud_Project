@@ -1,0 +1,9 @@
+# Builds the cloud tier's image from backend/ and pushes it to Artifact Registry.
+# _IMAGE is the image's full name with its tag, given by docs/cloud-setup.md's build command.
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "--tag", "${_IMAGE}", "."]
+images:
+  - "${_IMAGE}"
+options:
+  logging: CLOUD_LOGGING_ONLY

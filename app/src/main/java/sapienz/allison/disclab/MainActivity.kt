@@ -41,13 +41,19 @@ import sapienz.allison.disclab.capture.FileRecordingStore
 import sapienz.allison.disclab.capture.SensorRecorder
 import sapienz.allison.disclab.capture.ThrowKey
 import sapienz.allison.disclab.haptics.VibratorHaptics
+import sapienz.allison.disclab.network.Authenticator
+import sapienz.allison.disclab.network.CloudConfig
+import sapienz.allison.disclab.network.FileSessionStore
 import sapienz.allison.disclab.network.NsdEdgeFinder
 import sapienz.allison.disclab.network.OkHttpThrowClient
+import sapienz.allison.disclab.saves.FileSaveStore
+import sapienz.allison.disclab.saves.SavedThrowsScreen
 import sapienz.allison.disclab.range.PlaybackScreen
 import sapienz.allison.disclab.settings.PreferencesSettingsStore
 import sapienz.allison.disclab.settings.SettingsScreen
 import sapienz.allison.disclab.settings.settingsDataStore
 import sapienz.allison.disclab.ui.theme.DiscLabTheme
+import java.io.File
 
 /**
  * Hosts [MainScreen], [AimScreen], [GripScreen], [PlaybackScreen] and [SettingsScreen] and forwards
@@ -57,8 +63,9 @@ class MainActivity : ComponentActivity() {
     /**
      * ViewModel created with a [SensorRecorder], a [FileRecordingStore], the settings, an
      * [NsdEdgeFinder] and the [VibratorHaptics] on the application context, an [OkHttpThrowClient],
-     * the installed app version, the device's model and Android version, and the
-     * elapsedRealtimeNanos clock.
+     * the installed app version, the device's model and Android version, the elapsedRealtimeNanos
+     * clock, and the build's cloud with an [Authenticator] that keeps its session in the app's
+     * no-backup files.
      */
     private val viewModel: MainViewModel by viewModels {
         viewModelFactory {
@@ -66,12 +73,14 @@ class MainActivity : ComponentActivity() {
                 val appContext = applicationContext
                 val sensorManager = appContext.getSystemService(SensorManager::class.java)
                 val packageInfo = packageManager.getPackageInfo(packageName, 0)
+                val client = OkHttpThrowClient()
+                val cloud = CloudConfig.of(BuildConfig.CLOUD_URL, BuildConfig.FIREBASE_API_KEY)
                 MainViewModel(
                     recorder = SensorRecorder(sensorManager),
                     // Resolves the app-specific external files directory at each export.
                     store = FileRecordingStore { appContext.getExternalFilesDir(null) },
                     settings = PreferencesSettingsStore(appContext.settingsDataStore),
-                    throwClient = OkHttpThrowClient(),
+                    throwClient = client,
                     edgeFinder = NsdEdgeFinder(
                         nsd = appContext.getSystemService(NsdManager::class.java),
                         wifi = appContext.getSystemService(WifiManager::class.java),
@@ -88,6 +97,11 @@ class MainActivity : ComponentActivity() {
                         sdkInt = Build.VERSION.SDK_INT,
                     ),
                     elapsedRealtimeNs = SystemClock::elapsedRealtimeNanos,
+                    cloud = cloud,
+                    tokens = cloud?.let {
+                        Authenticator(it, client, FileSessionStore(File(appContext.noBackupFilesDir, SESSION_FILE)))
+                    },
+                    saveStore = FileSaveStore(File(appContext.noBackupFilesDir, SAVES_FOLDER)),
                 )
             }
         }
@@ -125,6 +139,8 @@ class MainActivity : ComponentActivity() {
                 } else if (playback != null) {
                     PlaybackScreen(
                         computed = playback,
+                        save = state.saves.states[playback.throwId],
+                        readMs = state.playbackReadMs,
                         stats = state.stats.of(playback.mode),
                         unit = state.rangeSettings.speedUnit,
                         showTrail = state.rangeSettings.trail,
@@ -134,14 +150,23 @@ class MainActivity : ComponentActivity() {
                 } else if (state.settingsOpen) {
                     SettingsScreen(
                         settings = state.rangeSettings,
+                        cloudAvailable = state.cloudHost != null,
                         onChange = viewModel::onRangeSettingsChange,
                         onBack = viewModel::onSettingsClose,
+                    )
+                } else if (state.saved != null) {
+                    SavedThrowsScreen(
+                        state = state.saved!!,
+                        onOpen = viewModel::onSavedThrowOpen,
+                        onLoadAgain = viewModel::onSavedLoadAgain,
+                        onBack = viewModel::onSavedClose,
                     )
                 } else {
                     Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
                         MainScreen(
                             state = state,
                             onSettings = viewModel::onSettingsOpen,
+                            onSavedThrows = viewModel::onSavedOpen,
                             onCalibrate = viewModel::onCalibrate,
                             onAimAgain = viewModel::onAimAgain,
                             onArm = viewModel::onArm,
@@ -150,6 +175,7 @@ class MainActivity : ComponentActivity() {
                             onFindEdge = viewModel::onFindEdge,
                             onPlay = viewModel::onPlaybackOpen,
                             onSendAgain = viewModel::onSendAgain,
+                            onRetrySaves = viewModel::onRetrySaves,
                             onExportEnabledChange = viewModel::onExportEnabledChange,
                             onExport = viewModel::onExportLastRecording,
                             onSendNewestExport = viewModel::onSendNewestExport,
@@ -237,6 +263,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+
+/** Name of the file in the app's no-backup files that keeps the player's sign-in. */
+private const val SESSION_FILE = "firebase-session.json"
+
+/** Name of the folder in the app's no-backup files that keeps the saves the cloud doesn't have yet. */
+private const val SAVES_FOLDER = "pending-saves"
 
 /** Calls [onFrame] once per frame while this composable is shown and the screen is started. */
 @Composable

@@ -3,21 +3,20 @@ package sapienz.allison.disclab
 import kotlinx.coroutines.CompletableDeferred
 import sapienz.allison.disclab.network.HttpReply
 import sapienz.allison.disclab.network.ThrowClient
-import java.io.IOException
 
 /** Mock [ThrowClient] that logs each request in [requests] and holds it until [answer] or [fail]. */
 class FakeThrowClient : ThrowClient {
-    /** The [url] and the [body] of one request. */
-    class Request(val url: String, val body: ByteArray)
+    /** The HTTP [method], the [url], the [body] (empty without one) and the Bearer [token] of one request. */
+    class Request(val method: String, val url: String, val body: ByteArray, val token: String?)
 
     /** The requests, in the order they were sent. */
     val requests = mutableListOf<Request>()
 
     private val replies = mutableListOf<CompletableDeferred<HttpReply>>()
 
-    override suspend fun post(url: String, body: ByteArray): HttpReply {
+    override suspend fun send(method: String, url: String, body: ByteArray?, token: String?): HttpReply {
         val reply = CompletableDeferred<HttpReply>()
-        requests += Request(url, body)
+        requests += Request(method, url, body ?: ByteArray(0), token)
         replies += reply
         return reply.await()
     }
@@ -28,7 +27,7 @@ class FakeThrowClient : ThrowClient {
     }
 
     /** Fails the request at [index] with [error]. */
-    fun fail(index: Int, error: IOException) {
+    fun fail(index: Int, error: Exception) {
         replies[index].completeExceptionally(error)
     }
 }

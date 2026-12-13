@@ -1,0 +1,10 @@
+# The cloud tier's own requirements, on top of requirements.txt; the PC's tier needs none of them.
+# Verifies the Firebase ID tokens.
+google-auth==2.63.4
+cryptography==51.0.1
+# Reaches Firestore through its REST API with google-auth's credentials; google-auth's urllib3
+# transport also needs packaging.
+urllib3==2.8.0
+packaging==26.4
+# Reads the service account's token from Cloud Run's metadata server through google-auth.
+requests==2.34.2

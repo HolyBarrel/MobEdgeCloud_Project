@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import sapienz.allison.disclab.network.PowerMode
+import sapienz.allison.disclab.network.Route
 import java.io.IOException
 
 /** The app's saved settings. */
@@ -44,6 +45,7 @@ class PreferencesSettingsStore(private val dataStore: DataStore<Preferences>) : 
             speedUnit = SpeedUnit.entries.firstOrNull { unit -> unit.name == it[SPEED_UNIT] } ?: defaults.speedUnit,
             trail = it[TRAIL] ?: defaults.trail,
             haptics = it[HAPTICS] ?: defaults.haptics,
+            route = Route.entries.firstOrNull { route -> route.name == it[ROUTE] } ?: defaults.route,
         )
     }
 
@@ -57,6 +59,7 @@ class PreferencesSettingsStore(private val dataStore: DataStore<Preferences>) : 
             it[SPEED_UNIT] = settings.speedUnit.name
             it[TRAIL] = settings.trail
             it[HAPTICS] = settings.haptics
+            it[ROUTE] = settings.route.name
         }
     }
 
@@ -75,6 +78,9 @@ class PreferencesSettingsStore(private val dataStore: DataStore<Preferences>) : 
 
         /** Key of whether the haptics vibrate. */
         val HAPTICS = booleanPreferencesKey("haptics")
+
+        /** Key of the route's name. */
+        val ROUTE = stringPreferencesKey("route")
     }
 }
 

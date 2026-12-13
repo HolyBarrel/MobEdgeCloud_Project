@@ -10,13 +10,17 @@ participant "MainActivity\n(Android events)" as Activity
 participant "MainViewModel\n(state holder)" as ViewModel
 participant "SensorRecorder\n(sensor thread)" as Recorder
 participant "OkHttpThrowClient\n(HTTP)" as Client
+participant "Firebase Auth\n(sign-in)" as Auth
 participant "server.py\n(edge PC)" as Server
+participant "server.py\n(Cloud Run)" as Cloud
+database "Firestore" as Store
 participant "PlaybackScreen\n(top-down view)" as Playback
 
 == The app starts ==
 ViewModel -> Server : NsdEdgeFinder: mDNS search for _disclab._tcp
 Server --> ViewModel : announcement: the PC's address and port
 note right of ViewModel : saved as the edge address
+ViewModel -> Cloud : PUT /v1/results/{throwId} for each save\nthat still waits on the phone
 
 == Press and release ==
 Player -> Activity : taps "Arm capture", presses volume-down
@@ -34,22 +38,45 @@ Recorder --> ViewModel : samples of each stream
 ViewModel -> ViewModel : build the recording (format 2)\nand its JSON text
 
 == Send ==
-ViewModel -> ViewModel : freeze the request: the recording,\nalpha 0.25, the Enhanced knots, the tee
+ViewModel -> ViewModel : freeze the request: the recording,\nalpha 0, the knots, the tee and the route
 ViewModel -> Client : post(/v1/throws, request)
 note over ViewModel : SendState.Sending
-Client -> Server : POST /v1/throws
-Server -> Server : validate, estimate the release at alpha,\nmap the peak speed through the knots
-Server -> Server : simulate the ballistic flight\n(20 ms samples and the landing)
-Server --> Client : 200: release, flight, server timings
+alt Route: Edge PC
+  Client -> Server : POST /v1/throws (no token)
+  Server -> Server : validate, estimate the release,\nmap the peak speed through the knots,\nsimulate the flight (20 ms samples)
+  Server --> Client : 200: release, flight, tier edge, server timings
+else Route: Cloud
+  Client -> Auth : anonymous sign-in or renewal (REST)
+  Auth --> Client : ID token
+  Client -> Cloud : POST /v1/throws with the token
+  Cloud -> Cloud : check the token, then compute as the PC does
+  Cloud --> Client : 200: the same answer, tier cloud
+end
 Client --> ViewModel : answer
 ViewModel --> Activity : SendState.Computed: the result,\nthe round trip and the release-to-result time
 Activity --> Player : shows the distance, speeds, angles and timings
 
+== Save ==
+ViewModel -> ViewModel : the save body: the answer verbatim,\nthe session, the mode and the phone's figures;\nkept in pending-saves/ before it is sent
+alt Route: Edge PC
+  ViewModel -> Server : PUT /v1/results/{throwId} with the token
+  Server -> Cloud : passes it on with the same token
+else Route: Cloud
+  ViewModel -> Cloud : PUT /v1/results/{throwId} with the token
+end
+Cloud -> Store : create the result if it doesn't exist
+Cloud --> ViewModel : 200: the file is removed, "Saved"
+note over ViewModel, Cloud
+  A failed connection, a timeout, a 429, 502, 503 or 504 leaves the save pending:
+  it is sent again at the start, with the next save and on "Retry saves".
+  A 400, 409 or 413 marks it as failed for good.
+end note
+
 == Instead of a result ==
 note over ViewModel, Server
   A refusal (422 or 400) shows its reason and is never sent again.
-  A timeout or a failed connection offers "Send again",
-  which posts the same frozen request again.
+  A timeout, a failed connection or a 429, 502, 503 or 504 offers
+  "Send again", which sends the same frozen request by the same route.
 end note
 
 == Playback ==
@@ -62,7 +89,7 @@ Playback -> Playback : moves the disc by the sample times,\ninterpolated, and dr
 Playback --> Player : landing marker with the distance
 Player -> Playback : taps Replay
 Playback -> Playback : flies the same trajectory again
-note right of Playback : nothing is sent again
+note right of Playback : nothing is sent or saved again
 Player -> Playback : Back
 Playback -> ViewModel : onPlaybackClose()
 ViewModel --> Activity : main screen, capture still armed

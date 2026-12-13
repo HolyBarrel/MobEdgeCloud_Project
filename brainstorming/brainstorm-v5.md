@@ -137,7 +137,7 @@ The developer took all six on 7 Dec 2026.
 
 | # | Decision | Options | Chosen | Needed for |
 |---|---|---|---|---|
-| 1 | Cloud project, billing and budget | A new project; an existing one | The developer's Google Cloud account with the course's credit, a budget of about €50. A new project used only by DiscLab is created on it. The service runs at most one instance and none when idle, so the expected cost is far below the budget. If the account belongs to an organization, a policy may forbid a public service, which batch 1's first deployment shows. | Everything |
+| 1 | Cloud project, billing and budget | A new project; an existing one | The developer's Google Cloud account with the course's credit, a budget of 50 USD. A new project used only by DiscLab is created on it. The service runs at most one instance and none when idle, so the expected cost is far below the budget. If the account belongs to an organization, a policy may forbid a public service, which batch 1's first deployment shows. | Everything |
 | 2 | Region | Milan (`europe-west8`); another European region | Milan for the service, the image registry and Firestore, as the nearest to Rome. Firestore's location can't be changed afterwards. | Batch 1's deployment, batch 2's database |
 | 3 | The sign-in token on the local network, for saves through the PC | (a) Plain HTTP on a private network, stated as a limit. (b) TLS on the PC with a certificate pinned in the app. (c) No saves through the PC. | (a). The token is anonymous, lasts one hour and can only create and read that player's results. Three-tier sessions run on the home network or the phone's hotspot. (b) needs a certificate made on the PC, which the app must be taught to trust, because no public authority issues one for a PC on a home network. It costs about a day and can follow the baseline as hardening. (c) leaves the edge unconnected to the cloud, which the three-tier project type needs. | Batch 2's forwarding |
 | 4 | What a saved result holds | The computed answer; the answer and the raw recording | The answer (the release figures and the trajectory, 2–7 KB) with the mode, the tier and the phone's timings. Never the raw recording, the calibration or a device identifier. | Batch 2's API and data model |
@@ -165,7 +165,7 @@ The developer took all six on 7 Dec 2026.
 
 1. Create the Google Cloud project on the account with the course's credit.
 2. Add Firebase to the project and switch on the anonymous sign-in. Note the project's web API key.
-3. Create a budget of €50 that counts usage before credits, with mails at 10%, 50% and 90%. With credits applied, the cost stays at zero and no mail is sent.
+3. Create a budget of 50 USD that counts usage before credits, with mails at 10%, 50% and 90%. With credits applied, the cost stays at zero and no mail is sent.
 4. Install the Google Cloud CLI and Terraform on the PC, and sign in with `gcloud auth login` and `gcloud auth application-default login`.
 5. Give the project ID, and approve the Terraform plan before it is applied.
 
@@ -247,7 +247,7 @@ The save body, which the phone freezes as bytes:
 - **Deploying:** build the image tagged with the commit, then apply Terraform with that tag. Only Terraform changes the service.
 - **Runbook:** `docs/cloud-setup.md` holds the manual steps, the two commands, the smoke check and the cleanup.
 - **Log line:** the route, the throw ID, the status, the tier, the durations and the sizes.
-- **Cost:** the budget is the course's credit of about €50. The service, the database, the registry and the builds are expected to stay within their free allowances, far below it. The developer checks the billing page during the stage. After the course, the evidence is exported and the project's resources are removed.
+- **Cost:** the budget is the course's credit of 50 USD. The service, the database, the registry and the builds are expected to stay within their free allowances, far below it. The developer checks the billing page during the stage. After the course, the evidence is exported and the project's resources are removed.
 
 ## 5. Stage 5 design
 

@@ -51,8 +51,9 @@ jobs:
           cache-dependency-path: |
             tools/requirements.txt
             backend/requirements.txt
+            backend/requirements-cloud.txt
       - name: Install the pinned requirements
-        run: python -m pip install -r tools/requirements.txt -r backend/requirements.txt
+        run: python -m pip install -r tools/requirements.txt -r backend/requirements.txt -r backend/requirements-cloud.txt
       - name: Run the backend tests
         run: python -m unittest discover -s backend
       - name: Run the tests on the mock fixture and on broken copies of it
@@ -61,3 +62,9 @@ jobs:
         run: python tools/inspect_recording.py tools/fixtures/mock_recording.json
       - name: Run the tests of the sensor-to-formula diagram
         run: python tools/test_make_sensor_diagram.py
+      - name: Run the cloud tier's tests with only the image's requirements
+        run: |
+          python -m venv /tmp/image
+          /tmp/image/bin/python -m pip install -r backend/requirements.txt -r backend/requirements-cloud.txt
+          /tmp/image/bin/python -m unittest discover -s backend -p "test_results.py"
+          /tmp/image/bin/python -m unittest discover -s backend -p "test_cloud.py"

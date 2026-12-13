@@ -50,6 +50,11 @@ def request_for(recording: dict, alpha: float = 0.25, forward_heading_deg: float
     }
 
 
+def throw_line(output: list[str]) -> str:
+    """Returns the log line of the computed throw among the logged lines."""
+    return next(line for line in output if line.startswith("INFO:disclab.server:throw "))
+
+
 def recording(**changes) -> dict:
     """Returns a copy of the calibrated mock recording of a gesture with changes."""
     return copy.deepcopy(_recording(**changes))
@@ -82,7 +87,7 @@ class ThrowApiTest(unittest.TestCase):
             code, answer = self.post(request_for(source))
 
         self.assertEqual(200, code, answer)
-        release, line = answer["release"], logs.output[-1]
+        release, line = answer["release"], throw_line(logs.output)
         self.assertIn(f"y {answer['flight']['landingM'][1]:+.1f} m;", line)
         self.assertIn(f"direction {release['directionVsAimDeg']:+.1f}° vs aim", line)
         self.assertIn(f"bank {release['bankVsGripDeg']:+.1f}° vs grip", line)
@@ -215,7 +220,7 @@ class ThrowApiTest(unittest.TestCase):
         self.assertAlmostEqual(0.52 * result["peakTurnRadS"], result["peakSpeedMps"], places=9)
         self.assertEqual(power.virtual_speed(result["peakSpeedMps"]), result["virtualSpeedMps"])
         self.assertEqual(24.0, result["virtualSpeedMps"])
-        self.assertIn(f"{result['clippedSamples']} clipped, still in hold;", logs.output[-1])
+        self.assertIn(f"{result['clippedSamples']} clipped, still in hold;", throw_line(logs.output))
 
     def test_a_swing_that_starts_before_the_press_is_computed_from_the_pre_roll(self) -> None:
         code, answer = self.post(request_for(recording(speed=5.0, hold_ms=300, swing_ms=350)))

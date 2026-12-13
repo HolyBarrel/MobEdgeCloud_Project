@@ -2,5 +2,7 @@
 # Verifies the Firebase ID tokens.
 google-auth==2.63.4
 cryptography==51.0.1
-# Reaches Firestore through its REST API with google-auth's credentials.
+# Reaches Firestore through its REST API with google-auth's credentials; google-auth's urllib3
+# transport also needs packaging.
 urllib3==2.8.0
+packaging==26.4

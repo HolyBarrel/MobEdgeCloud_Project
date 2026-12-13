@@ -68,7 +68,7 @@ import sapienz.allison.disclab.ui.theme.DiscLabTheme
 import kotlin.math.abs
 
 /**
- * Renders [state] and forwards button taps to [onSettings], [onCalibrate], [onAimAgain], [onArm], [onDisarm],
+ * Renders [state] and forwards button taps to [onSettings], [onSavedThrows], [onCalibrate], [onAimAgain], [onArm], [onDisarm],
  * [onFindEdge], [onPlay], [onSendAgain], [onRetrySaves], [onExport] and [onSendNewestExport], the export switch to
  * [onExportEnabledChange] and a saved edge address to [onEdgeAddressSave].
  */
@@ -76,6 +76,7 @@ import kotlin.math.abs
 fun MainScreen(
     state: MainUiState,
     onSettings: () -> Unit,
+    onSavedThrows: () -> Unit,
     onCalibrate: () -> Unit,
     onAimAgain: () -> Unit,
     onArm: () -> Unit,
@@ -109,12 +110,18 @@ fun MainScreen(
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center,
         )
-        // Opening the settings is disabled while recording or finalizing.
-        TextButton(
-            onClick = onSettings,
-            enabled = capture.phase == CapturePhase.Idle || capture.phase == CapturePhase.Ready,
-        ) {
-            Text(text = stringResource(R.string.settings_open))
+        // Opening the settings and the saved throws is disabled while recording or finalizing.
+        val canLeave = capture.phase == CapturePhase.Idle || capture.phase == CapturePhase.Ready
+        Row {
+            TextButton(onClick = onSettings, enabled = canLeave) {
+                Text(text = stringResource(R.string.settings_open))
+            }
+            // The saved throws are in the cloud, so they need a build with a cloud.
+            if (state.cloudHost != null) {
+                TextButton(onClick = onSavedThrows, enabled = canLeave) {
+                    Text(text = stringResource(R.string.saved_open))
+                }
+            }
         }
         Spacer(Modifier.height(16.dp))
         // Calibrating is disabled while recording or finalizing.
@@ -738,6 +745,7 @@ private fun MainScreenPreview() {
                 ),
             ),
             onSettings = {},
+            onSavedThrows = {},
             onCalibrate = {},
             onAimAgain = {},
             onArm = {},

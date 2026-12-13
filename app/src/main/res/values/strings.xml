@@ -65,6 +65,21 @@
     <string name="save_waiting">waiting to be sent</string>
     <string name="save_failed">Save failed: %1$s</string>
     <string name="saves_retry">Retry saves</string>
+    <string name="saved_open">Saved throws</string>
+    <string name="saved_title">Saved throws</string>
+    <string name="saved_loading">Loading the saved throws…</string>
+    <plurals name="saved_loaded">
+        <item quantity="one">%1$d saved throw, loaded in %2$.0f ms</item>
+        <item quantity="other">%1$d saved throws, loaded in %2$.0f ms</item>
+    </plurals>
+    <string name="saved_empty">No saved throws yet. Each throw computed on either route is saved in the cloud.</string>
+    <string name="saved_failed">The saved throws couldn\'t be loaded: %1$s</string>
+    <string name="saved_load_again">Load again</string>
+    <string name="saved_item">%1$.1f m · %2$.1f s in flight</string>
+    <string name="saved_item_detail">%1$s · %2$s · computed on %3$s</string>
+    <string name="saved_reading">Reading the throw…</string>
+    <string name="saved_read_failed">The throw couldn\'t be read: %1$s</string>
+    <string name="saved_read">Played from the cloud\'s copy, read in %1$.0f ms</string>
     <plurals name="saves_pending">
         <item quantity="one">%d save waits on the phone</item>
         <item quantity="other">%d saves wait on the phone</item>

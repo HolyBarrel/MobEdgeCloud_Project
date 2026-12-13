@@ -14,6 +14,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -50,12 +51,16 @@ import sapienz.allison.disclab.capture.mockSensors
 import sapienz.allison.disclab.network.CloudConfig
 import sapienz.allison.disclab.network.EdgeAddress
 import sapienz.allison.disclab.network.PowerMode
+import sapienz.allison.disclab.network.ResultsApi
 import sapienz.allison.disclab.network.Route
+import sapienz.allison.disclab.network.SaveClient
 import sapienz.allison.disclab.network.SignInRefused
 import sapienz.allison.disclab.network.SignInUnavailable
 import sapienz.allison.disclab.network.ThrowApi
 import sapienz.allison.disclab.range.ModeStats
 import sapienz.allison.disclab.saves.SaveState
+import sapienz.allison.disclab.saves.SavedFailure
+import sapienz.allison.disclab.saves.SavedList
 import sapienz.allison.disclab.saves.StoredSave
 import sapienz.allison.disclab.settings.RangeSettings
 import sapienz.allison.disclab.settings.SpeedUnit
@@ -1692,5 +1697,171 @@ class MainViewModelTest {
         runCurrent()
         assertEquals(CapturePhase.Recording(pressTimeMs = 5_000), viewModel.capture.phase)
         assertEquals(ThrowOutcome.Captured(1_000, 1_500), viewModel.capture.lastThrow)
+    }
+
+    /** Returns the list answer of the saved throws [throwIds], the newest first. */
+    private fun savedList(vararg throwIds: String) = throwIds.joinToString(",", """{"apiVersion":1,"results":[""", "]}") {
+        """{"throwId":"$it","sessionId":"s","mode":"range","powerMode":"enhanced","tier":"edge","distanceM":17.9,"flightTimeS":1.06,"createdAt":"2026-12-13T10:42:25.390Z"}"""
+    }
+
+    @Test
+    fun theSavedThrowsListLoadsByTheRouteInForceWithTheSignInAndItsRoundTrip() = runTest {
+        var now = 0L
+        val client = FakeThrowClient()
+        val viewModel = viewModel(settings = FakeSettings(edge), client = client, clockNs = { now }, cloud = cloud, tokens = FakeTokens())
+        runCurrent()
+
+        viewModel.onSavedOpen()
+        runCurrent()
+
+        assertEquals(SavedList.Loading, viewModel.uiState.value.saved!!.list)
+        val request = client.requests.single()
+        assertEquals("GET", request.method)
+        assertEquals("http://10.0.2.2:8000/v1/results?limit=20", request.url)
+        assertEquals("token-1", request.token)
+        now = 125_000_000
+        client.answer(0, 200, savedList("t-2", "t-1"))
+        runCurrent()
+
+        val list = viewModel.uiState.value.saved!!.list as SavedList.Loaded
+        assertEquals(listOf("t-2", "t-1"), list.throws.map { it.throwId })
+        assertEquals(125.0, list.roundTripMs, 1e-9)
+        assertEquals("user-1", viewModel.uiState.value.signedInAs)
+    }
+
+    @Test
+    fun aSavedListRenewsTheSignInOnceAfterA401AndOffersLoadAgainOnlyAfterATransientFailure() = runTest {
+        val client = FakeThrowClient()
+        val tokens = FakeTokens()
+        val viewModel = viewModel(settings = cloudSettings(), client = client, cloud = cloud, tokens = tokens)
+        runCurrent()
+        viewModel.onSavedOpen()
+        runCurrent()
+        assertEquals("https://disclab-api.example.run.app/v1/results?limit=20", client.requests[0].url)
+
+        client.answer(0, 401, """{"error":{"kind":"unauthorized","reason":"expired"}}""")
+        runCurrent()
+        assertEquals(listOf(false, true), tokens.calls)
+        assertEquals("token-2", client.requests[1].token)
+        client.answer(1, 503, "Service Unavailable")
+        runCurrent()
+        assertEquals(SavedFailure("HTTP 503 Service Unavailable", canLoadAgain = true), (viewModel.uiState.value.saved!!.list as SavedList.Failed).failure)
+
+        viewModel.onSavedLoadAgain()
+        runCurrent()
+        assertEquals(SavedList.Loading, viewModel.uiState.value.saved!!.list)
+        client.fail(2, IOException("timeout"))
+        runCurrent()
+        assertTrue((viewModel.uiState.value.saved!!.list as SavedList.Failed).failure.canLoadAgain)
+
+        viewModel.onSavedLoadAgain()
+        runCurrent()
+        client.answer(3, 400, """{"error":{"kind":"badRequest","reason":"limit"}}""")
+        runCurrent()
+        assertEquals(SavedFailure("HTTP 400 badRequest: limit", canLoadAgain = false), (viewModel.uiState.value.saved!!.list as SavedList.Failed).failure)
+
+        viewModel.onSavedLoadAgain()
+        runCurrent()
+        client.answer(4, 200, "not a list")
+        runCurrent()
+        assertFalse((viewModel.uiState.value.saved!!.list as SavedList.Failed).failure.canLoadAgain)
+        assertEquals(5, client.requests.size)
+    }
+
+    @Test
+    fun aSavedThrowPlaysFromItsStoredCopyWithoutSendingSavingOrCounting() = runTest {
+        var now = 0L
+        val client = FakeThrowClient()
+        val saves = FakeSaveStore()
+        val viewModel = viewModel(settings = FakeSettings(edge), client = client, clockNs = { now }, cloud = cloud, tokens = FakeTokens(), saveStore = saves)
+        runCurrent()
+        viewModel.onArm()
+        viewModel.onSavedOpen()
+        runCurrent()
+        client.answer(0, 200, savedList("old-id"))
+        runCurrent()
+
+        viewModel.onSavedThrowOpen("old-id")
+        runCurrent()
+        assertEquals("old-id", viewModel.uiState.value.saved!!.reading)
+        assertEquals("GET", client.requests[1].method)
+        assertEquals("http://10.0.2.2:8000/v1/results/old-id", client.requests[1].url)
+        assertEquals("token-1", client.requests[1].token)
+        now = 80_000_000
+        val stored = ResultsApi.saveBody(
+            "old-id", "earlier-session", PowerMode.REALISTIC,
+            SaveClient("0.4.0", Route.CLOUD, 120.5, 900.0, 47000, 2100), computedAnswer("old-id"),
+        )
+        client.answer(1, 200, stored)
+        advanceUntilIdle()
+
+        val playback = viewModel.uiState.value.playback!!
+        assertEquals("old-id", playback.throwId)
+        assertEquals(17.906, playback.result.flight.distanceM, 0.0)
+        assertEquals(PowerMode.REALISTIC, playback.mode)
+        assertEquals(SendTimings(120.5, 900.0, 47000, 2100), playback.timings)
+        assertEquals(80.0, viewModel.uiState.value.playbackReadMs!!, 1e-9)
+        assertNull(viewModel.uiState.value.saved!!.reading)
+        assertEquals(2, client.requests.size)
+        assertTrue(saves.puts.isEmpty())
+        assertEquals(ModeStats(), viewModel.uiState.value.stats.of(PowerMode.REALISTIC))
+
+        viewModel.onPlaybackClose()
+        assertNotNull(viewModel.uiState.value.saved)
+        assertNull(viewModel.uiState.value.playbackReadMs)
+        assertFalse(viewModel.onThrowKey(ThrowKey.Down(5_000, repeatCount = 0)))
+        assertEquals(CapturePhase.Ready, viewModel.capture.phase)
+
+        viewModel.onSavedThrowOpen("old-id")
+        runCurrent()
+        client.answer(2, 200, stored)
+        advanceUntilIdle()
+        viewModel.onNextThrow()
+        assertNull(viewModel.uiState.value.playback)
+        assertNull(viewModel.uiState.value.saved)
+        assertEquals(CapturePhase.Ready, viewModel.capture.phase)
+    }
+
+    @Test
+    fun aSavedThrowThatCantBeReadShowsWhyAndOpensNothing() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = viewModel(settings = FakeSettings(edge), client = client, cloud = cloud, tokens = FakeTokens())
+        runCurrent()
+        viewModel.onSavedOpen()
+        runCurrent()
+        client.answer(0, 200, savedList("gone-id", "bad-id"))
+        runCurrent()
+
+        viewModel.onSavedThrowOpen("gone-id")
+        runCurrent()
+        client.answer(1, 404, """{"error":{"kind":"notFound","reason":"no such result"}}""")
+        runCurrent()
+        assertEquals(SavedFailure("HTTP 404 notFound: no such result", canLoadAgain = false), viewModel.uiState.value.saved!!.readFailure)
+
+        viewModel.onSavedThrowOpen("bad-id")
+        runCurrent()
+        assertNull(viewModel.uiState.value.saved!!.readFailure)
+        client.answer(2, 200, ResultsApi.saveBody("other-id", "s", PowerMode.ENHANCED, SaveClient("0.4.0", Route.EDGE, 1.0, null, 1, 1), computedAnswer("other-id")))
+        runCurrent()
+        assertFalse(viewModel.uiState.value.saved!!.readFailure!!.canLoadAgain)
+        assertNull(viewModel.uiState.value.playback)
+    }
+
+    @Test
+    fun theSavedThrowsDontOpenWithoutACloudOrDuringAThrow() = runTest {
+        val withoutCloud = viewModel(settings = FakeSettings(edge))
+        runCurrent()
+        withoutCloud.onSavedOpen()
+        assertNull(withoutCloud.uiState.value.saved)
+
+        val client = FakeThrowClient()
+        val viewModel = viewModel(settings = FakeSettings(edge), client = client, cloud = cloud, tokens = FakeTokens())
+        runCurrent()
+        viewModel.onArm()
+        viewModel.onThrowKey(ThrowKey.Down(MOCK_PRESS_MS, repeatCount = 0))
+        viewModel.onSavedOpen()
+        runCurrent()
+        assertNull(viewModel.uiState.value.saved)
+        assertTrue(client.requests.isEmpty())
     }
 }

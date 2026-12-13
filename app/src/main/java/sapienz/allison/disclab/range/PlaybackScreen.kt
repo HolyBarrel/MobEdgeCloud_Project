@@ -68,6 +68,7 @@ import sapienz.allison.disclab.settings.SpeedUnit
 fun PlaybackScreen(
     computed: SendState.Computed,
     save: SaveState?,
+    readMs: Double?,
     stats: ModeStats,
     unit: SpeedUnit,
     showTrail: Boolean,
@@ -170,7 +171,7 @@ fun PlaybackScreen(
                     flying -> stringResource(R.string.playback_flying, timeS, trajectory.positionAt(timeS).zM)
                     else -> stringResource(R.string.playback_hint)
                 },
-                save = save?.let { saveText(it) }.orEmpty(),
+                save = readMs?.let { stringResource(R.string.saved_read, it) } ?: save?.let { saveText(it) }.orEmpty(),
                 stats = stats,
                 mode = mode,
                 landed = landed,

@@ -49,6 +49,7 @@ import sapienz.allison.disclab.network.Answer
 import sapienz.allison.disclab.network.CloudConfig
 import sapienz.allison.disclab.network.EdgeAddress
 import sapienz.allison.disclab.network.EdgeFinder
+import sapienz.allison.disclab.network.HttpReply
 import sapienz.allison.disclab.network.PowerMode
 import sapienz.allison.disclab.network.Route
 import sapienz.allison.disclab.network.SignInRefused
@@ -62,6 +63,9 @@ import sapienz.allison.disclab.range.RangeStats
 import sapienz.allison.disclab.saves.SaveQueue
 import sapienz.allison.disclab.saves.SaveStore
 import sapienz.allison.disclab.saves.SaveSummary
+import sapienz.allison.disclab.saves.SavedFailure
+import sapienz.allison.disclab.saves.SavedList
+import sapienz.allison.disclab.saves.SavedThrowsState
 import sapienz.allison.disclab.settings.RangeSettings
 import sapienz.allison.disclab.settings.SettingsStore
 import java.io.IOException
@@ -102,6 +106,10 @@ data class MainUiState(
     val send: SendState? = null,
     /** The computed throw on the playback screen; null while the screen is closed. */
     val playback: SendState.Computed? = null,
+    /** The round trip in ms of the read of the saved throw on the playback screen; null for a throw sent in this run. */
+    val playbackReadMs: Double? = null,
+    /** The saved throws screen; null while it is closed. */
+    val saved: SavedThrowsState? = null,
     /** The session's statistics on the range. */
     val stats: RangeStats = RangeStats(),
     /** The saved settings of the range. */
@@ -154,6 +162,9 @@ sealed interface SendState {
      */
     data class Failed(val throwId: String?, val message: String, val canSendAgain: Boolean) : SendState
 }
+
+/** A read of the saved throws: the server's [reply] with its [roundTripMs], or the [failure] of a request that wasn't answered with 200. */
+private class SavedRead(val reply: HttpReply? = null, val roundTripMs: Double = 0.0, val failure: SavedFailure? = null)
 
 /**
  * The phone's figures of one computed throw: the request's round trip [roundTripMs], the time
@@ -282,6 +293,9 @@ class MainViewModel(
     /** Coroutine that sends [sentThrow]; null before the first send. */
     private var sendJob: Job? = null
 
+    /** The pending read of the saved throws' list or of one saved throw; null when none is pending. */
+    private var savedJob: Job? = null
+
     /** Coroutine of the search for the edge PC; null before the first search. */
     private var searchJob: Job? = null
 
@@ -309,9 +323,10 @@ class MainViewModel(
     /** Disarms capture. */
     fun onDisarm() = handle(CaptureEvent.Disarm)
 
-    /** Applies [key]; returns true when the key is consumed. Ignores and doesn't consume it while the playback or the settings screen is open. */
+    /** Applies [key]; returns true when the key is consumed. Ignores and doesn't consume it while the playback, the settings or the saved throws are open. */
     fun onThrowKey(key: ThrowKey): Boolean {
-        if (_uiState.value.playback != null || _uiState.value.settingsOpen) return false
+        val state = _uiState.value
+        if (state.playback != null || state.settingsOpen || state.saved != null) return false
         val consumed = CaptureMachine.consumesThrowKey(_uiState.value.capture.phase)
         handle(key)
         return consumed
@@ -376,11 +391,108 @@ class MainViewModel(
         val state = _uiState.value
         val computed = state.send as? SendState.Computed ?: return
         if (state.capture.phase is CapturePhase.Recording || state.capture.phase is CapturePhase.Finalizing) return
-        _uiState.update { it.copy(playback = computed) }
+        _uiState.update { it.copy(playback = computed, playbackReadMs = null) }
     }
 
-    /** Closes the playback screen. */
-    fun onPlaybackClose() = _uiState.update { it.copy(playback = null) }
+    /** Closes the playback screen, back to the saved throws when it was opened from them. */
+    fun onPlaybackClose() = _uiState.update { it.copy(playback = null, playbackReadMs = null) }
+
+    /** Opens the saved throws and reads their list; does nothing without a sign-in or while a throw is recorded or finalized. */
+    fun onSavedOpen() {
+        val phase = _uiState.value.capture.phase
+        if (shownTokens == null || phase is CapturePhase.Recording || phase is CapturePhase.Finalizing) return
+        _uiState.update { it.copy(saved = SavedThrowsState(SavedList.Loading)) }
+        loadSaved()
+    }
+
+    /** Reads the list of the saved throws again; does nothing while they are closed. */
+    fun onSavedLoadAgain() {
+        if (_uiState.value.saved == null) return
+        _uiState.update { state -> state.copy(saved = state.saved?.copy(list = SavedList.Loading, reading = null, readFailure = null)) }
+        loadSaved()
+    }
+
+    /** Closes the saved throws and abandons a pending read. */
+    fun onSavedClose() {
+        savedJob?.cancel()
+        _uiState.update { it.copy(saved = null) }
+    }
+
+    /**
+     * Reads the saved throw [throwId] from the server of the route in force and opens its playback,
+     * which sends, saves and counts nothing; does nothing while the saved throws are closed.
+     */
+    fun onSavedThrowOpen(throwId: String) {
+        if (_uiState.value.saved == null) return
+        savedJob?.cancel()
+        _uiState.update { state -> state.copy(saved = state.saved?.copy(reading = throwId, readFailure = null)) }
+        savedJob = viewModelScope.launch {
+            val read = readSaved { ResultsApi.resultUrl(it, throwId) }
+            val saved = read.reply?.let { reply ->
+                if (reply.status == 200) ResultsApi.decodeSaved(reply.body.decodeToString(), throwId) else null
+            }
+            if (saved == null) {
+                val failure = read.failure ?: SavedFailure(UNREADABLE_SAVED, canLoadAgain = false)
+                _uiState.update { state -> state.copy(saved = state.saved?.copy(reading = null, readFailure = failure)) }
+                return@launch
+            }
+            val client = saved.client
+            val computed = SendState.Computed(
+                throwId,
+                saved.result,
+                SendTimings(client.roundTripMs, client.releaseToResultMs, client.requestBytes, client.responseBytes),
+                saved.mode,
+            )
+            _uiState.update { state ->
+                state.copy(saved = state.saved?.copy(reading = null), playback = computed, playbackReadMs = read.roundTripMs)
+            }
+        }
+    }
+
+    /** Reads the list of the newest saved throws in place of any pending read and publishes it. */
+    private fun loadSaved() {
+        savedJob?.cancel()
+        savedJob = viewModelScope.launch {
+            val read = readSaved { ResultsApi.listUrl(it) }
+            val reply = read.reply
+            val throws = reply?.takeIf { it.status == 200 }?.let { ResultsApi.decodeList(it.body.decodeToString()) }
+            val list = when {
+                throws != null -> SavedList.Loaded(throws, read.roundTripMs)
+                else -> SavedList.Failed(read.failure ?: SavedFailure(UNREADABLE_LIST, canLoadAgain = false))
+            }
+            _uiState.update { state -> state.copy(saved = state.saved?.copy(list = list)) }
+        }
+    }
+
+    /**
+     * Sends a GET to [url] of the server of the route in force with the sign-in token, renewing it
+     * once after a 401, and returns its reply and round trip, or the failure of a request that
+     * can't be made or is answered with an error.
+     */
+    private suspend fun readSaved(url: (String) -> String): SavedRead {
+        val source = shownTokens ?: return SavedRead(failure = SavedFailure(NO_SIGN_IN, canLoadAgain = false))
+        return try {
+            val base = saveTarget() ?: return SavedRead(failure = SavedFailure(NO_SERVER, canLoadAgain = false))
+            var startNs = elapsedRealtimeNs()
+            var reply = throwClient.send("GET", url(base), null, source.token(renew = false))
+            if (reply.status == HTTP_UNAUTHORIZED) {
+                val renewed = source.token(renew = true)
+                startNs = elapsedRealtimeNs()
+                reply = throwClient.send("GET", url(base), null, renewed)
+            }
+            val roundTripMs = (elapsedRealtimeNs() - startNs) / 1e6
+            if (reply.status == 200) {
+                SavedRead(reply, roundTripMs)
+            } else {
+                val message = ResultsApi.describe(reply.status, reply.body.decodeToString())
+                SavedRead(roundTripMs = roundTripMs, failure = SavedFailure(message, reply.status in RETRYABLE_STATUSES))
+            }
+        } catch (e: IOException) {
+            SavedRead(failure = SavedFailure("${e.javaClass.simpleName}: ${e.message}", canLoadAgain = true))
+        } catch (e: SignInRefused) {
+            SavedRead(failure = SavedFailure("Sign-in refused: ${e.message}", canLoadAgain = false))
+        }
+    }
 
     /** Opens the settings screen; does nothing while a throw is recorded or finalized. */
     fun onSettingsOpen() {
@@ -398,9 +510,10 @@ class MainViewModel(
         viewModelScope.launch { saving { settings.setRangeSettings(changed) } }
     }
 
-    /** Closes the playback screen and arms capture for the next throw. */
+    /** Closes the playback screen and the saved throws, and arms capture for the next throw. */
     fun onNextThrow() {
         onPlaybackClose()
+        onSavedClose()
         handle(CaptureEvent.Arm)
     }
 
@@ -853,6 +966,18 @@ class MainViewModel(
 
         /** HTTP statuses of a request that may succeed when it is sent again, whatever the answer's body. */
         val RETRYABLE_STATUSES = setOf(429, 502, 503, 504)
+
+        /** The failure of a saved list whose answer can't be read. */
+        const val UNREADABLE_LIST = "The list of the saved throws can't be read"
+
+        /** The failure of a saved throw whose stored body can't be read. */
+        const val UNREADABLE_SAVED = "The saved throw can't be read"
+
+        /** The failure of a read without a sign-in. */
+        const val NO_SIGN_IN = "This build has no cloud to sign in to"
+
+        /** The failure of a read on a route without a server. */
+        const val NO_SERVER = "The route in force has no server: save the edge PC's address or choose Cloud"
 
         /** Longest part in characters of an answer's body that a failure quotes. */
         const val QUOTED_CHARS = 120

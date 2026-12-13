@@ -47,6 +47,7 @@ import sapienz.allison.disclab.network.FileSessionStore
 import sapienz.allison.disclab.network.NsdEdgeFinder
 import sapienz.allison.disclab.network.OkHttpThrowClient
 import sapienz.allison.disclab.saves.FileSaveStore
+import sapienz.allison.disclab.saves.SavedThrowsScreen
 import sapienz.allison.disclab.range.PlaybackScreen
 import sapienz.allison.disclab.settings.PreferencesSettingsStore
 import sapienz.allison.disclab.settings.SettingsScreen
@@ -139,6 +140,7 @@ class MainActivity : ComponentActivity() {
                     PlaybackScreen(
                         computed = playback,
                         save = state.saves.states[playback.throwId],
+                        readMs = state.playbackReadMs,
                         stats = state.stats.of(playback.mode),
                         unit = state.rangeSettings.speedUnit,
                         showTrail = state.rangeSettings.trail,
@@ -152,11 +154,19 @@ class MainActivity : ComponentActivity() {
                         onChange = viewModel::onRangeSettingsChange,
                         onBack = viewModel::onSettingsClose,
                     )
+                } else if (state.saved != null) {
+                    SavedThrowsScreen(
+                        state = state.saved!!,
+                        onOpen = viewModel::onSavedThrowOpen,
+                        onLoadAgain = viewModel::onSavedLoadAgain,
+                        onBack = viewModel::onSavedClose,
+                    )
                 } else {
                     Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
                         MainScreen(
                             state = state,
                             onSettings = viewModel::onSettingsOpen,
+                            onSavedThrows = viewModel::onSavedOpen,
                             onCalibrate = viewModel::onCalibrate,
                             onAimAgain = viewModel::onAimAgain,
                             onArm = viewModel::onArm,

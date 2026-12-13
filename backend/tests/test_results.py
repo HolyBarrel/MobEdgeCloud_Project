@@ -14,10 +14,15 @@ import datetime
 import hashlib
 import http.server
 import json
+import os
 import socket
+import subprocess
+import sys
+import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
@@ -408,6 +413,122 @@ class FirestoreResultStoreTest(unittest.TestCase):
         with self.assertRaises(results.FirestoreError):
             store.get("user-1", "t-1")
         self.assertTrue(issubclass(results.FirestoreError, OSError))
+
+
+class MetadataServer(http.server.ThreadingHTTPServer):
+    """Answers on 127.0.0.1 as Cloud Run's metadata server does, with the token metadata-token."""
+
+    def __init__(self) -> None:
+        self.paths: list[str] = []
+        super().__init__(("127.0.0.1", 0), MetadataHandler)
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+
+    @property
+    def host(self) -> str:
+        return f"127.0.0.1:{self.server_address[1]}"
+
+    def handle_error(self, request, client_address) -> None:
+        pass
+
+
+class MetadataHandler(http.server.BaseHTTPRequestHandler):
+    """Answers the metadata server's paths that google-auth reads."""
+
+    def do_GET(self) -> None:
+        self.server.paths.append(self.path)
+        path = self.path.split("?", 1)[0]
+        if path == "/":
+            self.answer(200, "text/plain", b"")
+        elif path == "/computeMetadata/v1/project/project-id":
+            self.answer(200, "text/plain", b"p")
+        elif path == "/computeMetadata/v1/universe/universe-domain":
+            self.answer(200, "text/plain", b"googleapis.com")
+        elif path == "/computeMetadata/v1/instance/service-accounts/default/token":
+            token = {"access_token": "metadata-token", "expires_in": 3600, "token_type": "Bearer"}
+            self.answer(200, "application/json", json.dumps(token).encode("utf-8"))
+        elif path == "/computeMetadata/v1/instance/service-accounts/default/":
+            info = {"email": "run@p.iam.gserviceaccount.com", "scopes": [results.DATASTORE_SCOPE], "aliases": ["default"]}
+            self.answer(200, "application/json", json.dumps(info).encode("utf-8"))
+        else:
+            self.answer(404, "text/plain", b"not found")
+
+    def answer(self, status: int, content_type: str, data: bytes) -> None:
+        self.send_response(status)
+        self.send_header("Metadata-Flavor", "Google")
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, format: str, *args) -> None:
+        pass
+
+
+class Firestore(http.server.ThreadingHTTPServer):
+    """Answers every read on 127.0.0.1 with Firestore's 404 and keeps each request's Authorization header."""
+
+    def __init__(self) -> None:
+        self.authorizations: list[str | None] = []
+        super().__init__(("127.0.0.1", 0), FirestoreHandler)
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+
+    @property
+    def endpoint(self) -> str:
+        return f"http://127.0.0.1:{self.server_address[1]}/v1"
+
+    def handle_error(self, request, client_address) -> None:
+        pass
+
+
+class FirestoreHandler(http.server.BaseHTTPRequestHandler):
+    """Records the Authorization header and answers 404 NOT_FOUND."""
+
+    def do_GET(self) -> None:
+        self.server.authorizations.append(self.headers.get("Authorization"))
+        data = json.dumps({"error": {"code": 404, "status": "NOT_FOUND"}}).encode("utf-8")
+        self.send_response(404)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, format: str, *args) -> None:
+        pass
+
+
+READ_WITH_DEFAULT_CREDENTIALS = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import results
+print(repr(results.FirestoreResultStore("p", endpoint=sys.argv[2]).get("user-1", "throw-1")))
+"""
+
+
+class FirestoreDefaultCredentialsTest(unittest.TestCase):
+    """FirestoreResultStore with google-auth's default credentials, as on Cloud Run, in a fresh process."""
+
+    def setUp(self) -> None:
+        self.metadata = MetadataServer()
+        self.firestore = Firestore()
+        self.addCleanup(self.metadata.shutdown)
+        self.addCleanup(self.firestore.shutdown)
+        self.config = tempfile.TemporaryDirectory()
+        self.addCleanup(self.config.cleanup)
+
+    def test_a_read_carries_the_metadata_servers_token(self) -> None:
+        env = {key: value for key, value in os.environ.items() if not key.startswith(("GOOGLE_", "GCE_", "NO_GCE"))}
+        # The empty configuration folder hides the developer's own sign-in from google-auth.
+        env.update(CLOUDSDK_CONFIG=self.config.name, GCE_METADATA_HOST=self.metadata.host, GCE_METADATA_IP=self.metadata.host)
+        backend = str(Path(__file__).resolve().parents[1])
+        process = subprocess.run(
+            [sys.executable, "-I", "-c", READ_WITH_DEFAULT_CREDENTIALS, backend, self.firestore.endpoint],
+            env=env, capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(process.returncode, 0, process.stderr)
+        self.assertEqual(process.stdout.strip(), "None")
+        self.assertNotIn("Import of Compute Engine auth library failed", process.stderr)
+        self.assertEqual(self.firestore.authorizations, ["Bearer metadata-token"])
+        self.assertTrue(any("/service-accounts/default/token" in path for path in self.metadata.paths))
 
 
 if __name__ == "__main__":

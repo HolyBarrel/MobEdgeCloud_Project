@@ -6,3 +6,5 @@ cryptography==51.0.1
 # transport also needs packaging.
 urllib3==2.8.0
 packaging==26.4
+# Reads the service account's token from Cloud Run's metadata server through google-auth.
+requests==2.34.2

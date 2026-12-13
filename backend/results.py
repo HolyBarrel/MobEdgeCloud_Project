@@ -32,6 +32,7 @@ MAX_LIST_LIMIT = 50
 DATASTORE_SCOPE = "https://www.googleapis.com/auth/datastore"
 # The time in s that a request to Firestore may take.
 FIRESTORE_TIMEOUT_S = 10.0
+FIRESTORE_ENDPOINT = "https://firestore.googleapis.com/v1"
 
 
 class _Strict(BaseModel):
@@ -203,10 +204,10 @@ class FirestoreResultStore:
     first request.
     """
 
-    def __init__(self, project: str, http: Any = None) -> None:
+    def __init__(self, project: str, http: Any = None, endpoint: str = FIRESTORE_ENDPOINT) -> None:
         self._http = http
         self._lock = threading.Lock()
-        self._documents = f"https://firestore.googleapis.com/v1/projects/{project}/databases/(default)/documents"
+        self._documents = f"{endpoint}/projects/{project}/databases/(default)/documents"
 
     def _client(self) -> Any:
         """Returns the HTTP client, made with the default credentials at the first request."""

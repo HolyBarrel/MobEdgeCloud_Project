@@ -62,8 +62,9 @@ jobs:
         run: python tools/inspect_recording.py tools/fixtures/mock_recording.json
       - name: Run the tests of the sensor-to-formula diagram
         run: python tools/test_make_sensor_diagram.py
-      - name: Import the cloud tier with only the image's requirements
+      - name: Run the cloud tier's tests with only the image's requirements
         run: |
           python -m venv /tmp/image
           /tmp/image/bin/python -m pip install -r backend/requirements.txt -r backend/requirements-cloud.txt
-          cd backend && /tmp/image/bin/python -I -c "import sys; sys.path.insert(0, '.'); import server, cloud, results; from google.auth.transport.urllib3 import AuthorizedHttp"
+          /tmp/image/bin/python -m unittest discover -s backend -p "test_results.py"
+          /tmp/image/bin/python -m unittest discover -s backend -p "test_cloud.py"

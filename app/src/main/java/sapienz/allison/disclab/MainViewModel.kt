@@ -224,9 +224,19 @@ class MainViewModel(
     /** Current screen state. */
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
+    /** [tokens] that publish the signed-in user to [uiState] after each token, for the throws and the saves. */
+    private val shownTokens: TokenSource? = tokens?.let { source ->
+        object : TokenSource {
+            override val userId: String? get() = source.userId
+
+            override suspend fun token(renew: Boolean): String =
+                source.token(renew).also { _uiState.update { it.copy(signedInAs = source.userId) } }
+        }
+    }
+
     /** The delivery of the saves; null without a store or a sign-in. */
-    private val saves: SaveQueue? = if (saveStore != null && tokens != null) {
-        SaveQueue(saveStore, throwClient, tokens, ::saveTarget, elapsedRealtimeNs, wallClockMs, viewModelScope, ioDispatcher)
+    private val saves: SaveQueue? = if (saveStore != null && shownTokens != null) {
+        SaveQueue(saveStore, throwClient, shownTokens, ::saveTarget, elapsedRealtimeNs, wallClockMs, viewModelScope, ioDispatcher)
     } else {
         null
     }
@@ -647,8 +657,7 @@ class MainViewModel(
     /** Returns the sign-in token for a request on [route], renewed when [renew] is true; null on the edge route. */
     private suspend fun tokenFor(route: Route, renew: Boolean): String? {
         if (route != Route.CLOUD) return null
-        val source = tokens ?: return null
-        return source.token(renew).also { _uiState.update { it.copy(signedInAs = source.userId) } }
+        return shownTokens?.token(renew)
     }
 
     /**

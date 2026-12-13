@@ -1139,6 +1139,7 @@ class MainViewModelTest {
         runCurrent()
 
         assertEquals("https://disclab-api.example.run.app/v1/results/old-id", client.requests.single().url)
+        assertEquals("user-1", viewModel.uiState.value.signedInAs)
         client.fail(0, IOException("offline"))
         advanceUntilIdle()
         assertEquals(1, viewModel.uiState.value.saves.pending)

@@ -1099,7 +1099,7 @@ class MainViewModelTest {
         assertEquals("${client.requests[0].body.size}", figures["requestBytes"]!!.jsonPrimitive.content)
         assertEquals(SaveState.Saving, viewModel.uiState.value.saves.states["mock-id"])
 
-        client.answer(1, 200, "{}")
+        client.answer(1, 200, """{"apiVersion":1,"throwId":"mock-id","stored":true}""")
         advanceUntilIdle()
         assertTrue(saves.saves.isEmpty())
         assertTrue(viewModel.uiState.value.saves.states["mock-id"] is SaveState.Saved)
@@ -1151,7 +1151,7 @@ class MainViewModelTest {
 
         viewModel.onRetrySaves()
         advanceUntilIdle()
-        client.answer(1, 200, "{}")
+        client.answer(1, 200, """{"apiVersion":1,"throwId":"old-id","stored":true}""")
         advanceUntilIdle()
 
         assertEquals(0, viewModel.uiState.value.saves.pending)
@@ -1765,7 +1765,13 @@ class MainViewModelTest {
         client.answer(4, 200, "not a list")
         runCurrent()
         assertFalse((viewModel.uiState.value.saved!!.list as SavedList.Failed).failure.canLoadAgain)
-        assertEquals(5, client.requests.size)
+
+        viewModel.onSavedLoadAgain()
+        runCurrent()
+        client.fail(5, IllegalArgumentException("Invalid URL host"))
+        runCurrent()
+        assertEquals(SavedFailure("Invalid URL host", canLoadAgain = false), (viewModel.uiState.value.saved!!.list as SavedList.Failed).failure)
+        assertEquals(6, client.requests.size)
     }
 
     @Test

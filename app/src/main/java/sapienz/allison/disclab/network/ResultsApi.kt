@@ -32,6 +32,14 @@ object ResultsApi {
     /** Returns the URL of the newest [limit] results on the server at [baseUrl]. */
     fun listUrl(baseUrl: String, limit: Int = LIST_LIMIT): String = baseUrl.trimEnd('/') + PATH + "?limit=" + limit
 
+    /** Returns true when [body] is the server's answer that the save of [throwId] is stored. */
+    fun isStored(body: String, throwId: String): Boolean = try {
+        val answer = json.decodeFromString(StoredAnswer.serializer(), body)
+        answer.apiVersion == ThrowApi.VERSION && answer.throwId == throwId && answer.stored
+    } catch (_: IllegalArgumentException) {
+        false
+    }
+
     /** Returns the summaries of the list answer [body] in their order, or null when it isn't a list of API version 1. */
     fun decodeList(body: String): List<SavedSummary>? = try {
         json.decodeFromString(ListAnswer.serializer(), body).takeIf { it.apiVersion == ThrowApi.VERSION }?.results
@@ -126,6 +134,10 @@ data class SavedSummary(
 
 /** A saved throw read back: its computed [result], the phone's figures [client] when it was thrown, and its power [mode]. */
 data class SavedThrow(val result: ThrowResult, val client: SaveClient, val mode: PowerMode)
+
+/** The answer to a stored save. */
+@Serializable
+private class StoredAnswer(val apiVersion: Int, val throwId: String, val stored: Boolean)
 
 /** The list answer of the results routes. */
 @Serializable

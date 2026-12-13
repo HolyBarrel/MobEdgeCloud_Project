@@ -491,6 +491,8 @@ class MainViewModel(
             SavedRead(failure = SavedFailure("${e.javaClass.simpleName}: ${e.message}", canLoadAgain = true))
         } catch (e: SignInRefused) {
             SavedRead(failure = SavedFailure("Sign-in refused: ${e.message}", canLoadAgain = false))
+        } catch (e: IllegalArgumentException) {
+            SavedRead(failure = SavedFailure(e.message ?: e.toString(), canLoadAgain = false))
         }
     }
 

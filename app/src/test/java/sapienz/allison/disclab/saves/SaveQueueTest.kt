@@ -110,10 +110,10 @@ class SaveQueueTest {
         queue.enqueue("t2", "{\"n\":2}")
         runCurrent()
         assertEquals("$cloud/v1/results/t1", client.requests[1].url)
-        client.answer(1, 200, "{}")
+        client.answer(1, 200, stored("t1"))
         runCurrent()
         assertEquals("$cloud/v1/results/t2", client.requests[2].url)
-        client.answer(2, 200, "{}")
+        client.answer(2, 200, stored("t2"))
         runCurrent()
 
         assertEquals(3, client.requests.size)
@@ -137,6 +137,7 @@ class SaveQueueTest {
         runCurrent()
         assertEquals(listOf("$cloud/v1/results/t1", "$cloud/v1/results/t1"), client.requests.map { it.url })
         assertEquals(2, queue.summary.value.pending)
+        assertEquals(SaveState.Pending(null), queue.summary.value.states["t2"])
 
         queue.deliver()
         runCurrent()
@@ -235,7 +236,7 @@ class SaveQueueTest {
         queue.enqueue("t1", "{\"n\":1}")
         queue.enqueue("t1", "{\"n\":2}")
         runCurrent()
-        client.answer(0, 200, "{}")
+        client.answer(0, 200, stored("t1"))
         runCurrent()
         queue.enqueue("t1", "{\"n\":3}")
         runCurrent()
@@ -259,7 +260,7 @@ class SaveQueueTest {
         assertEquals(SaveState.Failed("HTTP 409 conflict"), queue.states["refused"])
         assertEquals("$cloud/v1/results/old", client.requests.single().url)
 
-        client.answer(0, 200, "{}")
+        client.answer(0, 200, stored("old"))
         runCurrent()
         assertEquals(0, queue.summary.value.pending)
         assertEquals(1, queue.summary.value.failed)
@@ -275,5 +276,26 @@ class SaveQueueTest {
 
         assertTrue(client.requests.isEmpty())
         assertTrue(queue.states["t1"] is SaveState.Failed)
+    }
+
+    /** Returns the server's answer that the save of [throwId] is stored. */
+    private fun stored(throwId: String) = """{"apiVersion":1,"throwId":"$throwId","stored":true,"createdAt":"2026-12-13T10:42:25.390Z"}"""
+
+    @Test
+    fun a200ThatIsntTheStoredAnswerLeavesTheSavePendingAndKept() = runTest {
+        for (body in listOf("<html>Sign in to the Wi-Fi</html>", "{}", stored("t2"), stored("t1").replace("true", "false"))) {
+            val store = FakeSaveStore()
+            val client = FakeThrowClient()
+            val queue = queue(store, client)
+            queue.enqueue("t1", "{}")
+            runCurrent()
+
+            client.answer(0, 200, body)
+            runCurrent()
+
+            assertEquals(body, listOf("t1"), store.saves.keys.toList())
+            assertTrue(body, queue.summary.value.states["t1"] is SaveState.Pending)
+            assertEquals(body, 1, queue.summary.value.pending)
+        }
     }
 }

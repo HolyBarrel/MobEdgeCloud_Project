@@ -3,7 +3,6 @@ package sapienz.allison.disclab
 import kotlinx.coroutines.CompletableDeferred
 import sapienz.allison.disclab.network.HttpReply
 import sapienz.allison.disclab.network.ThrowClient
-import java.io.IOException
 
 /** Mock [ThrowClient] that logs each request in [requests] and holds it until [answer] or [fail]. */
 class FakeThrowClient : ThrowClient {
@@ -28,7 +27,7 @@ class FakeThrowClient : ThrowClient {
     }
 
     /** Fails the request at [index] with [error]. */
-    fun fail(index: Int, error: IOException) {
+    fun fail(index: Int, error: Exception) {
         replies[index].completeExceptionally(error)
     }
 }

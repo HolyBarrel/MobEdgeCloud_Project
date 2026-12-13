@@ -231,8 +231,8 @@ The save body, which the phone freezes as bytes and sends again unchanged until 
 - `mode` is `range`; `powerMode` is `enhanced` or `realistic`; `client.route` is `edge` or `cloud`,
   the route that computed the throw; `releaseToResultMs` may be null. The times are in ms on the
   phone's monotonic clock and the sizes in bytes.
-- `result` must be a computed answer of API version 1 with a `tier` and the flight's `distanceM` and
-  `flightTimeS`. Nothing checks that the throw was really thrown.
+- `result` must be a computed answer of API version 1 for the same `throwId`, with a `tier` and the
+  flight's `distanceM` and `flightTimeS` as finite numbers. The body must be UTF-8. Nothing checks that the throw was really thrown.
 - Each result route logs `storeMs`, the time of its Firestore requests, and on the PC `forwardMs`, the
   time until the cloud's answer.
 

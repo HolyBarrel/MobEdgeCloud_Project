@@ -31,6 +31,7 @@ import re
 import socket
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Annotated, Any
@@ -474,7 +475,10 @@ async def forward(request: Request, body: bytes | None) -> Response:
     if not base:
         return _error(503, throw_id, UNAVAILABLE, "this PC has no cloud address (start it with --cloud-url)")
     query = f"?{request.url.query}" if request.url.query else ""
-    url = base.rstrip("/") + request.url.path + query
+    # The path goes on as the caller encoded it, so an encoded throw ID can't add a query or a space to the cloud's URL.
+    raw_path = request.scope.get("raw_path")
+    path = raw_path.decode("latin-1") if raw_path else request.url.path
+    url = base.rstrip("/") + urllib.parse.quote(path, safe="/%:@!$&'()*+,;=-._~") + query
     headers = {"Content-Type": "application/json"}
     authorization = request.headers.get("authorization")
     if authorization:
@@ -526,9 +530,9 @@ async def put_result(throw_id: str, request: Request) -> Response:
     if store is None:
         return await forward(request, body)
     try:
-        payload = json.loads(body, parse_constant=_reject_constant)
+        payload = json.loads(body.decode("utf-8"), parse_constant=_reject_constant)
     except (ValueError, RecursionError) as error:
-        return _error(400, throw_id, BAD_REQUEST, f"the body is not valid JSON: {error}")
+        return _error(400, throw_id, BAD_REQUEST, f"the body is not valid JSON in UTF-8: {error}")
     try:
         parsed = results.SaveBody.model_validate(payload)
     except ValidationError as error:
@@ -562,7 +566,10 @@ async def list_results(request: Request) -> Response:
     if store is None:
         return await forward(request, None)
     text = request.query_params.get("limit")
-    limit = int(text) if text is not None and text.isdigit() else (results.DEFAULT_LIST_LIMIT if text is None else 0)
+    if text is None:
+        limit = results.DEFAULT_LIST_LIMIT
+    else:
+        limit = int(text) if re.fullmatch(r"[0-9]{1,3}", text) else 0
     if not 1 <= limit <= results.MAX_LIST_LIMIT:
         return _error(400, None, BAD_REQUEST, f"the limit must be a whole number from 1 to {results.MAX_LIST_LIMIT}")
     started = time.perf_counter_ns()

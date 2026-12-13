@@ -101,12 +101,18 @@ class SaveQueue(
         }
     }
 
-    /** Delivers the kept saves, the oldest first, until one stays pending. */
+    /** Delivers the kept saves, the oldest first, until one stays pending, and marks the ones after it as waiting. */
     private suspend fun deliverOnce() {
         val saves = withContext(ioDispatcher) { store.all() }
         count(saves)
-        for (save in saves.filter { it.error == null }) {
-            if (!deliverOne(save)) break
+        val waiting = saves.filter { it.error == null }
+        for ((index, save) in waiting.withIndex()) {
+            if (!deliverOne(save)) {
+                waiting.drop(index + 1)
+                    .filter { _summary.value.states[it.throwId] == SaveState.Saving }
+                    .forEach { setState(it.throwId, SaveState.Pending(null)) }
+                break
+            }
         }
         count(withContext(ioDispatcher) { store.all() })
     }
@@ -126,6 +132,9 @@ class SaveQueue(
         val roundTripMs = (elapsedRealtimeNs() - startNs) / 1e6
         val text = reply.body.decodeToString()
         return when (reply.status) {
+            // A 200 that isn't the server's stored answer, such as a captive portal's page, leaves the save pending.
+            HTTP_OK if !ResultsApi.isStored(text, save.throwId) -> pending(save, ResultsApi.describe(reply.status, text))
+
             HTTP_OK -> {
                 try {
                     withContext(ioDispatcher) { store.remove(save.throwId) }

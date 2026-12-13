@@ -14,12 +14,13 @@ from __future__ import annotations
 import datetime
 import hashlib
 import json
+import math
 import threading
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 from urllib.parse import quote
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 # The version of the API, which is also its path prefix.
 API_VERSION = 1
@@ -67,16 +68,20 @@ class SaveBody(_Strict):
     def _computed_answer(cls, result: dict[str, Any]) -> dict[str, Any]:
         """Returns result when it has the shape of a computed answer and raises ValueError otherwise."""
         flight = result.get("flight")
-        if result.get("apiVersion") != API_VERSION:
+        if type(result.get("apiVersion")) is not int or result["apiVersion"] != API_VERSION:
             raise ValueError(f"the result's apiVersion must be {API_VERSION}")
         if not isinstance(result.get("tier"), str):
             raise ValueError("the result has no tier")
-        if not isinstance(flight, dict) or not all(
-            isinstance(flight.get(name), (int, float)) and not isinstance(flight.get(name), bool)
-            for name in ("distanceM", "flightTimeS")
-        ):
-            raise ValueError("the result's flight has no distanceM and flightTimeS")
+        if not isinstance(flight, dict) or not all(_finite(flight.get(name)) for name in ("distanceM", "flightTimeS")):
+            raise ValueError("the result's flight has no finite distanceM and flightTimeS")
         return result
+
+    @model_validator(mode="after")
+    def _own_result(self) -> SaveBody:
+        """Returns the body when its result is that of its throw and raises ValueError otherwise."""
+        if self.result.get("throwId") != self.throwId:
+            raise ValueError("the result's throwId is not the body's")
+        return self
 
     def summary_fields(self) -> dict[str, Any]:
         """Returns the fields of the list's summary that come from the body."""
@@ -89,6 +94,16 @@ class SaveBody(_Strict):
             "distanceM": float(flight["distanceM"]),
             "flightTimeS": float(flight["flightTimeS"]),
         }
+
+
+def _finite(value: Any) -> bool:
+    """Returns True when value is a number, not a boolean, that is finite as a float."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except OverflowError:
+        return False
 
 
 @dataclass(frozen=True)
@@ -229,8 +244,11 @@ class FirestoreResultStore:
             )
         except Exception as error:
             raise FirestoreError(f"Firestore can't be reached: {error}") from error
-        text = response.data.decode("utf-8") if response.data else ""
-        return response.status, json.loads(text) if text else None
+        try:
+            text = response.data.decode("utf-8") if response.data else ""
+            return response.status, json.loads(text) if text else None
+        except ValueError as error:
+            raise FirestoreError(f"Firestore answered HTTP {response.status} with a body that isn't JSON") from error
 
     def _results(self, owner: str) -> str:
         """Returns the URL of the owner's results collection."""

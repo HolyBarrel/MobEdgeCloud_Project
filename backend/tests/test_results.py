@@ -143,6 +143,11 @@ class CloudResultsTest(unittest.TestCase):
             "result without a flight": encoded(save_body(result={"apiVersion": 1, "throwId": "t-1", "tier": "cloud"})),
             "result of another version": encoded(save_body(result={**save_body()["result"], "apiVersion": 2})),
             "negative size": encoded(save_body(client={**save_body()["client"], "requestBytes": -1})),
+            "result of another throw": encoded(save_body(result={**save_body()["result"], "throwId": "other"})),
+            "result version as a boolean": encoded(save_body(result={**save_body()["result"], "apiVersion": True})),
+            "infinite distance": encoded(save_body()).replace(b"61.4", b"1e400"),
+            "huge whole distance": encoded(save_body()).replace(b"61.4", b"9" * 400),
+            "not UTF-8": encoded(save_body()).decode("utf-8").encode("utf-16"),
         }
         for name, body in bodies.items():
             with self.subTest(name):
@@ -150,6 +155,16 @@ class CloudResultsTest(unittest.TestCase):
                 self.assertEqual(400, answer.status_code, answer.text)
                 self.assertEqual("badRequest", answer.json()["error"]["kind"])
         self.assertEqual([], self.store.newest("user-1", 50))
+
+    def test_another_user_saving_under_the_same_throw_id_keeps_both_results_apart(self) -> None:
+        first = encoded(save_body())
+        second = encoded(save_body(distance_m=70.0))
+
+        self.assertEqual(200, self.put("t-1", first).status_code)
+        self.assertEqual(200, self.put("t-1", second, token="good-2").status_code)
+
+        self.assertEqual(first, self.get("/v1/results/t-1").content)
+        self.assertEqual(second, self.get("/v1/results/t-1", token="good-2").content)
 
     def test_a_release_to_result_time_may_be_null(self) -> None:
         body = save_body(client={**save_body()["client"], "releaseToResultMs": None})
@@ -198,7 +213,7 @@ class CloudResultsTest(unittest.TestCase):
         )
         self.assertEqual(50, len(self.get("/v1/results?limit=50").json()["results"]))
         self.assertEqual(["t-54", "t-53"], [r["throwId"] for r in self.get("/v1/results?limit=2").json()["results"]])
-        for limit in ("0", "51", "x", "-1", ""):
+        for limit in ("0", "51", "x", "-1", "", "%C2%B2", "1" * 5000):
             with self.subTest(limit=limit):
                 self.assertEqual(400, self.get(f"/v1/results?limit={limit}").status_code)
 
@@ -232,6 +247,8 @@ class Cloud(http.server.ThreadingHTTPServer):
     def __init__(self) -> None:
         self.requests = []
         self.delay_s = 0.0
+        self.status = 201
+        self.answer: bytes | None = None
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def handle_one(handler, method: str) -> None:
@@ -239,8 +256,8 @@ class Cloud(http.server.ThreadingHTTPServer):
                 body = handler.rfile.read(length) if length else b""
                 self.requests.append((method, handler.path, handler.headers.get("Authorization"), body))
                 time.sleep(self.delay_s)
-                answer = json.dumps({"path": handler.path}).encode()
-                handler.send_response(201)
+                answer = self.answer if self.answer is not None else json.dumps({"path": handler.path}).encode()
+                handler.send_response(self.status)
                 handler.send_header("Content-Type", "application/json")
                 handler.send_header("Content-Length", str(len(answer)))
                 handler.end_headers()
@@ -286,6 +303,22 @@ class EdgeForwardingTest(unittest.TestCase):
         self.assertEqual({"path": "/v1/results/t-1"}, answer.json())
         self.assertEqual([("PUT", "/v1/results/t-1", "Bearer good", body)], self.cloud.requests)
         self.assertIsNone(server.app.state.results)
+
+    def test_the_pc_relays_the_clouds_error_answers_with_their_bodies(self) -> None:
+        for status, kind in ((401, "unauthorized"), (404, "notFound"), (409, "conflict")):
+            with self.subTest(status=status):
+                self.cloud.status = status
+                self.cloud.answer = json.dumps({"apiVersion": 1, "throwId": "t-1", "error": {"kind": kind, "reason": "r"}}).encode()
+
+                answer = self.client.put("/v1/results/t-1", content=encoded(save_body()), headers={"authorization": "Bearer good"})
+
+                self.assertEqual(status, answer.status_code)
+                self.assertEqual(kind, answer.json()["error"]["kind"])
+
+    def test_the_pc_encodes_the_throw_id_again_in_the_clouds_url(self) -> None:
+        self.client.get("/v1/results/a%20b%3Fc", headers={"authorization": "Bearer good"})
+
+        self.assertEqual([("GET", "/v1/results/a%20b%3Fc")], [r[:2] for r in self.cloud.requests])
 
     def test_the_pc_passes_reads_on_with_their_query(self) -> None:
         self.client.get("/v1/results?limit=5", headers={"authorization": "Bearer good"})
@@ -341,7 +374,8 @@ class FakeHttp:
         status, data = self.answers.pop(0)
         if isinstance(data, Exception):
             raise data
-        return SimpleNamespace(status=status, data=b"" if data is None else json.dumps(data).encode())
+        raw = data if isinstance(data, bytes) else json.dumps(data).encode()
+        return SimpleNamespace(status=status, data=b"" if data is None else raw)
 
 
 DOCUMENTS = "https://firestore.googleapis.com/v1/projects/p/databases/(default)/documents"
@@ -413,6 +447,9 @@ class FirestoreResultStoreTest(unittest.TestCase):
         with self.assertRaises(results.FirestoreError):
             store.get("user-1", "t-1")
         self.assertTrue(issubclass(results.FirestoreError, OSError))
+        html = results.FirestoreResultStore("p", http=FakeHttp((502, b"<html>Bad Gateway</html>")))
+        with self.assertRaises(results.FirestoreError):
+            html.get("user-1", "t-1")
 
 
 class MetadataServer(http.server.ThreadingHTTPServer):

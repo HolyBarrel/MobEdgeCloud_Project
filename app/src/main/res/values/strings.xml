@@ -79,7 +79,7 @@
     <string name="saved_item_detail">%1$s · %2$s · computed on %3$s</string>
     <string name="saved_reading">Reading the throw…</string>
     <string name="saved_read_failed">The throw couldn\'t be read: %1$s</string>
-    <string name="saved_read">Played from the cloud\'s copy, read in %1$.0f ms</string>
+    <string name="saved_read">From the cloud, read in %1$.0f ms</string>
     <plurals name="saves_pending">
         <item quantity="one">%d save waits on the phone</item>
         <item quantity="other">%d saves wait on the phone</item>

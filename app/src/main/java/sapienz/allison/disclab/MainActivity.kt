@@ -40,6 +40,7 @@ import sapienz.allison.disclab.capture.DeviceInfo
 import sapienz.allison.disclab.capture.FileRecordingStore
 import sapienz.allison.disclab.capture.SensorRecorder
 import sapienz.allison.disclab.capture.ThrowKey
+import sapienz.allison.disclab.evaluation.FileEvaluationLog
 import sapienz.allison.disclab.haptics.VibratorHaptics
 import sapienz.allison.disclab.notices.AndroidNotifier
 import sapienz.allison.disclab.network.Authenticator
@@ -65,8 +66,8 @@ class MainActivity : ComponentActivity() {
      * ViewModel created with a [SensorRecorder], a [FileRecordingStore], the settings, an
      * [NsdEdgeFinder] and the [VibratorHaptics] on the application context, an [OkHttpThrowClient],
      * the installed app version, the device's model and Android version, the elapsedRealtimeNanos
-     * clock, and the build's cloud with an [Authenticator] that keeps its session in the app's
-     * no-backup files.
+     * clock, the build's cloud with an [Authenticator] that keeps its session in the app's
+     * no-backup files, and a [FileEvaluationLog].
      */
     private val viewModel: MainViewModel by viewModels {
         viewModelFactory {
@@ -105,6 +106,8 @@ class MainActivity : ComponentActivity() {
                     },
                     saveStore = FileSaveStore(File(appContext.noBackupFilesDir, SAVES_FOLDER)),
                     autoEdgeClient = client.forAutoEdge(),
+                    // Resolves the app-specific external files directory at each write.
+                    evaluationLog = FileEvaluationLog { appContext.getExternalFilesDir(null) },
                 )
             }
         }
@@ -182,6 +185,11 @@ class MainActivity : ComponentActivity() {
                             onExportEnabledChange = viewModel::onExportEnabledChange,
                             onExport = viewModel::onExportLastRecording,
                             onSendNewestExport = viewModel::onSendNewestExport,
+                            onEvaluationLabelChange = viewModel::onEvaluationLabelChange,
+                            onEvaluationAfterIdleChange = viewModel::onEvaluationAfterIdleChange,
+                            onCompareLastThrow = viewModel::onCompareLastThrow,
+                            onTimeReads = viewModel::onTimeReads,
+                            onEvaluationStop = viewModel::onEvaluationStop,
                             modifier = Modifier
                                 .padding(innerPadding)
                                 .consumeWindowInsets(innerPadding),

@@ -14,6 +14,7 @@ import sapienz.allison.disclab.FakeThrowClient
 import sapienz.allison.disclab.FakeTokens
 import sapienz.allison.disclab.network.SignInRefused
 import java.io.IOException
+import java.net.SocketTimeoutException
 
 /** Tests [SaveQueue] with a [FakeSaveStore], a [FakeThrowClient] and [FakeTokens]. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -32,6 +33,9 @@ class SaveQueueTest {
     /** The counts that the queue passed on for saves that had waited, in order. */
     private val waitingSaved = mutableListOf<Int>()
 
+    /** The PUTs that the queue passed on, in order. */
+    private val puts = mutableListOf<SavePut>()
+
     private fun TestScope.queue(store: FakeSaveStore, client: FakeThrowClient, tokens: FakeTokens = FakeTokens()) = SaveQueue(
         store = store,
         client = client,
@@ -42,6 +46,7 @@ class SaveQueueTest {
         scope = backgroundScope,
         ioDispatcher = UnconfinedTestDispatcher(testScheduler),
         onWaitingSaved = { waitingSaved += it },
+        onPut = { puts += it },
     )
 
     private val SaveQueue.states get() = summary.value.states
@@ -358,5 +363,43 @@ class SaveQueueTest {
         runCurrent()
 
         assertEquals(listOf(1), waitingSaved)
+    }
+
+    @Test
+    fun eachPutIsPassedOnWithItsAnswerOrFailureAndItsRoundTrip() = runTest {
+        val store = FakeSaveStore()
+        val client = FakeThrowClient()
+        val queue = queue(store, client)
+        val body = "{\"throwId\":\"t1\"}"
+
+        queue.enqueue("t1", body)
+        runCurrent()
+        nowNs += 2_000_000_000
+        val timeout = SocketTimeoutException("timeout")
+        client.fail(0, timeout)
+        runCurrent()
+        queue.deliver()
+        runCurrent()
+        nowNs += 120_000_000
+        client.answer(1, 409, "{\"error\":{\"kind\":\"conflict\",\"reason\":\"another body\"}}")
+        runCurrent()
+        queue.enqueue("t2", body)
+        runCurrent()
+        client.answer(2, 200, "<html>Sign in to the Wi-Fi</html>")
+        runCurrent()
+
+        assertEquals(
+            listOf(
+                SavePut("t1", cloud, null, null, timeout, stored = false, 2000.0, body.length),
+                SavePut("t1", cloud, 409, 53, null, stored = false, 120.0, body.length),
+                SavePut("t2", cloud, 200, 33, null, stored = false, 0.0, body.length),
+            ),
+            puts,
+        )
+        queue.deliver()
+        runCurrent()
+        client.answer(3, 200, "{\"apiVersion\":1,\"throwId\":\"t2\",\"stored\":true}")
+        runCurrent()
+        assertEquals(true, puts.last().stored)
     }
 }

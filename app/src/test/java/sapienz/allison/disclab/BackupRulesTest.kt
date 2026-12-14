@@ -6,7 +6,7 @@ import org.w3c.dom.Element
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
-/** Tests that the backup rules keep the exported recordings out of backups and device transfers. */
+/** Tests that the backup rules keep the exported recordings and the evaluation files out of backups and device transfers. */
 class BackupRulesTest {
     /**
      * Returns the exclude rules inside the [section] elements of the XML resource [fileName], each
@@ -27,13 +27,14 @@ class BackupRulesTest {
     }
 
     @Test
-    fun recordingsAreLeftOutOfCloudBackupAndDeviceTransfer() {
-        assertEquals(listOf("external recordings/"), excludes("data_extraction_rules.xml", "cloud-backup"))
-        assertEquals(listOf("external recordings/"), excludes("data_extraction_rules.xml", "device-transfer"))
+    fun recordingsAndEvaluationFilesAreLeftOutOfCloudBackupAndDeviceTransfer() {
+        val private = listOf("external recordings/", "external evaluation/")
+        assertEquals(private, excludes("data_extraction_rules.xml", "cloud-backup"))
+        assertEquals(private, excludes("data_extraction_rules.xml", "device-transfer"))
     }
 
     @Test
-    fun recordingsAreLeftOutOfAutoBackupOnAndroid11AndLower() {
-        assertEquals(listOf("external recordings/"), excludes("backup_rules.xml", "full-backup-content"))
+    fun recordingsAndEvaluationFilesAreLeftOutOfAutoBackupOnAndroid11AndLower() {
+        assertEquals(listOf("external recordings/", "external evaluation/"), excludes("backup_rules.xml", "full-backup-content"))
     }
 }

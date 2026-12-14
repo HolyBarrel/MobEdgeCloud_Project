@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Excludes the exported recordings from Auto Backup on Android 11 and lower. -->
+<!-- Excludes the exported recordings and the evaluation files from Auto Backup on Android 11 and lower. -->
 <full-backup-content>
     <exclude domain="external" path="recordings/" />
+    <exclude domain="external" path="evaluation/" />
 </full-backup-content>

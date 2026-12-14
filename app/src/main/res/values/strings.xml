@@ -266,4 +266,31 @@
     <string name="export_saved">Exported to %1$s</string>
     <string name="export_failed">Export failed: %1$s</string>
     <string name="send_newest_export">Send newest export</string>
+
+    <!-- Measured comparison -->
+    <string name="evaluation_title">Measured comparison</string>
+    <string name="evaluation_note">While the developer export is on, each request of a throw, a save or a timed read adds a row to the evaluation file.</string>
+    <string name="evaluation_label">Label of the last throw</string>
+    <string name="evaluation_label_gentle">Gentle</string>
+    <string name="evaluation_label_neutral">Neutral</string>
+    <string name="evaluation_label_hard">Hard</string>
+    <string name="evaluation_after_idle">The first cloud request follows an idle period</string>
+    <string name="evaluation_compare">Compare last throw</string>
+    <string name="evaluation_reads">Time reads</string>
+    <string name="evaluation_stop">Stop</string>
+    <string name="evaluation_comparable">Last computed throw: %1$s</string>
+    <string name="evaluation_no_throw">No computed throw to compare yet: throw once.</string>
+    <string name="evaluation_compare_progress">Run %1$d, %2$s throw %3$s: requests %4$d of %5$d</string>
+    <string name="evaluation_reads_progress">Run %1$d, reads of the saved throws: requests %2$d of %3$d</string>
+    <string name="evaluation_stopped">The run was stopped.</string>
+    <string name="evaluation_edge">Edge PC</string>
+    <string name="evaluation_cloud">Cloud</string>
+    <string name="evaluation_route_figures">%1$s: answered %2$d of %3$d, median %4$s ms</string>
+    <string name="evaluation_flights_same">Every flight is the same as the run\'s first.</string>
+    <plurals name="evaluation_flights_differ">
+        <item quantity="one">%1$d flight differs from the run\'s first, by up to %2$.3f m at the landing.</item>
+        <item quantity="other">%1$d flights differ from the run\'s first, by up to %2$.3f m at the landing.</item>
+    </plurals>
+    <string name="evaluation_file">Rows are added to %1$s</string>
+    <string name="evaluation_file_failed">The rows can\'t be written: %1$s</string>
 </resources>

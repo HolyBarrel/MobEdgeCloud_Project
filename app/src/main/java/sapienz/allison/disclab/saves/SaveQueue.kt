@@ -9,7 +9,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import sapienz.allison.disclab.network.HttpReply
 import sapienz.allison.disclab.network.ResultsApi
 import sapienz.allison.disclab.network.SignInRefused
 import sapienz.allison.disclab.network.ThrowClient
@@ -31,6 +30,23 @@ sealed interface SaveState {
     data class Failed(val reason: String) : SaveState
 }
 
+/**
+ * One PUT of a save: the save's [throwId], the server's base URL [baseUrl], the HTTP [status] of the
+ * answer and its body's size [responseBytes] (both null without an answer), the [failure] that
+ * ended a PUT without an answer, whether the server [stored] the save, the round trip [roundTripMs]
+ * in ms without the sign-in (to the failure without an answer) and the body's size [requestBytes].
+ */
+data class SavePut(
+    val throwId: String,
+    val baseUrl: String,
+    val status: Int?,
+    val responseBytes: Int?,
+    val failure: Exception?,
+    val stored: Boolean,
+    val roundTripMs: Double,
+    val requestBytes: Int,
+)
+
 /** The saves' [states] by throw ID, and the number of saves that are [pending] or [failed] on the phone. */
 data class SaveSummary(
     val states: Map<String, SaveState> = emptyMap(),
@@ -46,10 +62,11 @@ data class SaveSummary(
  *
  * A 200 removes the save, and a 400, 409 or 413 marks it as failed for good. Any other answer, a
  * failed connection, a timeout, a sign-in that can't be made or no target leaves it pending and
- * ends the run. A request's round trip is measured on [elapsedRealtimeNs] in ns, and a save's time
- * of keeping on [wallClockMs] in ms since the Unix epoch. The store is read and written on
- * [ioDispatcher]. At the end of a delivery that saved throws whose saves had waited (left pending,
- * or kept from an earlier run), it passes their number to [onWaitingSaved], counting each throw once.
+ * ends the run. A request's round trip, without the sign-in, is measured on [elapsedRealtimeNs] in
+ * ns, and a save's time of keeping on [wallClockMs] in ms since the Unix epoch. The store is read
+ * and written on [ioDispatcher]. Each PUT is passed to [onPut]. At the end of a delivery that saved
+ * throws whose saves had waited (left pending, or kept from an earlier run), it passes their number
+ * to [onWaitingSaved], counting each throw once.
  */
 class SaveQueue(
     private val store: SaveStore,
@@ -61,6 +78,7 @@ class SaveQueue(
     private val scope: CoroutineScope,
     private val ioDispatcher: CoroutineDispatcher,
     private val onWaitingSaved: (count: Int) -> Unit = {},
+    private val onPut: (SavePut) -> Unit = {},
 ) {
     private val _summary = MutableStateFlow(SaveSummary())
 
@@ -130,23 +148,37 @@ class SaveQueue(
         count(withContext(ioDispatcher) { store.all() })
     }
 
-    /** Sends [save] once and returns false when it stays pending. */
+    /** Sends [save] once, passes the PUT to [onPut], and returns false when the save stays pending. */
     private suspend fun deliverOne(save: StoredSave): Boolean {
         val base = target() ?: return pending(save, "the route in force has no server")
         setState(save.throwId, SaveState.Saving)
         val url = ResultsApi.resultUrl(base, save.throwId)
         val bytes = save.body.encodeToByteArray()
         var startNs = elapsedRealtimeNs()
-        var reply = request(save, url, bytes, renew = false) ?: return false
-        if (reply.status == HTTP_UNAUTHORIZED) {
+        val reply = try {
+            val token = tokens.token(renew = false)
             startNs = elapsedRealtimeNs()
-            reply = request(save, url, bytes, renew = true) ?: return false
+            var reply = client.send("PUT", url, bytes, token)
+            if (reply.status == HTTP_UNAUTHORIZED) {
+                val renewed = tokens.token(renew = true)
+                startNs = elapsedRealtimeNs()
+                reply = client.send("PUT", url, bytes, renewed)
+            }
+            reply
+        } catch (e: IOException) {
+            return unsent(save, base, bytes, startNs, e, "${e.javaClass.simpleName}: ${e.message}")
+        } catch (e: SignInRefused) {
+            return unsent(save, base, bytes, startNs, e, "Sign-in refused: ${e.message}")
+        } catch (e: IllegalArgumentException) {
+            return unsent(save, base, bytes, startNs, e, e.message ?: e.toString())
         }
         val roundTripMs = (elapsedRealtimeNs() - startNs) / 1e6
         val text = reply.body.decodeToString()
+        val stored = reply.status == HTTP_OK && ResultsApi.isStored(text, save.throwId)
+        onPut(SavePut(save.throwId, base, reply.status, reply.body.size, failure = null, stored, roundTripMs, bytes.size))
         return when (reply.status) {
             // A 200 that isn't the server's stored answer, such as a captive portal's page, leaves the save pending.
-            HTTP_OK if !ResultsApi.isStored(text, save.throwId) -> pending(save, ResultsApi.describe(reply.status, text))
+            HTTP_OK if !stored -> pending(save, ResultsApi.describe(reply.status, text))
 
             HTTP_OK -> {
                 try {
@@ -175,21 +207,13 @@ class SaveQueue(
     }
 
     /**
-     * Sends [bytes] to [url] with a sign-in token, renewed when [renew] is true; returns the answer,
-     * or null after marking [save] pending when the sign-in or the connection fails.
+     * Passes the PUT of [save]'s [bytes] to [base], started at [startNs] and ended by [failure]
+     * without an answer, to [onPut], and marks the save as pending for [reason]; returns false.
      */
-    private suspend fun request(save: StoredSave, url: String, bytes: ByteArray, renew: Boolean): HttpReply? = try {
-        val token = tokens.token(renew)
-        client.send("PUT", url, bytes, token)
-    } catch (e: IOException) {
-        pending(save, "${e.javaClass.simpleName}: ${e.message}")
-        null
-    } catch (e: SignInRefused) {
-        pending(save, "Sign-in refused: ${e.message}")
-        null
-    } catch (e: IllegalArgumentException) {
-        pending(save, e.message ?: e.toString())
-        null
+    private fun unsent(save: StoredSave, base: String, bytes: ByteArray, startNs: Long, failure: Exception, reason: String): Boolean {
+        val roundTripMs = (elapsedRealtimeNs() - startNs) / 1e6
+        onPut(SavePut(save.throwId, base, status = null, responseBytes = null, failure, stored = false, roundTripMs, bytes.size))
+        return pending(save, reason)
     }
 
     /** Marks [save] as pending for [reason], as a save that waits, and returns false. */

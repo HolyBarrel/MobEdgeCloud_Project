@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import sapienz.allison.disclab.calibration.AimReadout
 import sapienz.allison.disclab.calibration.AimReference
@@ -44,6 +46,17 @@ import sapienz.allison.disclab.capture.ThrowKey
 import sapienz.allison.disclab.capture.ThrowOutcome
 import sapienz.allison.disclab.capture.ThrowRecording
 import sapienz.allison.disclab.capture.recordingFileName
+import sapienz.allison.disclab.evaluation.Comparison
+import sapienz.allison.disclab.evaluation.EvaluationCsv
+import sapienz.allison.disclab.evaluation.EvaluationLog
+import sapienz.allison.disclab.evaluation.EvaluationRow
+import sapienz.allison.disclab.evaluation.EvaluationRun
+import sapienz.allison.disclab.evaluation.EvaluationState
+import sapienz.allison.disclab.evaluation.Operation
+import sapienz.allison.disclab.evaluation.Outcome
+import sapienz.allison.disclab.evaluation.PlannedRequest
+import sapienz.allison.disclab.evaluation.RunKind
+import sapienz.allison.disclab.evaluation.ThrowLabel
 import sapienz.allison.disclab.haptics.Haptics
 import sapienz.allison.disclab.network.Answer
 import sapienz.allison.disclab.network.CloudConfig
@@ -63,7 +76,9 @@ import sapienz.allison.disclab.notices.Notifier
 import sapienz.allison.disclab.notices.RouteEvent
 import sapienz.allison.disclab.notices.RouteWatch
 import sapienz.allison.disclab.range.RangeStats
+import sapienz.allison.disclab.saves.SavePut
 import sapienz.allison.disclab.saves.SaveQueue
+import sapienz.allison.disclab.saves.SaveState
 import sapienz.allison.disclab.saves.SaveStore
 import sapienz.allison.disclab.saves.SaveSummary
 import sapienz.allison.disclab.saves.SavedFailure
@@ -72,6 +87,7 @@ import sapienz.allison.disclab.saves.SavedThrowsState
 import sapienz.allison.disclab.settings.RangeSettings
 import sapienz.allison.disclab.settings.SettingsStore
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.time.Instant
 import java.util.UUID
 
@@ -127,6 +143,8 @@ data class MainUiState(
     val signedInAs: String? = null,
     /** The saves of the computed throws, and how many wait on the phone or failed. */
     val saves: SaveSummary = SaveSummary(),
+    /** The measured comparison's tool. */
+    val evaluation: EvaluationState = EvaluationState(),
 )
 
 /** Progress or result of a search for the edge PC on the local network. */
@@ -231,6 +249,10 @@ sealed interface ExportStatus {
  * [haptics] confirm each recorded release and each computed result, and [notifier] posts when the
  * tier that the Auto route can use changes and when saves that waited are saved in the cloud.
  *
+ * With [evaluationLog], the measured comparison's tool replays the last computed throw on both
+ * tiers and times reads of the saved throws, and while the developer export is on, each request of
+ * a fresh capture's throw or of a save adds a row to the app session's evaluation file.
+ *
  * [app] and [device] are copied into each recording, [newRecordingId] returns its ID and
  * [wallClockMs] returns its creation time in ms since the Unix epoch. [elapsedRealtimeNs] returns
  * the time in ns on the sample clock (elapsedRealtimeNanos base). Exports and the reading of
@@ -255,6 +277,7 @@ class MainViewModel(
     private val wallClockMs: () -> Long = System::currentTimeMillis,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val autoEdgeClient: ThrowClient = throwClient,
+    private val evaluationLog: EvaluationLog? = null,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(
         MainUiState(
@@ -279,9 +302,18 @@ class MainViewModel(
 
     /** The delivery of the saves; null without a store or a sign-in. */
     private val saves: SaveQueue? = if (saveStore != null && shownTokens != null) {
-        SaveQueue(saveStore, throwClient, shownTokens, ::saveTarget, elapsedRealtimeNs, wallClockMs, viewModelScope, ioDispatcher) { count ->
-            if (_uiState.value.rangeSettings.notifications) notifier.waitingSavesSaved(count)
-        }
+        SaveQueue(
+            saveStore,
+            throwClient,
+            shownTokens,
+            ::saveTarget,
+            elapsedRealtimeNs,
+            wallClockMs,
+            viewModelScope,
+            ioDispatcher,
+            onWaitingSaved = { count -> if (_uiState.value.rangeSettings.notifications) notifier.waitingSavesSaved(count) },
+            onPut = ::onSavePut,
+        )
     } else {
         null
     }
@@ -347,6 +379,30 @@ class MainViewModel(
 
     /** What the Auto route knows of its tiers, for the route notification. */
     private var routeWatch = RouteWatch()
+
+    /** Request of the last computed throw, captured or read from a file, which a comparison run replays; null before one. */
+    private var comparable: FrozenThrow? = null
+
+    /** Coroutine of the running comparison run or run of reads; null before the first. */
+    private var evaluationJob: Job? = null
+
+    /** Number of the last run of the measured comparison's tool. */
+    private var runs = 0
+
+    /** Number of the last attempt written to the evaluation file. */
+    private var attempts = 0
+
+    /** The throw ID and the attempt's number of the last fresh capture's request; null before one. */
+    private var lastLiveAttempt: Pair<String, Int>? = null
+
+    /** The attempt's number of each save's last PUT, by throw ID. */
+    private val saveAttempts = mutableMapOf<String, Int>()
+
+    /** Name of the app session's evaluation file. */
+    private val evaluationFile = EvaluationCsv.fileName(wallClockMs())
+
+    /** Lock that keeps the writes to the evaluation file one at a time. */
+    private val evaluationWrites = Mutex()
 
     /** Whether the device has a game rotation vector sensor. */
     private val hasRotationSensor =
@@ -616,9 +672,109 @@ class MainViewModel(
         }
     }
 
+    /** Sets the label of the throw that the next comparison run replays. */
+    fun onEvaluationLabelChange(label: ThrowLabel) =
+        _uiState.update { it.copy(evaluation = it.evaluation.copy(label = label)) }
+
+    /** Sets whether the next comparison run's first request goes to the cloud after an idle period. */
+    fun onEvaluationAfterIdleChange(afterIdle: Boolean) =
+        _uiState.update { it.copy(evaluation = it.evaluation.copy(afterIdle = afterIdle)) }
+
+    /**
+     * Replays the frozen request of the last computed throw on the edge PC and on the cloud,
+     * one request at a time in the order of [Comparison.schedule], writes a row for each request and
+     * checks each computed flight against the run's first. It counts, saves, vibrates and notifies
+     * nothing and leaves the throw on screen; does nothing without such a throw or unless
+     * [canStartRun].
+     */
+    fun onCompareLastThrow() {
+        val request = comparable ?: return
+        if (!canStartRun()) return
+        val evaluation = _uiState.value.evaluation
+        val plan = Comparison.schedule(evaluation.afterIdle)
+        val run = EvaluationRun(++runs, RunKind.COMPARE, request.throwId, evaluation.label, plan.size)
+        _uiState.update { it.copy(evaluation = it.evaluation.copy(afterIdle = false, run = run)) }
+        evaluationJob = viewModelScope.launch {
+            try {
+                var reference: ThrowResult? = null
+                for (planned in plan) {
+                    val target = target(planned.route) ?: break
+                    val call = call(throwClient, "POST", target.url, request.body, signed = planned.route == Route.CLOUD)
+                    val answer = call.reply?.let { ThrowApi.decode(it.status, it.body.decodeToString(), request.throwId) }
+                    val result = (answer as? Answer.Computed)?.result
+                    val first = reference ?: result
+                    if (reference == null) reference = result
+                    val same = if (first != null && result != null) Comparison.sameFlight(first, result) else null
+                    val gapM = if (first != null && result != null) Comparison.landingGapM(first, result) else 0.0
+                    val row = throwRow(call, answer, request, planned.route, Operation.COMPUTE, run.number, evaluation.label, planned, sameFlight = same)
+                    log(row)
+                    updateRun(run.number) {
+                        it.copy(
+                            rows = it.rows + row,
+                            flightsDiffering = it.flightsDiffering + if (same == false) 1 else 0,
+                            largestGapM = if (same == false) maxOf(it.largestGapM, gapM) else it.largestGapM,
+                        )
+                    }
+                }
+            } finally {
+                updateRun(run.number) { it.copy(running = false) }
+            }
+        }
+    }
+
+    /**
+     * Reads each saved throw of the app session through the edge PC and from the cloud, alternating
+     * which goes first as [Comparison.pairRoutes] does, one request at a time, and writes a row for
+     * each read; does nothing without a saved throw or a sign-in, or unless [canStartRun].
+     */
+    fun onTimeReads() {
+        val saved = _uiState.value.saves.states.filterValues { it is SaveState.Saved }.keys.toList()
+        if (saved.isEmpty() || shownTokens == null || !canStartRun()) return
+        val run = EvaluationRun(++runs, RunKind.READS, throwId = null, label = null, planned = saved.size * 2)
+        _uiState.update { it.copy(evaluation = it.evaluation.copy(run = run)) }
+        evaluationJob = viewModelScope.launch {
+            try {
+                for ((index, throwId) in saved.withIndex()) {
+                    for ((order, route) in Comparison.pairRoutes(index + 1).withIndex()) {
+                        val base = (if (route == Route.EDGE) edgeAddress()?.baseUrl else cloud?.baseUrl) ?: return@launch
+                        val call = call(throwClient, "GET", ResultsApi.resultUrl(base, throwId), body = null, signed = true)
+                        val reply = call.reply
+                        val read = reply?.status == HTTP_OK && ResultsApi.decodeSaved(reply.body.decodeToString(), throwId) != null
+                        val row = EvaluationRow(
+                            run = run.number,
+                            timeUtc = EvaluationCsv.time(wallClockMs()),
+                            label = null,
+                            throwId = throwId,
+                            operation = Operation.READ,
+                            route = route,
+                            pair = index + 1,
+                            order = order + 1,
+                            attempt = ++attempts,
+                            outcome = outcome(call.failure, read),
+                            httpStatus = reply?.status,
+                            error = call.failure?.javaClass?.simpleName ?: UNREADABLE.takeIf { reply?.status == HTTP_OK && !read },
+                            roundTripMs = call.roundTripMs,
+                            requestBytes = 0,
+                            responseBytes = reply?.body?.size,
+                        )
+                        log(row)
+                        updateRun(run.number) { it.copy(rows = it.rows + row) }
+                    }
+                }
+            } finally {
+                updateRun(run.number) { it.copy(running = false) }
+            }
+        }
+    }
+
+    /** Stops the running run of the measured comparison's tool; the rows written so far stay. */
+    fun onEvaluationStop() {
+        evaluationJob?.cancel()
+    }
+
     /** Clears the calibration and opens its aim step; does nothing while a throw is recorded or finalized. */
     fun onCalibrate() {
-        if (!disarmForCalibration()) return
+        if (!disarmBetweenThrows()) return
         stepCount = 2
         openAimStep()
         _uiState.update { it.copy(aim = null, grip = null, readout = null, calibrationLost = false) }
@@ -627,7 +783,7 @@ class MainViewModel(
 
     /** Opens the aim step and keeps the grip; does nothing while a throw is recorded or finalized. */
     fun onAimAgain() {
-        if (!disarmForCalibration()) return
+        if (!disarmBetweenThrows()) return
         stepCount = if (_uiState.value.grip == null) 2 else 1
         openAimStep()
         publishStep()
@@ -731,7 +887,7 @@ class MainViewModel(
     override fun onCleared() = recorder.close()
 
     /** Disarms a ready capture; returns false while a throw is recorded or finalized. */
-    private fun disarmForCalibration(): Boolean {
+    private fun disarmBetweenThrows(): Boolean {
         val phase = _uiState.value.capture.phase
         if (phase is CapturePhase.Recording || phase is CapturePhase.Finalizing) return false
         if (phase == CapturePhase.Ready) handle(CaptureEvent.Disarm)
@@ -950,12 +1106,6 @@ class MainViewModel(
         }
     }
 
-    /** Returns the sign-in token for a request on [route], renewed when [renew] is true; null on the edge route. */
-    private suspend fun tokenFor(route: Route, renew: Boolean): String? {
-        if (route != Route.CLOUD) return null
-        return shownTokens?.token(renew)
-    }
-
     /**
      * Sends [request] by its route in place of any pending request and publishes its result while it
      * is still the request sent last; does nothing while the route has no destination. On the Auto
@@ -981,6 +1131,10 @@ class MainViewModel(
             _uiState.update { it.copy(send = state, stats = it.stats.counting(state)) }
             if (state is SendState.Computed && _uiState.value.rangeSettings.haptics) haptics.resultReady()
             if (state is SendState.Computed && request.route == Route.AUTO && route == Route.CLOUD) watchRoute(RouteEvent.CLOUD_COMPUTED)
+            if (state is SendState.Computed) {
+                comparable = request
+                _uiState.update { it.copy(evaluation = it.evaluation.copy(comparable = request.throwId)) }
+            }
             val answerJson = attempt.answerJson
             if (state is SendState.Computed && request.releaseTimeNs != null && answerJson != null) {
                 save(request, route, state, answerJson)
@@ -993,35 +1147,38 @@ class MainViewModel(
      * sent there. The Auto route's edge attempts go through [autoEdgeClient]. On the cloud a 401
      * renews the token once and repeats the request; the round trip is that of the last request,
      * without the sign-in. A 429, 502, 503 or 504 fails with "Send again", as a timeout does,
-     * whatever its body. An attempt on the edge PC publishes whether it answered.
+     * whatever its body. An attempt on the edge PC publishes whether it answered, and a fresh
+     * capture's attempt writes its row while the export is on.
      */
     private suspend fun attempt(request: FrozenThrow, route: Route): Attempt {
         val target = target(route)
             ?: return Attempt(SendState.Failed(request.throwId, NO_SERVER, canSendAgain = false), null, unreachable = false)
         _uiState.update { it.copy(send = SendState.Sending(request.throwId, target.label)) }
         val client = if (request.route == Route.AUTO && route == Route.EDGE) autoEdgeClient else throwClient
-        val attempt = try {
-            var token = tokenFor(route, renew = false)
-            var startNs = elapsedRealtimeNs()
-            var reply = client.post(target.url, request.body, token)
-            if (reply.status == HTTP_UNAUTHORIZED && token != null) {
-                token = tokenFor(route, renew = true)
-                startNs = elapsedRealtimeNs()
-                reply = client.post(target.url, request.body, token)
+        val call = call(client, "POST", target.url, request.body, signed = route == Route.CLOUD)
+        val reply = call.reply
+        val text = reply?.body?.decodeToString()
+        val answer = if (reply != null && text != null) ThrowApi.decode(reply.status, text, request.throwId) else null
+        val attempt = if (reply == null || text == null || answer == null) {
+            val failure = call.failure
+            val message = when (failure) {
+                is IOException -> "${failure.javaClass.simpleName}: ${failure.message}"
+                is SignInRefused -> "Sign-in refused: ${failure.message}"
+                else -> failure?.message ?: failure.toString()
             }
-            val resultNs = elapsedRealtimeNs()
-            val text = reply.body.decodeToString()
-            val answer = ThrowApi.decode(reply.status, text, request.throwId)
-            val state = if (reply.status in RETRYABLE_STATUSES) {
-                val reason = if (answer is Answer.Refused) "${answer.kind}: ${answer.reason}" else text.trim().take(QUOTED_CHARS)
-                SendState.Failed(request.throwId, "HTTP ${reply.status} $reason", canSendAgain = true)
-            } else when (answer) {
+            val unreachable = failure is IOException
+            Attempt(SendState.Failed(request.throwId, message, canSendAgain = unreachable), null, unreachable)
+        } else if (reply.status in RETRYABLE_STATUSES) {
+            val reason = if (answer is Answer.Refused) "${answer.kind}: ${answer.reason}" else text.trim().take(QUOTED_CHARS)
+            Attempt(SendState.Failed(request.throwId, "HTTP ${reply.status} $reason", canSendAgain = true), text, unreachable = false)
+        } else {
+            val state = when (answer) {
                 is Answer.Computed -> SendState.Computed(
                     request.throwId,
                     answer.result,
                     SendTimings(
-                        roundTripMs = (resultNs - startNs) / 1e6,
-                        releaseToResultMs = request.releaseTimeNs?.let { (resultNs - it) / 1e6 },
+                        roundTripMs = call.roundTripMs,
+                        releaseToResultMs = request.releaseTimeNs?.let { (call.endNs - it) / 1e6 },
                         requestBytes = request.body.size,
                         responseBytes = reply.body.size,
                     ),
@@ -1032,15 +1189,158 @@ class MainViewModel(
                 is Answer.Unreadable -> SendState.Failed(request.throwId, answer.message, canSendAgain = false)
             }
             Attempt(state, text, unreachable = false)
-        } catch (e: IOException) {
-            Attempt(SendState.Failed(request.throwId, "${e.javaClass.simpleName}: ${e.message}", canSendAgain = true), null, unreachable = true)
-        } catch (e: SignInRefused) {
-            Attempt(SendState.Failed(request.throwId, "Sign-in refused: ${e.message}", canSendAgain = false), null, unreachable = false)
-        } catch (e: IllegalArgumentException) {
-            Attempt(SendState.Failed(request.throwId, e.message ?: e.toString(), canSendAgain = false), null, unreachable = false)
         }
         if (route == Route.EDGE) edgeAddress()?.let { edgeAnswered(it, answers = !attempt.unreachable) }
+        if (request.releaseTimeNs != null && _uiState.value.exportEnabled) {
+            val retryOf = lastLiveAttempt?.takeIf { it.first == request.throwId }?.second
+            val releaseToResultMs = (attempt.state as? SendState.Computed)?.timings?.releaseToResultMs
+            val row = throwRow(call, answer, request, route, Operation.LIVE, retryOf = retryOf, releaseToResultMs = releaseToResultMs)
+            lastLiveAttempt = request.throwId to row.attempt
+            log(row)
+        }
         return attempt
+    }
+
+    /**
+     * Sends a request with [method] and [body] to [url] through [client], with the sign-in token when
+     * [signed] is true, renewed once after a 401 and the request repeated, and returns its [Call]:
+     * the reply, or the failure that ended it without one. The round trip leaves out the sign-in.
+     */
+    private suspend fun call(client: ThrowClient, method: String, url: String, body: ByteArray?, signed: Boolean): Call {
+        var startNs = elapsedRealtimeNs()
+        return try {
+            var token = if (signed) shownTokens?.token(renew = false) else null
+            startNs = elapsedRealtimeNs()
+            var reply = client.send(method, url, body, token)
+            if (reply.status == HTTP_UNAUTHORIZED && token != null) {
+                token = shownTokens?.token(renew = true)
+                startNs = elapsedRealtimeNs()
+                reply = client.send(method, url, body, token)
+            }
+            Call(reply, failure = null, startNs, elapsedRealtimeNs())
+        } catch (e: IOException) {
+            Call(reply = null, e, startNs, elapsedRealtimeNs())
+        } catch (e: SignInRefused) {
+            Call(reply = null, e, startNs, elapsedRealtimeNs())
+        } catch (e: IllegalArgumentException) {
+            Call(reply = null, e, startNs, elapsedRealtimeNs())
+        }
+    }
+
+    /**
+     * Returns the row of the throw request [call] of [request] by [route], with its decoded [answer],
+     * as the [operation] of the run [run] with [label] at its [planned] place, repeating the attempt
+     * [retryOf], with the key-up-to-result time [releaseToResultMs] and the flight check [sameFlight].
+     */
+    private fun throwRow(
+        call: Call,
+        answer: Answer?,
+        request: FrozenThrow,
+        route: Route,
+        operation: Operation,
+        run: Int? = null,
+        label: ThrowLabel? = null,
+        planned: PlannedRequest? = null,
+        retryOf: Int? = null,
+        releaseToResultMs: Double? = null,
+        sameFlight: Boolean? = null,
+    ): EvaluationRow {
+        val result = (answer as? Answer.Computed)?.result
+        return EvaluationRow(
+            run = run,
+            timeUtc = EvaluationCsv.time(wallClockMs()),
+            label = label,
+            throwId = request.throwId,
+            operation = operation,
+            route = route,
+            tier = result?.tier,
+            mode = request.mode,
+            pair = planned?.pair,
+            order = planned?.order,
+            state = planned?.state,
+            attempt = ++attempts,
+            retryOf = retryOf,
+            outcome = outcome(call.failure, succeeded = result != null),
+            httpStatus = call.reply?.status,
+            error = call.failure?.javaClass?.simpleName ?: when (answer) {
+                is Answer.Refused -> answer.kind
+                is Answer.Unreadable -> UNREADABLE
+                else -> null
+            },
+            roundTripMs = call.roundTripMs,
+            releaseToResultMs = releaseToResultMs,
+            motionMs = result?.timings?.motionMs,
+            flightMs = result?.timings?.flightMs,
+            totalMs = result?.timings?.totalMs,
+            requestBytes = request.body.size,
+            responseBytes = call.reply?.body?.size,
+            sameFlight = sameFlight,
+        )
+    }
+
+    /** Returns how a request ended: [Outcome.OK] when it [succeeded], [Outcome.TIMEOUT] when [failure] is a timeout, and [Outcome.FAILED] otherwise. */
+    private fun outcome(failure: Exception?, succeeded: Boolean) = when {
+        succeeded -> Outcome.OK
+        failure is InterruptedIOException -> Outcome.TIMEOUT
+        else -> Outcome.FAILED
+    }
+
+    /** Writes a row for the PUT [put] of a save while the export is on, linked to the save's previous PUT. */
+    private fun onSavePut(put: SavePut) {
+        if (!_uiState.value.exportEnabled) return
+        val row = EvaluationRow(
+            run = null,
+            timeUtc = EvaluationCsv.time(wallClockMs()),
+            label = null,
+            throwId = put.throwId,
+            operation = Operation.SAVE,
+            route = if (put.baseUrl == cloud?.baseUrl) Route.CLOUD else Route.EDGE,
+            attempt = ++attempts,
+            retryOf = saveAttempts[put.throwId],
+            outcome = outcome(put.failure, put.stored),
+            httpStatus = put.status,
+            error = put.failure?.javaClass?.simpleName ?: UNREADABLE.takeIf { put.status == HTTP_OK && !put.stored },
+            roundTripMs = put.roundTripMs,
+            requestBytes = put.requestBytes,
+            responseBytes = put.responseBytes,
+        )
+        saveAttempts[put.throwId] = row.attempt
+        log(row)
+    }
+
+    /** Appends [row] to the app session's evaluation file on [ioDispatcher] and publishes the file's path or the write's failure. */
+    private fun log(row: EvaluationRow) {
+        val log = evaluationLog ?: return
+        val line = EvaluationCsv.line(row)
+        viewModelScope.launch {
+            val (path, failure) = withContext(ioDispatcher) {
+                evaluationWrites.withLock {
+                    try {
+                        log.append(evaluationFile, EvaluationCsv.HEADER, listOf(line)) to null
+                    } catch (e: IOException) {
+                        null to (e.message ?: e.toString())
+                    }
+                }
+            }
+            _uiState.update { it.copy(evaluation = it.evaluation.copy(file = path ?: it.evaluation.file, fileFailure = failure)) }
+        }
+    }
+
+    /** Publishes the run on screen through [change] while it is the run [number]. */
+    private fun updateRun(number: Int, change: (EvaluationRun) -> EvaluationRun) = _uiState.update { state ->
+        val run = state.evaluation.run?.takeIf { it.number == number } ?: return@update state
+        state.copy(evaluation = state.evaluation.copy(run = change(run)))
+    }
+
+    /**
+     * Returns true when a run of the measured comparison's tool can start, after disarming a ready
+     * capture: with the export on, a destination on both tiers, no run running and no throw
+     * recorded or finalized.
+     */
+    private fun canStartRun(): Boolean {
+        if (!_uiState.value.exportEnabled || evaluationJob?.isActive == true) return false
+        if (target(Route.EDGE) == null || target(Route.CLOUD) == null) return false
+        return disarmBetweenThrows()
     }
 
     /** Saves the computed throw [computed] of [request], computed on the tier [route], with the throw API's answer [answerJson] verbatim. */
@@ -1190,9 +1490,24 @@ class MainViewModel(
     /** Where a request goes: the throw endpoint's [url] and the [label] the screen shows for it. */
     private class Target(val url: String, val label: String)
 
+    /**
+     * A request's [reply], or the [failure] that ended it without one, with the times in ns of the
+     * last request's start [startNs] and of its end [endNs] (elapsedRealtimeNanos base).
+     */
+    private class Call(val reply: HttpReply?, val failure: Exception?, val startNs: Long, val endNs: Long) {
+        /** Time in ms from the start to the end. */
+        val roundTripMs: Double get() = (endNs - startNs) / 1e6
+    }
+
     private companion object {
         /** HTTP status of a request without a valid sign-in token. */
         const val HTTP_UNAUTHORIZED = 401
+
+        /** HTTP status of an answered request. */
+        const val HTTP_OK = 200
+
+        /** The error of an evaluation row whose answer can't be read. */
+        const val UNREADABLE = "unreadable"
 
         /** HTTP statuses of a request that may succeed when it is sent again, whatever the answer's body. */
         val RETRYABLE_STATUSES = setOf(429, 502, 503, 504)

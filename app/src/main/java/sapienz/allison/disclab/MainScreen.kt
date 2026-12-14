@@ -23,6 +23,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -62,6 +64,11 @@ import sapienz.allison.disclab.capture.RecordingSummary
 import sapienz.allison.disclab.capture.SensorInfo
 import sapienz.allison.disclab.capture.StreamSummary
 import sapienz.allison.disclab.capture.ThrowOutcome
+import sapienz.allison.disclab.evaluation.EvaluationRun
+import sapienz.allison.disclab.evaluation.EvaluationState
+import sapienz.allison.disclab.evaluation.RouteFigures
+import sapienz.allison.disclab.evaluation.RunKind
+import sapienz.allison.disclab.evaluation.ThrowLabel
 import sapienz.allison.disclab.network.EdgeAddress
 import sapienz.allison.disclab.network.Route
 import sapienz.allison.disclab.saves.SaveState
@@ -77,8 +84,10 @@ import kotlin.math.abs
 
 /**
  * Renders [state] and forwards button taps to [onSettings], [onSavedThrows], [onCalibrate], [onAimAgain], [onArm], [onDisarm],
- * [onFindEdge], [onPlay], [onSendAgain], [onRetrySaves], [onExport] and [onSendNewestExport], the export switch to
- * [onExportEnabledChange] and a saved edge address to [onEdgeAddressSave].
+ * [onFindEdge], [onPlay], [onSendAgain], [onRetrySaves], [onExport], [onSendNewestExport], [onCompareLastThrow],
+ * [onTimeReads] and [onEvaluationStop], the export switch to [onExportEnabledChange], a saved edge address to
+ * [onEdgeAddressSave], and the measured comparison's label and after-idle switch to [onEvaluationLabelChange] and
+ * [onEvaluationAfterIdleChange].
  */
 @Composable
 fun MainScreen(
@@ -97,6 +106,11 @@ fun MainScreen(
     onExportEnabledChange: (Boolean) -> Unit,
     onExport: () -> Unit,
     onSendNewestExport: () -> Unit,
+    onEvaluationLabelChange: (ThrowLabel) -> Unit,
+    onEvaluationAfterIdleChange: (Boolean) -> Unit,
+    onCompareLastThrow: () -> Unit,
+    onTimeReads: () -> Unit,
+    onEvaluationStop: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val capture = state.capture
@@ -206,6 +220,20 @@ fun MainScreen(
                 onExport = onExport,
                 onSendNewest = onSendNewestExport,
             )
+            if (state.exportEnabled) {
+                Spacer(Modifier.height(16.dp))
+                Evaluation(
+                    state = state.evaluation,
+                    // A run needs both tiers and no throw being recorded or finalized.
+                    canRun = canLeave && state.edgeAddress.isNotEmpty() && state.cloudHost != null,
+                    hasSaved = state.saves.states.values.any { it is SaveState.Saved },
+                    onLabelChange = onEvaluationLabelChange,
+                    onAfterIdleChange = onEvaluationAfterIdleChange,
+                    onCompare = onCompareLastThrow,
+                    onTimeReads = onTimeReads,
+                    onStop = onEvaluationStop,
+                )
+            }
         }
     }
 }
@@ -630,6 +658,141 @@ private fun Export(
 }
 
 /**
+ * Shows the measured comparison's tool [state]: the label of the last throw, which calls
+ * [onLabelChange], the after-idle switch, which calls [onAfterIdleChange], and the buttons that call
+ * [onCompare], enabled with a computed throw, and [onTimeReads], enabled when [hasSaved] is
+ * true, both when [canRun] is true and no run runs; while a run runs, the button that calls
+ * [onStop]; then the run's progress and figures and the evaluation file's path or failure.
+ */
+@Composable
+private fun Evaluation(
+    state: EvaluationState,
+    canRun: Boolean,
+    hasSaved: Boolean,
+    onLabelChange: (ThrowLabel) -> Unit,
+    onAfterIdleChange: (Boolean) -> Unit,
+    onCompare: () -> Unit,
+    onTimeReads: () -> Unit,
+    onStop: () -> Unit,
+) {
+    val small = MaterialTheme.typography.bodySmall
+    val running = state.run?.running == true
+    Text(text = stringResource(R.string.evaluation_title), style = MaterialTheme.typography.titleSmall)
+    Text(text = stringResource(R.string.evaluation_note), style = small)
+    Spacer(Modifier.height(8.dp))
+    Text(text = stringResource(R.string.evaluation_label), style = small)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ThrowLabel.entries.forEach { label ->
+            FilterChip(
+                selected = state.label == label,
+                onClick = { onLabelChange(label) },
+                label = { Text(text = stringResource(labelText(label))) },
+                enabled = !running,
+            )
+        }
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .toggleable(value = state.afterIdle, enabled = !running, role = Role.Checkbox, onValueChange = onAfterIdleChange),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = state.afterIdle, onCheckedChange = null, enabled = !running)
+        Text(text = stringResource(R.string.evaluation_after_idle), style = MaterialTheme.typography.bodyMedium)
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedButton(onClick = onCompare, enabled = canRun && !running && state.comparable != null) {
+            Text(text = stringResource(R.string.evaluation_compare))
+        }
+        OutlinedButton(onClick = onTimeReads, enabled = canRun && !running && hasSaved) {
+            Text(text = stringResource(R.string.evaluation_reads))
+        }
+    }
+    if (running) {
+        OutlinedButton(onClick = onStop) {
+            Text(text = stringResource(R.string.evaluation_stop))
+        }
+    }
+    Text(
+        text = state.comparable?.let { stringResource(R.string.evaluation_comparable, it.take(8)) }
+            ?: stringResource(R.string.evaluation_no_throw),
+        style = small,
+    )
+    state.run?.let { RunFigures(it) }
+    val fileFailure = state.fileFailure
+    val file = state.file
+    when {
+        fileFailure != null -> Text(
+            text = stringResource(R.string.evaluation_file_failed, fileFailure),
+            color = MaterialTheme.colorScheme.error,
+            style = small,
+        )
+
+        file != null -> Text(text = stringResource(R.string.evaluation_file, file), style = small)
+    }
+}
+
+/**
+ * Shows [run]'s progress, whether it was stopped, each route's answered requests and median round
+ * trip in its sample, and for a comparison whether its flights are the same as its first.
+ */
+@Composable
+private fun RunFigures(run: EvaluationRun) {
+    val small = MaterialTheme.typography.bodySmall
+    val locale = LocalConfiguration.current.locales[0]
+    val done = run.rows.size
+    Text(
+        text = when (run.kind) {
+            RunKind.COMPARE -> stringResource(
+                R.string.evaluation_compare_progress,
+                run.number,
+                stringResource(labelText(run.label ?: ThrowLabel.NEUTRAL)),
+                run.throwId.orEmpty().take(8),
+                done,
+                run.planned,
+            )
+
+            RunKind.READS -> stringResource(R.string.evaluation_reads_progress, run.number, done, run.planned)
+        },
+        style = small,
+    )
+    if (!run.running && done < run.planned) Text(text = stringResource(R.string.evaluation_stopped), style = small)
+    for ((route, name) in listOf(Route.EDGE to R.string.evaluation_edge, Route.CLOUD to R.string.evaluation_cloud)) {
+        val figures = RouteFigures.of(run.rows, route)
+        Text(
+            text = stringResource(
+                R.string.evaluation_route_figures,
+                stringResource(name),
+                figures.succeeded,
+                figures.attempted,
+                figures.medianMs?.let { String.format(locale, "%.1f", it) } ?: "–",
+            ),
+            style = small,
+        )
+    }
+    if (run.kind == RunKind.COMPARE && run.rows.any { it.sameFlight != null }) {
+        if (run.flightsDiffering == 0) {
+            Text(text = stringResource(R.string.evaluation_flights_same), style = small)
+        } else {
+            Text(
+                text = pluralStringResource(R.plurals.evaluation_flights_differ, run.flightsDiffering, run.flightsDiffering, run.largestGapM),
+                color = MaterialTheme.colorScheme.error,
+                style = small,
+            )
+        }
+    }
+}
+
+/** Returns the string resource of [label]. */
+@StringRes
+private fun labelText(label: ThrowLabel) = when (label) {
+    ThrowLabel.GENTLE -> R.string.evaluation_label_gentle
+    ThrowLabel.NEUTRAL -> R.string.evaluation_label_neutral
+    ThrowLabel.HARD -> R.string.evaluation_label_hard
+}
+
+/**
  * Shows the ID, format version, JSON size, hold time, clock offset and calibration of [summary],
  * the figures of each of its streams, and whether the press and the release lie inside every
  * stream.
@@ -828,6 +991,11 @@ private fun MainScreenPreview() {
             onExportEnabledChange = {},
             onExport = {},
             onSendNewestExport = {},
+            onEvaluationLabelChange = {},
+            onEvaluationAfterIdleChange = {},
+            onCompareLastThrow = {},
+            onTimeReads = {},
+            onEvaluationStop = {},
         )
     }
 }

@@ -29,6 +29,9 @@ class SaveQueueTest {
     /** The base URL that the queue sends to; null for a route without a server. */
     private var target: String? = cloud
 
+    /** The counts that the queue passed on for saves that had waited, in order. */
+    private val waitingSaved = mutableListOf<Int>()
+
     private fun TestScope.queue(store: FakeSaveStore, client: FakeThrowClient, tokens: FakeTokens = FakeTokens()) = SaveQueue(
         store = store,
         client = client,
@@ -38,6 +41,7 @@ class SaveQueueTest {
         wallClockMs = { wallMs++ },
         scope = backgroundScope,
         ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+        onWaitingSaved = { waitingSaved += it },
     )
 
     private val SaveQueue.states get() = summary.value.states
@@ -297,5 +301,62 @@ class SaveQueueTest {
             assertTrue(body, queue.summary.value.states["t1"] is SaveState.Pending)
             assertEquals(body, 1, queue.summary.value.pending)
         }
+    }
+
+    @Test
+    fun aSaveThatGoesOutAtOncePassesOnNothing() = runTest {
+        val client = FakeThrowClient()
+        val queue = queue(FakeSaveStore(), client)
+        queue.enqueue("t1", "{}")
+        runCurrent()
+
+        client.answer(0, 200, stored("t1"))
+        runCurrent()
+
+        assertTrue(queue.states["t1"] is SaveState.Saved)
+        assertEquals(emptyList<Int>(), waitingSaved)
+    }
+
+    @Test
+    fun savesThatWaitedArePassedOnOncePerDeliveryWithTheirCount() = runTest {
+        val client = FakeThrowClient()
+        val queue = queue(FakeSaveStore(), client)
+        queue.enqueue("t1", "{}")
+        runCurrent()
+        client.fail(0, IOException("offline"))
+        runCurrent()
+        queue.enqueue("t2", "{}")
+        runCurrent()
+        client.fail(1, IOException("offline"))
+        runCurrent()
+        assertEquals(emptyList<Int>(), waitingSaved)
+
+        queue.deliver()
+        runCurrent()
+        client.answer(2, 200, stored("t1"))
+        runCurrent()
+        client.answer(3, 200, stored("t2"))
+        runCurrent()
+
+        assertEquals(listOf(2), waitingSaved)
+        queue.deliver()
+        runCurrent()
+        assertEquals(listOf(2), waitingSaved)
+    }
+
+    @Test
+    fun aSaveKeptFromAnEarlierRunCountsAsWaitingButOneThatFailedForGoodDoesNot() = runTest {
+        val client = FakeThrowClient()
+        val store = FakeSaveStore(listOf(StoredSave("old", "{}", queuedAtMs = 1), StoredSave("refused", "{}", queuedAtMs = 2)))
+        val queue = queue(store, client)
+        queue.deliver()
+        runCurrent()
+
+        client.answer(0, 200, stored("old"))
+        runCurrent()
+        client.answer(1, 409, """{"apiVersion":1,"throwId":"refused","error":{"kind":"conflict","reason":"another body"}}""")
+        runCurrent()
+
+        assertEquals(listOf(1), waitingSaved)
     }
 }

@@ -57,6 +57,7 @@ import sapienz.allison.disclab.network.SaveClient
 import sapienz.allison.disclab.network.SignInRefused
 import sapienz.allison.disclab.network.SignInUnavailable
 import sapienz.allison.disclab.network.ThrowApi
+import sapienz.allison.disclab.notices.RouteNotice
 import sapienz.allison.disclab.range.ModeStats
 import sapienz.allison.disclab.saves.SaveState
 import sapienz.allison.disclab.saves.SavedFailure
@@ -91,6 +92,7 @@ class MainViewModelTest {
         newRecordingId: () -> String = { "mock-id" },
         finder: FakeEdgeFinder = FakeEdgeFinder(),
         haptics: FakeHaptics = FakeHaptics(),
+        notifier: FakeNotifier = FakeNotifier(),
         cloud: CloudConfig? = null,
         tokens: FakeTokens? = null,
         saveStore: FakeSaveStore? = null,
@@ -102,6 +104,7 @@ class MainViewModelTest {
         throwClient = client,
         edgeFinder = finder,
         haptics = haptics,
+        notifier = notifier,
         app = app,
         device = device,
         elapsedRealtimeNs = clockNs,
@@ -2213,5 +2216,114 @@ class MainViewModelTest {
         viewModel.onSavedOpen()
         runCurrent()
         assertEquals("http://10.0.2.2:8000/v1/results?limit=20", client.requests[1].url)
+    }
+
+    @Test
+    fun theRouteNotificationIsPostedWhenTheEdgeIsLostAndWhenItIsBack() = runTest {
+        val client = FakeThrowClient()
+        val quick = FakeThrowClient()
+        val notifier = FakeNotifier()
+        val viewModel = viewModel(
+            recorderWithSamples(), settings = autoSettings(), client = client, notifier = notifier, cloud = cloud, tokens = FakeTokens(),
+            autoEdgeClient = quick,
+        )
+        runCurrent()
+        quick.answer(0, 200, edgeHealth)
+        runCurrent()
+        viewModel.onScreenStarted()
+        assertEquals(emptyList<RouteNotice>(), notifier.routeNotices)
+
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        quick.fail(1, ConnectException("Failed to connect"))
+        runCurrent()
+        assertEquals(emptyList<RouteNotice>(), notifier.routeNotices)
+        client.answer(0, 200, cloudAnswer("mock-id"))
+        runCurrent()
+        assertEquals(listOf(RouteNotice.EDGE_LOST), notifier.routeNotices)
+
+        advanceTimeBy(61_000)
+        runCurrent()
+        quick.answer(2, 200, edgeHealth)
+        runCurrent()
+        assertEquals(listOf(RouteNotice.EDGE_LOST, RouteNotice.EDGE_BACK), notifier.routeNotices)
+    }
+
+    @Test
+    fun theRouteNotificationStaysSilentWithoutACloudResultOnTheForcedRoutesAndWhenSwitchedOff() = runTest {
+        val checkOnly = FakeNotifier()
+        val quick = FakeThrowClient()
+        viewModel(recorderWithSamples(), settings = autoSettings(), notifier = checkOnly, cloud = cloud, tokens = FakeTokens(), autoEdgeClient = quick)
+        runCurrent()
+        quick.answer(0, 200, edgeHealth)
+        runCurrent()
+        assertEquals(emptyList<RouteNotice>(), checkOnly.routeNotices)
+
+        val forced = FakeNotifier()
+        val client = FakeThrowClient()
+        val onEdge = viewModel(recorderWithSamples(), settings = FakeSettings(edge), client = client, notifier = forced, cloud = cloud, tokens = FakeTokens())
+        runCurrent()
+        onEdge.throwOnce()
+        advanceUntilIdle()
+        client.fail(0, ConnectException("Failed to connect"))
+        advanceUntilIdle()
+        assertEquals(emptyList<RouteNotice>(), forced.routeNotices)
+
+        val off = FakeNotifier()
+        val offClient = FakeThrowClient()
+        val offQuick = FakeThrowClient()
+        val switchedOff = viewModel(
+            recorderWithSamples(), settings = FakeSettings(edge, RangeSettings(route = Route.AUTO, notifications = false)), client = offClient,
+            notifier = off, cloud = cloud, tokens = FakeTokens(), autoEdgeClient = offQuick,
+        )
+        runCurrent()
+        offQuick.answer(0, 200, edgeHealth)
+        runCurrent()
+        switchedOff.throwOnce()
+        advanceUntilIdle()
+        offQuick.fail(1, ConnectException("Failed to connect"))
+        runCurrent()
+        offClient.answer(0, 200, cloudAnswer("mock-id"))
+        runCurrent()
+        assertTrue((switchedOff.send as SendState.Computed).fellBack)
+        assertEquals(emptyList<RouteNotice>(), off.routeNotices)
+    }
+
+    @Test
+    fun aSaveThatWaitedIsNotifiedWhenItIsSavedButAnImmediateOneIsNot() = runTest {
+        val client = FakeThrowClient()
+        val notifier = FakeNotifier()
+        val kept = FakeSaveStore(listOf(StoredSave("old-id", "{\"throwId\":\"old-id\"}", queuedAtMs = 1)))
+        viewModel(settings = cloudSettings(), client = client, notifier = notifier, cloud = cloud, tokens = FakeTokens(), saveStore = kept)
+        runCurrent()
+        client.answer(0, 200, """{"apiVersion":1,"throwId":"old-id","stored":true}""")
+        advanceUntilIdle()
+        assertEquals(listOf(1), notifier.savedCounts)
+
+        val fresh = FakeNotifier()
+        val freshClient = FakeThrowClient()
+        val viewModel = viewModel(
+            recorderWithSamples(), settings = FakeSettings(edge), client = freshClient, notifier = fresh, cloud = cloud, tokens = FakeTokens(),
+            saveStore = FakeSaveStore(),
+        )
+        runCurrent()
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        freshClient.answer(0, 200, computedAnswer("mock-id"))
+        advanceUntilIdle()
+        freshClient.answer(1, 200, """{"apiVersion":1,"throwId":"mock-id","stored":true}""")
+        advanceUntilIdle()
+        assertEquals(emptyList<Int>(), fresh.savedCounts)
+
+        val off = FakeNotifier()
+        val offClient = FakeThrowClient()
+        viewModel(
+            settings = FakeSettings(edge, RangeSettings(route = Route.CLOUD, notifications = false)), client = offClient, notifier = off, cloud = cloud,
+            tokens = FakeTokens(), saveStore = FakeSaveStore(listOf(StoredSave("old-id", "{\"throwId\":\"old-id\"}", queuedAtMs = 1))),
+        )
+        runCurrent()
+        offClient.answer(0, 200, """{"apiVersion":1,"throwId":"old-id","stored":true}""")
+        advanceUntilIdle()
+        assertEquals(emptyList<Int>(), off.savedCounts)
     }
 }

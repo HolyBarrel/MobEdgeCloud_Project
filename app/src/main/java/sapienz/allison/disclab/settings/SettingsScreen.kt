@@ -1,6 +1,9 @@
 package sapienz.allison.disclab.settings
 
+import android.Manifest
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,24 +20,28 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import sapienz.allison.disclab.R
 import sapienz.allison.disclab.network.PowerMode
 import sapienz.allison.disclab.network.Route
+import sapienz.allison.disclab.notices.mayPostNotifications
 
 /**
- * Full-screen settings of the range: the route, the power mode, the speed unit, the trail and the
- * haptics of [settings]; the cloud route can be chosen only when [cloudAvailable]. Each change
- * passes the changed settings to [onChange]; Back and the system back call [onBack].
+ * Full-screen settings of the range: the route, the power mode, the speed unit, the trail, the
+ * haptics and the notifications of [settings]; the cloud route can be chosen only when
+ * [cloudAvailable]. Each change passes the changed settings to [onChange]; switching the
+ * notifications on asks for their permission where Android needs it. Back and the system back
+ * call [onBack].
  */
 @Composable
 fun SettingsScreen(
@@ -45,6 +52,8 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onBack)
+    val context = LocalContext.current
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     // Gives the screen's text the theme's color on its surface, light or dark.
     Surface(modifier = modifier.fillMaxSize()) {
         Column(
@@ -101,6 +110,11 @@ fun SettingsScreen(
                 Heading(R.string.settings_playback)
                 Toggle(label = R.string.settings_trail, checked = settings.trail) { onChange(settings.copy(trail = it)) }
                 Toggle(label = R.string.settings_haptics, checked = settings.haptics) { onChange(settings.copy(haptics = it)) }
+                Heading(R.string.settings_notifications, R.string.settings_notifications_note)
+                Toggle(label = R.string.settings_notifications_switch, checked = settings.notifications) { on ->
+                    onChange(settings.copy(notifications = on))
+                    if (on && !context.mayPostNotifications()) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
             }
         }
     }

@@ -59,6 +59,9 @@ import sapienz.allison.disclab.network.ThrowClient
 import sapienz.allison.disclab.network.ThrowResult
 import sapienz.allison.disclab.network.ResultsApi
 import sapienz.allison.disclab.network.SaveClient
+import sapienz.allison.disclab.notices.Notifier
+import sapienz.allison.disclab.notices.RouteEvent
+import sapienz.allison.disclab.notices.RouteWatch
 import sapienz.allison.disclab.range.RangeStats
 import sapienz.allison.disclab.saves.SaveQueue
 import sapienz.allison.disclab.saves.SaveStore
@@ -225,7 +228,8 @@ sealed interface ExportStatus {
  * it is delivered, with the session's ID [sessionId]. It searches for the edge PC with
  * [edgeFinder] at the start and on request, runs the calibration steps and the aim readout on
  * [recorder]'s orientation samples and publishes [uiState]. While the saved settings allow it,
- * [haptics] confirm each recorded release and each computed result.
+ * [haptics] confirm each recorded release and each computed result, and [notifier] posts when the
+ * tier that the Auto route can use changes and when saves that waited are saved in the cloud.
  *
  * [app] and [device] are copied into each recording, [newRecordingId] returns its ID and
  * [wallClockMs] returns its creation time in ms since the Unix epoch. [elapsedRealtimeNs] returns
@@ -239,6 +243,7 @@ class MainViewModel(
     private val throwClient: ThrowClient,
     private val edgeFinder: EdgeFinder,
     private val haptics: Haptics,
+    private val notifier: Notifier,
     private val app: AppInfo,
     private val device: DeviceInfo,
     private val elapsedRealtimeNs: () -> Long,
@@ -274,7 +279,9 @@ class MainViewModel(
 
     /** The delivery of the saves; null without a store or a sign-in. */
     private val saves: SaveQueue? = if (saveStore != null && shownTokens != null) {
-        SaveQueue(saveStore, throwClient, shownTokens, ::saveTarget, elapsedRealtimeNs, wallClockMs, viewModelScope, ioDispatcher)
+        SaveQueue(saveStore, throwClient, shownTokens, ::saveTarget, elapsedRealtimeNs, wallClockMs, viewModelScope, ioDispatcher) { count ->
+            if (_uiState.value.rangeSettings.notifications) notifier.waitingSavesSaved(count)
+        }
     } else {
         null
     }
@@ -337,6 +344,9 @@ class MainViewModel(
 
     /** Whether the screen is started, between [onScreenStarted] and [onScreenStopped]. */
     private val screenStarted = MutableStateFlow(false)
+
+    /** What the Auto route knows of its tiers, for the route notification. */
+    private var routeWatch = RouteWatch()
 
     /** Whether the device has a game rotation vector sensor. */
     private val hasRotationSensor =
@@ -901,7 +911,23 @@ class MainViewModel(
             }
             state.copy(edge = status)
         }
+        watchRoute(if (answers) RouteEvent.EDGE_ANSWERED else RouteEvent.EDGE_UNREACHABLE)
         if (answers) edgeRecheckJob?.cancel() else recheckEdgeLater()
+    }
+
+    /**
+     * Applies [event] to [routeWatch] on the Auto route and posts the notice of a change while the
+     * notifications are on; on another route it forgets what the Auto route knew.
+     */
+    private fun watchRoute(event: RouteEvent) {
+        val settings = _uiState.value.rangeSettings
+        if (settings.route != Route.AUTO) {
+            routeWatch = RouteWatch()
+            return
+        }
+        val (next, notice) = routeWatch.after(event)
+        routeWatch = next
+        if (notice != null && settings.notifications) notifier.routeChanged(notice)
     }
 
     /**
@@ -954,6 +980,7 @@ class MainViewModel(
             val state = (attempt.state as? SendState.Computed)?.copy(fellBack = fellBack) ?: attempt.state
             _uiState.update { it.copy(send = state, stats = it.stats.counting(state)) }
             if (state is SendState.Computed && _uiState.value.rangeSettings.haptics) haptics.resultReady()
+            if (state is SendState.Computed && request.route == Route.AUTO && route == Route.CLOUD) watchRoute(RouteEvent.CLOUD_COMPUTED)
             val answerJson = attempt.answerJson
             if (state is SendState.Computed && request.releaseTimeNs != null && answerJson != null) {
                 save(request, route, state, answerJson)

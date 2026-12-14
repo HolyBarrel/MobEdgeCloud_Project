@@ -41,6 +41,7 @@ import sapienz.allison.disclab.capture.FileRecordingStore
 import sapienz.allison.disclab.capture.SensorRecorder
 import sapienz.allison.disclab.capture.ThrowKey
 import sapienz.allison.disclab.haptics.VibratorHaptics
+import sapienz.allison.disclab.notices.AndroidNotifier
 import sapienz.allison.disclab.network.Authenticator
 import sapienz.allison.disclab.network.CloudConfig
 import sapienz.allison.disclab.network.FileSessionStore
@@ -86,6 +87,7 @@ class MainActivity : ComponentActivity() {
                         wifi = appContext.getSystemService(WifiManager::class.java),
                     ),
                     haptics = VibratorHaptics.of(appContext),
+                    notifier = AndroidNotifier(appContext),
                     app = AppInfo(
                         versionName = packageInfo.versionName.orEmpty(),
                         versionCode = PackageInfoCompat.getLongVersionCode(packageInfo),

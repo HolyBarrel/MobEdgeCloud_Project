@@ -66,6 +66,24 @@
     <string name="settings_route_cloud_detail">Google Cloud, with an anonymous sign-in</string>
     <string name="settings_route_cloud_missing">Not in this build: it has no cloud address</string>
     <string name="sheet_tier">Computed on</string>
+    <string name="settings_notifications">Notifications</string>
+    <string name="settings_notifications_note">Two only: when the Auto route switches between the edge PC and the cloud, and when throws that waited on the phone are saved in the cloud.</string>
+    <string name="settings_notifications_switch">Post notifications</string>
+    <string name="notify_channel_route">Route</string>
+    <string name="notify_channel_route_detail">When the Auto route switches between the edge PC and the cloud</string>
+    <string name="notify_channel_saves">Saves</string>
+    <string name="notify_channel_saves_detail">When throws that waited on the phone are saved in the cloud</string>
+    <string name="notify_edge_lost_title">Throws go to Google Cloud</string>
+    <string name="notify_edge_lost_text">The edge PC isn\'t answering, so the Auto route uses the cloud.</string>
+    <string name="notify_edge_back_title">Throws go to the edge PC</string>
+    <string name="notify_edge_back_text">The edge PC is back, so the Auto route uses it again.</string>
+    <plurals name="notify_saves_title">
+        <item quantity="one">%d waiting throw was saved in the cloud</item>
+        <item quantity="other">%d waiting throws were saved in the cloud</item>
+    </plurals>
+    <string name="notify_saves_text">They had waited on the phone until the cloud could be reached.</string>
+    <string name="notify_off">Notifications are off for DiscLab, so the route changes and saved waiting throws show here only.</string>
+    <string name="notify_allow">Allow notifications</string>
     <string name="sheet_tier_fell_back">%1$s, after the edge PC didn\'t answer</string>
     <string name="save_saving">Saving the result…</string>
     <string name="save_saved">Saved in the cloud in %1$.0f ms</string>

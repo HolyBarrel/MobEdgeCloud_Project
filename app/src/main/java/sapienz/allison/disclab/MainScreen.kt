@@ -1,5 +1,6 @@
 package sapienz.allison.disclab
 
+import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -47,6 +48,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import sapienz.allison.disclab.calibration.AimReadout
@@ -65,6 +67,7 @@ import sapienz.allison.disclab.network.Route
 import sapienz.allison.disclab.saves.SaveState
 import sapienz.allison.disclab.saves.SaveSummary
 import sapienz.allison.disclab.network.ThrowApi
+import sapienz.allison.disclab.notices.mayPostNotifications
 import sapienz.allison.disclab.ui.theme.DiscLabTheme
 import java.time.Instant
 import java.time.ZoneId
@@ -178,6 +181,7 @@ fun MainScreen(
                 saves = state.saves,
                 onRetrySaves = onRetrySaves,
             )
+            NotificationsNotice(enabled = state.rangeSettings.notifications)
         }
         Spacer(Modifier.height(32.dp))
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -444,6 +448,36 @@ private fun Edge(
             color = MaterialTheme.colorScheme.error,
             style = small,
         )
+    }
+}
+
+/**
+ * Says that the app's notifications are off while they are [enabled] in the settings but Android
+ * doesn't let the app post them, with a button that asks for the permission where Android needs it
+ * and one that opens the app's settings; a change made in the settings is picked up on resume.
+ */
+@Composable
+private fun NotificationsNotice(enabled: Boolean) {
+    val context = LocalContext.current
+    val allowedNow = { NotificationManagerCompat.from(context).areNotificationsEnabled() }
+    var allowed by remember { mutableStateOf(allowedNow()) }
+    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = allowedNow() }
+    // Picks up notifications allowed in the system settings.
+    LifecycleResumeEffect(Unit) {
+        allowed = allowedNow()
+        onPauseOrDispose { }
+    }
+    if (!enabled || allowed) return
+    Text(text = stringResource(R.string.notify_off), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (!context.mayPostNotifications()) {
+            OutlinedButton(onClick = { request.launch(Manifest.permission.POST_NOTIFICATIONS) }) {
+                Text(text = stringResource(R.string.notify_allow))
+            }
+        }
+        TextButton(onClick = context::openAppSettings) {
+            Text(text = stringResource(R.string.edge_open_settings))
+        }
     }
 }
 

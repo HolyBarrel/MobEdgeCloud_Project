@@ -48,7 +48,8 @@ data class SaveSummary(
  * failed connection, a timeout, a sign-in that can't be made or no target leaves it pending and
  * ends the run. A request's round trip is measured on [elapsedRealtimeNs] in ns, and a save's time
  * of keeping on [wallClockMs] in ms since the Unix epoch. The store is read and written on
- * [ioDispatcher].
+ * [ioDispatcher]. At the end of a delivery that saved throws whose saves had waited (left pending,
+ * or kept from an earlier run), it passes their number to [onWaitingSaved], counting each throw once.
  */
 class SaveQueue(
     private val store: SaveStore,
@@ -59,6 +60,7 @@ class SaveQueue(
     private val wallClockMs: () -> Long,
     private val scope: CoroutineScope,
     private val ioDispatcher: CoroutineDispatcher,
+    private val onWaitingSaved: (count: Int) -> Unit = {},
 ) {
     private val _summary = MutableStateFlow(SaveSummary())
 
@@ -70,6 +72,12 @@ class SaveQueue(
 
     /** Whether a delivery was asked for while one ran. */
     private var again = false
+
+    /** Throw IDs whose saves waited on the phone and aren't saved yet. */
+    private val waited = mutableSetOf<String>()
+
+    /** Number of saves that had waited and were saved in the running delivery. */
+    private var waitedAndSaved = 0
 
     /** Keeps the save of [throwId] with [body] and then delivers every kept save; does nothing for a throw ID it already has. */
     fun enqueue(throwId: String, body: String) {
@@ -94,10 +102,12 @@ class SaveQueue(
             return
         }
         run = scope.launch {
+            waitedAndSaved = 0
             do {
                 again = false
                 deliverOnce()
             } while (again)
+            if (waitedAndSaved > 0) onWaitingSaved(waitedAndSaved)
         }
     }
 
@@ -110,7 +120,10 @@ class SaveQueue(
             if (!deliverOne(save)) {
                 waiting.drop(index + 1)
                     .filter { _summary.value.states[it.throwId] == SaveState.Saving }
-                    .forEach { setState(it.throwId, SaveState.Pending(null)) }
+                    .forEach {
+                        waited += it.throwId
+                        setState(it.throwId, SaveState.Pending(null))
+                    }
                 break
             }
         }
@@ -141,6 +154,7 @@ class SaveQueue(
                 } catch (_: IOException) {
                     // The kept copy is sent again later, and the cloud answers a repeated save with 200.
                 }
+                if (waited.remove(save.throwId)) waitedAndSaved++
                 setState(save.throwId, SaveState.Saved(roundTripMs))
                 true
             }
@@ -178,8 +192,9 @@ class SaveQueue(
         null
     }
 
-    /** Marks [save] as pending for [reason] and returns false. */
+    /** Marks [save] as pending for [reason], as a save that waits, and returns false. */
     private fun pending(save: StoredSave, reason: String): Boolean {
+        waited += save.throwId
         setState(save.throwId, SaveState.Pending(reason))
         return false
     }
@@ -188,9 +203,13 @@ class SaveQueue(
     private fun setState(throwId: String, state: SaveState) =
         _summary.update { it.copy(states = it.states + (throwId to state)) }
 
-    /** Publishes the counts of the kept [saves], and a state for each kept save that has none. */
+    /**
+     * Publishes the counts of the kept [saves], and a state for each kept save that has none, which
+     * was kept from an earlier run and waits.
+     */
     private fun count(saves: List<StoredSave>) = _summary.update { summary ->
         val known = saves.filter { it.throwId !in summary.states }.associate { save ->
+            if (save.error == null) waited += save.throwId
             save.throwId to (save.error?.let { SaveState.Failed(it) } ?: SaveState.Pending(null))
         }
         summary.copy(

@@ -178,7 +178,7 @@ Offer Drive (Enhanced) beyond 25 m, Approach over 6 through 25 m and Putt (Reali
 
 ## 8. Checklist map
 
-The starting count is 20 delivered, four planned and four out. The table shows the **target** after v0.5.0. Close only goals confirmed on the phone. Full delivery would make 24 of 28, or 23 if the hole is cut and #17 remains partial.
+The starting count is 20 delivered, four planned, the load balancer optional, and three out. The table shows the **target** after v0.5.0. Close only goals confirmed on the phone. Full delivery would make 24 of 28, 25 with the optional load balancer, or one fewer if the hole is cut and #17 remains partial.
 
 | Goal | Entry | Target state | Delivery |
 |---:|---|---|---|

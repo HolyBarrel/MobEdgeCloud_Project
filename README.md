@@ -52,7 +52,7 @@ The format of a recording is documented in [docs/recording-format.md](docs/recor
 
 ## Status
 
-🚧 Early development. Progress is tracked in the [milestones](https://github.com/HolyBarrel/MobEdgeCloud_Project/milestones), and the full plan is in [brainstorm-v6.md](brainstorming/brainstorm-v6.md). Earlier versions are [brainstorm-v5.md](brainstorming/brainstorm-v5.md), [brainstorm-v4.md](brainstorming/brainstorm-v4.md), [brainstorm-v3.md](brainstorming/brainstorm-v3.md) and [brainstorm-v2.md](brainstorming/brainstorm-v2.md).
+The app is playable on the driving range, with throws computed on the edge PC or in Google Cloud and saved in the cloud; the [latest release](https://github.com/HolyBarrel/MobEdgeCloud_Project/releases/latest) has the APK. The final stage adds automatic routing, the measured comparison of edge and cloud, the regional wind and a flat hole. Progress is tracked in the [milestones](https://github.com/HolyBarrel/MobEdgeCloud_Project/milestones), and the full plan is in [brainstorm-v6.md](brainstorming/brainstorm-v6.md). Earlier versions are [brainstorm-v5.md](brainstorming/brainstorm-v5.md), [brainstorm-v4.md](brainstorming/brainstorm-v4.md), [brainstorm-v3.md](brainstorming/brainstorm-v3.md) and [brainstorm-v2.md](brainstorming/brainstorm-v2.md).
 
 ---
 

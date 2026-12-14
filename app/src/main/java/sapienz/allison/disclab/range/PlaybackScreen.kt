@@ -159,7 +159,11 @@ fun PlaybackScreen(
                     visible = landed && expanded,
                     figures = figures,
                     mode = mode,
-                    tier = computed.result.tier,
+                    tier = if (computed.fellBack) {
+                        stringResource(R.string.sheet_tier_fell_back, computed.result.tier)
+                    } else {
+                        computed.result.tier
+                    },
                     unit = unit,
                     onExpandedChange = onExpandedChange,
                     modifier = Modifier.align(Alignment.BottomCenter),

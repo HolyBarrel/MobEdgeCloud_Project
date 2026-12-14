@@ -65,6 +65,11 @@ fun SettingsScreen(
             ) {
                 Heading(R.string.settings_route, R.string.settings_route_note)
                 Choice(
+                    selected = settings.route == Route.AUTO,
+                    label = R.string.route_auto,
+                    detail = if (cloudAvailable) R.string.settings_route_auto_detail else R.string.settings_route_auto_no_cloud,
+                ) { onChange(settings.copy(route = Route.AUTO)) }
+                Choice(
                     selected = settings.route == Route.EDGE,
                     label = R.string.route_edge,
                     detail = R.string.settings_route_edge_detail,

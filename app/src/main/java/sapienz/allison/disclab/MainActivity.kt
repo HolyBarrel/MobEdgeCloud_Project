@@ -102,6 +102,7 @@ class MainActivity : ComponentActivity() {
                         Authenticator(it, client, FileSessionStore(File(appContext.noBackupFilesDir, SESSION_FILE)))
                     },
                     saveStore = FileSaveStore(File(appContext.noBackupFilesDir, SAVES_FOLDER)),
+                    autoEdgeClient = client.forAutoEdge(),
                 )
             }
         }

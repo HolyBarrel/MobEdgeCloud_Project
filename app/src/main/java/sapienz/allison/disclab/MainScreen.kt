@@ -36,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.pluralStringResource
@@ -65,6 +66,10 @@ import sapienz.allison.disclab.saves.SaveState
 import sapienz.allison.disclab.saves.SaveSummary
 import sapienz.allison.disclab.network.ThrowApi
 import sapienz.allison.disclab.ui.theme.DiscLabTheme
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import kotlin.math.abs
 
 /**
@@ -159,6 +164,7 @@ fun MainScreen(
             Edge(
                 address = state.edgeAddress,
                 route = state.rangeSettings.route,
+                edge = state.edge,
                 cloudHost = state.cloudHost,
                 signedInAs = state.signedInAs,
                 search = state.search,
@@ -187,6 +193,7 @@ fun MainScreen(
                 enabled = state.exportEnabled,
                 hasRecording = state.lastRecording != null,
                 hasAddress = when (state.rangeSettings.route) {
+                    Route.AUTO -> state.edgeAddress.isNotEmpty() || state.cloudHost != null
                     Route.EDGE -> state.edgeAddress.isNotEmpty()
                     Route.CLOUD -> state.cloudHost != null
                 },
@@ -259,7 +266,8 @@ private fun Calibration(state: MainUiState, enabled: Boolean, onCalibrate: () ->
 }
 
 /**
- * Shows the [route] with the cloud's host [cloudHost] and the sign-in [signedInAs], the edge
+ * Shows the [route] with the cloud's host [cloudHost] and the sign-in [signedInAs], on the Auto
+ * route the tier it uses by the edge PC's status [edge], the edge
  * address field, which saves a valid or blank address through [onSave], the find
  * button, which calls [onFind], with the [search]'s progress or result, and the progress or result
  * [send] of the throw sent last, with a button that calls [onPlay] for a computed throw, enabled
@@ -271,6 +279,7 @@ private fun Calibration(state: MainUiState, enabled: Boolean, onCalibrate: () ->
 private fun Edge(
     address: String,
     route: Route,
+    edge: EdgeStatus,
     cloudHost: String?,
     signedInAs: String?,
     search: SearchState?,
@@ -307,10 +316,24 @@ private fun Edge(
     Text(text = stringResource(R.string.edge_title), style = MaterialTheme.typography.titleSmall)
     Text(
         text = when (route) {
+            Route.AUTO -> stringResource(R.string.connection_route, stringResource(R.string.route_auto))
             Route.EDGE -> stringResource(R.string.connection_route, stringResource(R.string.route_edge))
             Route.CLOUD -> stringResource(R.string.connection_route, stringResource(R.string.route_cloud))
         },
     )
+    // The edge PC's status counts only for the address it was checked at.
+    val checked = edge.takeIf { it.address == EdgeAddress.parse(address)?.toString() }
+    if (route == Route.AUTO) {
+        Text(
+            text = when {
+                checked is EdgeStatus.Answering -> stringResource(R.string.connection_auto_edge, clockTime(checked.atMs))
+                cloudHost == null -> stringResource(R.string.connection_auto_edge_only)
+                checked is EdgeStatus.NotAnswering -> stringResource(R.string.connection_auto_lost, clockTime(checked.sinceMs))
+                else -> stringResource(R.string.connection_auto_unchecked)
+            },
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
     Text(
         text = when {
             cloudHost == null -> stringResource(R.string.connection_no_cloud)
@@ -367,6 +390,8 @@ private fun Edge(
     when (send) {
         null -> Text(
             text = when {
+                route == Route.AUTO && checked is EdgeStatus.Answering -> stringResource(R.string.edge_ready, address)
+                route == Route.AUTO && cloudHost != null -> stringResource(R.string.edge_ready, cloudHost)
                 route == Route.CLOUD && cloudHost != null -> stringResource(R.string.edge_ready, cloudHost)
                 route == Route.CLOUD -> stringResource(R.string.connection_no_cloud)
                 address.isEmpty() -> stringResource(R.string.edge_none)
@@ -431,6 +456,16 @@ internal fun saveText(save: SaveState): String = when (save) {
     is SaveState.Failed -> stringResource(R.string.save_failed, save.reason)
 }
 
+/** Returns the time [ms] in ms since the Unix epoch as hours and minutes in the phone's zone and locale. */
+@Composable
+private fun clockTime(ms: Long): String {
+    val locale = LocalConfiguration.current.locales[0]
+    return remember(ms, locale) {
+        DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale)
+            .format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
+    }
+}
+
 /** Returns true when the app may reach the local network: below API 37, or with the local network permission. */
 private fun Context.hasLocalNetworkAccess() = Build.VERSION.SDK_INT < LOCAL_NETWORK_PERMISSION_SDK ||
     ContextCompat.checkSelfPermission(this, LOCAL_NETWORK_PERMISSION) ==
@@ -451,6 +486,7 @@ private fun Computed(send: SendState.Computed) {
     val timings = send.timings
     val small = MaterialTheme.typography.bodySmall
     Text(text = stringResource(R.string.send_computed, send.throwId.take(8), result.tier))
+    if (send.fellBack) Text(text = stringResource(R.string.send_fell_back), style = small)
     Text(
         text = stringResource(R.string.send_flight, flight.distanceM, flight.flightTimeS, flight.maxHeightM),
         style = MaterialTheme.typography.titleMedium,

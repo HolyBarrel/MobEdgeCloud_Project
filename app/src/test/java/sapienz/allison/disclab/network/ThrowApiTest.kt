@@ -4,6 +4,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -157,12 +158,24 @@ class ThrowApiTest {
     }
 
     @Test
+    fun onlyAnEdgePcsHealthAnswerOfTheApisVersionConfirmsTheEdge() {
+        assertTrue(ThrowApi.isEdgeHealth(200, """{"apiVersion":1,"status":"ok","tier":"edge"}"""))
+        assertTrue(ThrowApi.isEdgeHealth(200, """{"apiVersion":1,"tier":"edge","build":"x"}"""))
+        assertFalse(ThrowApi.isEdgeHealth(200, """{"apiVersion":1,"status":"ok","tier":"cloud"}"""))
+        assertFalse(ThrowApi.isEdgeHealth(200, """{"apiVersion":2,"status":"ok","tier":"edge"}"""))
+        assertFalse(ThrowApi.isEdgeHealth(200, """{"status":"ok","tier":"edge"}"""))
+        assertFalse(ThrowApi.isEdgeHealth(503, """{"apiVersion":1,"status":"ok","tier":"edge"}"""))
+        assertFalse(ThrowApi.isEdgeHealth(200, "<html>Sign in to the Wi-Fi</html>"))
+    }
+
+    @Test
     fun anAddressIsAHostWithAnOptionalPort() {
         assertEquals(EdgeAddress("192.168.5.200", 8000), EdgeAddress.parse("192.168.5.200:8000"))
         assertEquals(EdgeAddress("10.0.2.2", 8000), EdgeAddress.parse(" 10.0.2.2 "))
         assertEquals(EdgeAddress("my-pc.local", 65_535), EdgeAddress.parse("my-pc.local:65535"))
         assertEquals("10.0.2.2:8000", EdgeAddress("10.0.2.2", 8000).toString())
         assertEquals("http://10.0.2.2:8000/v1/throws", EdgeAddress("10.0.2.2", 8000).throwsUrl)
+        assertEquals("http://10.0.2.2:8000/v1/health", EdgeAddress("10.0.2.2", 8000).healthUrl)
     }
 
     @Test

@@ -22,6 +22,12 @@ object ThrowApi {
     /** Path of the throw endpoint. */
     const val PATH = "/v1/throws"
 
+    /** Path of the health route, which answers without a token. */
+    const val HEALTH_PATH = "/v1/health"
+
+    /** The tier in the health answer of an edge PC. */
+    const val EDGE_TIER = "edge"
+
     /** Where the effective release lies, as a fraction of the way from the swing's speed peak to the key-up: the peak. */
     const val ALPHA = 0.0
 
@@ -73,6 +79,14 @@ object ThrowApi {
             append(",\"launch\":{\"teeM\":[0.0,0.0],\"forwardHeadingDeg\":0.0,\"releaseHeightM\":")
             append(RELEASE_HEIGHT_M).append("}}")
         }
+    }
+
+    /** Returns true when the HTTP status [status] and the body [body] are an edge PC's health answer of version [VERSION]. */
+    fun isEdgeHealth(status: Int, body: String): Boolean = try {
+        status == 200 && answerJson.decodeFromString(HealthAnswer.serializer(), body)
+            .let { it.apiVersion == VERSION && it.tier == EDGE_TIER }
+    } catch (_: IllegalArgumentException) {
+        false
     }
 
     /** Returns the answer with the HTTP status [status] and the body [body] to the request of the throw [throwId]. */
@@ -225,10 +239,17 @@ fun interface ThrowClient {
     suspend fun post(url: String, body: ByteArray, token: String?): HttpReply = send("POST", url, body, token)
 }
 
+/** The health answer of a server: its API version and its tier. */
+@Serializable
+private class HealthAnswer(val apiVersion: Int, val tier: String)
+
 /** The edge PC's [host] and [port]. */
 data class EdgeAddress(val host: String, val port: Int) {
     /** URL of the throw endpoint. */
     val throwsUrl: String get() = "$baseUrl${ThrowApi.PATH}"
+
+    /** URL of the health route. */
+    val healthUrl: String get() = "$baseUrl${ThrowApi.HEALTH_PATH}"
 
     /** URL of the server, "http://host:port". */
     val baseUrl: String get() = "http://$host:$port"

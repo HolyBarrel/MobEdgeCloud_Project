@@ -102,6 +102,8 @@ data class MainUiState(
     val edgeAddress: String = "",
     /** Progress or result of the last search for the edge PC; null before the first. */
     val search: SearchState? = null,
+    /** Whether the edge PC answers, as the Auto route uses it. */
+    val edge: EdgeStatus = EdgeStatus.Unknown,
     /** Progress or result of the throw sent last; null before the first. */
     val send: SendState? = null,
     /** The computed throw on the playback screen; null while the screen is closed. */
@@ -139,17 +141,39 @@ sealed interface SearchState {
     data class Failed(val message: String) : SearchState
 }
 
+/** Whether the edge PC answers at its saved address, as the Auto route uses it. */
+sealed interface EdgeStatus {
+    /** The edge PC's address as "host:port" that this status belongs to; null before the first check. */
+    val address: String?
+
+    /** The edge PC hasn't been checked. */
+    data object Unknown : EdgeStatus {
+        override val address: String? = null
+    }
+
+    /** The edge PC at [address] answered last, at [atMs] in ms since the Unix epoch. */
+    data class Answering(override val address: String, val atMs: Long) : EdgeStatus
+
+    /** The edge PC at [address] hasn't answered since [sinceMs] in ms since the Unix epoch. */
+    data class NotAnswering(override val address: String, val sinceMs: Long) : EdgeStatus
+}
+
 /** Progress or result of sending a throw to the edge PC or the cloud. */
 sealed interface SendState {
     /** The throw [throwId] is being sent to [address], the edge PC's "host:port" or the cloud's host, and computed there. */
     data class Sending(val throwId: String, val address: String) : SendState
 
-    /** The throw [throwId], sent in the power mode [mode], was computed as [result], and the phone measured [timings]. */
+    /**
+     * The throw [throwId], sent in the power mode [mode], was computed as [result], and the phone
+     * measured [timings]; [fellBack] is true when the cloud computed it after the edge PC didn't
+     * answer on the Auto route.
+     */
     data class Computed(
         val throwId: String,
         val result: ThrowResult,
         val timings: SendTimings,
         val mode: PowerMode,
+        val fellBack: Boolean = false,
     ) : SendState
 
     /** The server refused the throw [throwId] with the error [kind] for [reason]; it isn't sent again. */
@@ -194,7 +218,9 @@ sealed interface ExportStatus {
  * Runs [CaptureMachine] on incoming events, drives [recorder], builds a [ThrowRecording] for each
  * captured throw, exports it to [store] on request, sends it through [throwClient] in the saved
  * power mode by the saved route: to the edge PC whose address [settings] holds, or to [cloud] with
- * [tokens]' sign-in token, renewed once after a 401. With [saveStore] and [tokens], each fresh
+ * [tokens]' sign-in token, renewed once after a 401. On the Auto route a throw goes to the edge PC
+ * while its health route answers, through [autoEdgeClient], and else to the cloud, with one
+ * fallback to the cloud when the edge PC can't be reached. With [saveStore] and [tokens], each fresh
  * capture's computed answer is saved in the cloud by the route in force, kept in [saveStore] until
  * it is delivered, with the session's ID [sessionId]. It searches for the edge PC with
  * [edgeFinder] at the start and on request, runs the calibration steps and the aim readout on
@@ -223,6 +249,7 @@ class MainViewModel(
     private val newRecordingId: () -> String = { UUID.randomUUID().toString() },
     private val wallClockMs: () -> Long = System::currentTimeMillis,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val autoEdgeClient: ThrowClient = throwClient,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(
         MainUiState(
@@ -299,6 +326,18 @@ class MainViewModel(
     /** Coroutine of the search for the edge PC; null before the first search. */
     private var searchJob: Job? = null
 
+    /** Route of the last attempt of the throw sent last, which "Send again" uses; null before the first. */
+    private var lastTried: Route? = null
+
+    /** Coroutine of the running check of the edge PC's health route; null before the first. */
+    private var edgeCheckJob: Job? = null
+
+    /** Coroutine that checks the edge PC again while it doesn't answer on the Auto route; null while none waits. */
+    private var edgeRecheckJob: Job? = null
+
+    /** Whether the screen is started, between [onScreenStarted] and [onScreenStopped]. */
+    private val screenStarted = MutableStateFlow(false)
+
     /** Whether the device has a game rotation vector sensor. */
     private val hasRotationSensor =
         recorder.sensors.any { it.stream == MotionStream.GAME_ROTATION_VECTOR && it.details != null }
@@ -361,28 +400,29 @@ class MainViewModel(
         }
     }
 
-    /** Saves the edge PC's address in [text], or clears it when [text] is blank; does nothing when [text] is no address. */
+    /**
+     * Saves the edge PC's address in [text], or clears it when [text] is blank, and checks a saved
+     * address on the Auto route; does nothing when [text] is no address.
+     */
     fun onEdgeAddressSave(text: String) {
         val address = if (text.isBlank()) "" else EdgeAddress.parse(text)?.toString() ?: return
-        viewModelScope.launch { saving { settings.setEdgeAddress(address) } }
+        viewModelScope.launch {
+            saving { settings.setEdgeAddress(address) }
+            if (address.isNotEmpty() && autoRoute()) checkEdge()
+        }
     }
 
     /**
-     * Searches the local network for the edge PC and saves the address of the one found in place of
-     * the saved address; does nothing while a search runs.
+     * Searches the local network for the edge PC, saves the address of the one found in place of
+     * the saved address, and then checks the saved address on the Auto route; does nothing while a
+     * search runs.
      */
     fun onFindEdge() {
         if (searchJob?.isActive == true) return
         _uiState.update { it.copy(search = SearchState.Searching) }
         searchJob = viewModelScope.launch {
-            val state = try {
-                val found = edgeFinder.find()?.toString()
-                if (found != null) settings.setEdgeAddress(found)
-                if (found != null) SearchState.Found(found) else SearchState.NotFound
-            } catch (e: IOException) {
-                SearchState.Failed(e.message ?: e.toString())
-            }
-            _uiState.update { it.copy(search = state) }
+            search()
+            if (autoRoute()) checkEdge()
         }
     }
 
@@ -506,10 +546,15 @@ class MainViewModel(
     /** Closes the settings screen. */
     fun onSettingsClose() = _uiState.update { it.copy(settingsOpen = false) }
 
-    /** Shows [changed] as the range's settings at once, so a quick next change builds on it, and saves it. */
+    /**
+     * Shows [changed] as the range's settings at once, so a quick next change builds on it, and saves
+     * it; checks the edge PC when the Auto route is chosen.
+     */
     fun onRangeSettingsChange(changed: RangeSettings) {
+        val before = _uiState.value.rangeSettings.route
         _uiState.update { it.copy(rangeSettings = changed) }
         viewModelScope.launch { saving { settings.setRangeSettings(changed) } }
+        if (changed.route == Route.AUTO && before != Route.AUTO) checkEdge()
     }
 
     /** Closes the playback screen and the saved throws, and arms capture for the next throw. */
@@ -524,11 +569,15 @@ class MainViewModel(
         saves?.deliver()
     }
 
-    /** Sends the request of the throw sent last again by its own route when its failure allows it ([SendState.Failed.canSendAgain]); does nothing otherwise. */
+    /**
+     * Sends the request of the throw sent last again when its failure allows it
+     * ([SendState.Failed.canSendAgain]): to the tier it was tried on last, without a fallback; does
+     * nothing otherwise.
+     */
     fun onSendAgain() {
         val request = sentThrow ?: return
         val state = _uiState.value.send
-        if (state is SendState.Failed && state.canSendAgain) send(request)
+        if (state is SendState.Failed && state.canSendAgain) send(request.on(lastTried ?: request.route))
     }
 
     /**
@@ -537,7 +586,7 @@ class MainViewModel(
      */
     fun onSendNewestExport() {
         val route = _uiState.value.rangeSettings.route
-        if (!_uiState.value.exportEnabled || target(route) == null) return
+        if (!_uiState.value.exportEnabled || firstRoute(route) == null) return
         viewModelScope.launch {
             val request = try {
                 withContext(ioDispatcher) {
@@ -643,6 +692,7 @@ class MainViewModel(
 
     /** Starts the recorder and refreshes [MainUiState.eventsWhileStopped]. */
     fun onScreenStarted() {
+        screenStarted.value = true
         recorder.start()
         _uiState.update { it.copy(eventsWhileStopped = recorder.eventsWhileStopped) }
     }
@@ -652,6 +702,7 @@ class MainViewModel(
      * open calibration restarts at its aim step; otherwise a cleared calibration is reported as lost.
      */
     fun onScreenStopped() {
+        screenStarted.value = false
         recorder.stop()
         val open = aimTracker != null || gripTracker != null
         if (open) {
@@ -742,7 +793,7 @@ class MainViewModel(
         val json = lastRecordingJson
         val saved = _uiState.value.rangeSettings
         if (recording != null && recording !== previous && saved.haptics) haptics.releaseRecorded()
-        if (recording != null && recording !== previous && json != null && target(saved.route) != null) {
+        if (recording != null && recording !== previous && json != null && firstRoute(saved.route) != null) {
             val body = ThrowApi.requestBody(recording.recordingId, json, saved.powerMode).encodeToByteArray()
             send(FrozenThrow(recording.recordingId, body, recording.releaseTimeNs, saved.powerMode, saved.route))
         }
@@ -761,12 +812,116 @@ class MainViewModel(
     private fun edgeAddress(): EdgeAddress? = EdgeAddress.parse(_uiState.value.edgeAddress)
 
     /**
-     * Returns where a throw on [route] goes: the edge PC's saved address, or the cloud of this build
-     * with its sign-in; null when the route has none.
+     * Returns where a throw on the tier [route] goes: the edge PC's saved address, or the cloud of
+     * this build with its sign-in; null when the tier has none, and for [Route.AUTO], which isn't a tier.
      */
     private fun target(route: Route): Target? = when (route) {
         Route.EDGE -> edgeAddress()?.let { Target(it.throwsUrl, it.toString()) }
         Route.CLOUD -> cloud?.takeIf { tokens != null }?.let { Target(it.throwsUrl, it.host) }
+        Route.AUTO -> null
+    }
+
+    /**
+     * Returns the tier that a throw on [route] is tried on first; null when the route has no
+     * destination. Auto tries a confirmed edge PC, else the cloud, else an unconfirmed edge PC.
+     */
+    private fun firstRoute(route: Route): Route? = when (route) {
+        Route.EDGE, Route.CLOUD -> route.takeIf { target(it) != null }
+        Route.AUTO -> when {
+            edgeConfirmed() && target(Route.EDGE) != null -> Route.EDGE
+            target(Route.CLOUD) != null -> Route.CLOUD
+            target(Route.EDGE) != null -> Route.EDGE
+            else -> null
+        }
+    }
+
+    /** Returns true when the edge PC at the saved address answered last. */
+    private fun edgeConfirmed(): Boolean {
+        val status = _uiState.value.edge
+        return status is EdgeStatus.Answering && status.address == edgeAddress()?.toString()
+    }
+
+    /** Returns true when the saved route is Auto. */
+    private suspend fun autoRoute() = settings.rangeSettings.first().route == Route.AUTO
+
+    /**
+     * Searches the local network for the edge PC, saves the address of the one found in place of
+     * the saved address and publishes the search's progress and result; returns the address found,
+     * or null.
+     */
+    private suspend fun search(): EdgeAddress? {
+        _uiState.update { it.copy(search = SearchState.Searching) }
+        var found: EdgeAddress? = null
+        val state = try {
+            found = edgeFinder.find()
+            found?.let { settings.setEdgeAddress(it.toString()) }
+            found?.let { SearchState.Found(it.toString()) } ?: SearchState.NotFound
+        } catch (e: IOException) {
+            SearchState.Failed(e.message ?: e.toString())
+        }
+        _uiState.update { it.copy(search = state) }
+        return found
+    }
+
+    /** Checks the edge PC's health route at the saved address, unless a check runs. */
+    private fun checkEdge() {
+        if (edgeCheckJob?.isActive == true) return
+        edgeCheckJob = viewModelScope.launch { probeEdge() }
+    }
+
+    /**
+     * Asks the edge PC at the saved address for its health answer, through [autoEdgeClient], and
+     * publishes whether it answers as an edge PC of the API's version; does nothing without an address.
+     */
+    private suspend fun probeEdge() {
+        val address = EdgeAddress.parse(settings.edgeAddress.first()) ?: return
+        val answers = try {
+            val reply = autoEdgeClient.send("GET", address.healthUrl, body = null, token = null)
+            ThrowApi.isEdgeHealth(reply.status, reply.body.decodeToString())
+        } catch (_: IOException) {
+            false
+        } catch (_: IllegalArgumentException) {
+            false
+        }
+        edgeAnswered(address, answers)
+    }
+
+    /**
+     * Publishes whether the edge PC at [address] [answers], keeping the time it stopped answering,
+     * and checks it again later while it doesn't.
+     */
+    private fun edgeAnswered(address: EdgeAddress, answers: Boolean) {
+        val now = wallClockMs()
+        _uiState.update { state ->
+            val before = state.edge
+            val status = when {
+                answers -> EdgeStatus.Answering(address.toString(), now)
+                before is EdgeStatus.NotAnswering && before.address == address.toString() -> before
+                else -> EdgeStatus.NotAnswering(address.toString(), now)
+            }
+            state.copy(edge = status)
+        }
+        if (answers) edgeRecheckJob?.cancel() else recheckEdgeLater()
+    }
+
+    /**
+     * Checks the edge PC again [EDGE_RECHECK_MS] after it stopped answering and every
+     * [EDGE_RECHECK_MS] after that, while the route is Auto, waiting for the screen to be started:
+     * first the saved address, then a search, and the address the search finds.
+     */
+    private fun recheckEdgeLater() {
+        if (edgeRecheckJob?.isActive == true) return
+        edgeRecheckJob = viewModelScope.launch {
+            while (true) {
+                delay(EDGE_RECHECK_MS)
+                screenStarted.first { it }
+                if (!autoRoute() || edgeConfirmed()) return@launch
+                probeEdge()
+                if (edgeConfirmed()) return@launch
+                if (searchJob?.isActive != true && search() != null) probeEdge()
+                if (edgeConfirmed()) return@launch
+            }
+        }
     }
 
     /** Returns the sign-in token for a request on [route], renewed when [renew] is true; null on the edge route. */
@@ -777,71 +932,97 @@ class MainViewModel(
 
     /**
      * Sends [request] by its route in place of any pending request and publishes its result while it
-     * is still the request sent last; does nothing while the route has no destination. On the cloud
-     * route a 401 renews the token once and repeats the request; the round trip is that of the last
-     * request, without the sign-in. A 429, 502, 503 or 504 fails with "Send again", as a timeout
-     * does, whatever its body.
+     * is still the request sent last; does nothing while the route has no destination. On the Auto
+     * route a throw whose edge attempt can't reach the edge PC goes to the cloud once, with the same
+     * bytes; an answer of any status ends it.
      */
     private fun send(request: FrozenThrow) {
-        val target = target(request.route) ?: return
+        val first = firstRoute(request.route) ?: return
         sendJob?.cancel()
         sentThrow = request
-        _uiState.update { it.copy(send = SendState.Sending(request.throwId, target.label)) }
         sendJob = viewModelScope.launch {
-            var answerJson: String? = null
-            val state = try {
-                var token = tokenFor(request.route, renew = false)
-                var startNs = elapsedRealtimeNs()
-                var reply = throwClient.post(target.url, request.body, token)
-                if (reply.status == HTTP_UNAUTHORIZED && token != null) {
-                    token = tokenFor(request.route, renew = true)
-                    startNs = elapsedRealtimeNs()
-                    reply = throwClient.post(target.url, request.body, token)
-                }
-                val resultNs = elapsedRealtimeNs()
-                val text = reply.body.decodeToString()
-                answerJson = text
-                val answer = ThrowApi.decode(reply.status, text, request.throwId)
-                if (reply.status in RETRYABLE_STATUSES) {
-                    val reason = if (answer is Answer.Refused) "${answer.kind}: ${answer.reason}" else text.trim().take(QUOTED_CHARS)
-                    SendState.Failed(request.throwId, "HTTP ${reply.status} $reason", canSendAgain = true)
-                } else when (answer) {
-                    is Answer.Computed -> SendState.Computed(
-                        request.throwId,
-                        answer.result,
-                        SendTimings(
-                            roundTripMs = (resultNs - startNs) / 1e6,
-                            releaseToResultMs = request.releaseTimeNs?.let { (resultNs - it) / 1e6 },
-                            requestBytes = request.body.size,
-                            responseBytes = reply.body.size,
-                        ),
-                        request.mode,
-                    )
-
-                    is Answer.Refused -> SendState.Refused(request.throwId, answer.kind, answer.reason)
-                    is Answer.Unreadable -> SendState.Failed(request.throwId, answer.message, canSendAgain = false)
-                }
-            } catch (e: IOException) {
-                SendState.Failed(request.throwId, "${e.javaClass.simpleName}: ${e.message}", canSendAgain = true)
-            } catch (e: SignInRefused) {
-                SendState.Failed(request.throwId, "Sign-in refused: ${e.message}", canSendAgain = false)
-            } catch (e: IllegalArgumentException) {
-                SendState.Failed(request.throwId, e.message ?: e.toString(), canSendAgain = false)
+            var route = first
+            var attempt = attempt(request, route)
+            val fellBack = request.route == Route.AUTO && route == Route.EDGE && attempt.unreachable &&
+                target(Route.CLOUD) != null
+            if (fellBack) {
+                route = Route.CLOUD
+                attempt = attempt(request, route)
             }
             if (sentThrow !== request) return@launch
+            lastTried = route
+            val state = (attempt.state as? SendState.Computed)?.copy(fellBack = fellBack) ?: attempt.state
             _uiState.update { it.copy(send = state, stats = it.stats.counting(state)) }
             if (state is SendState.Computed && _uiState.value.rangeSettings.haptics) haptics.resultReady()
-            if (state is SendState.Computed && request.releaseTimeNs != null && answerJson != null) save(request, state, answerJson)
+            val answerJson = attempt.answerJson
+            if (state is SendState.Computed && request.releaseTimeNs != null && answerJson != null) {
+                save(request, route, state, answerJson)
+            }
         }
     }
 
-    /** Saves the computed throw [computed] of [request] with the throw API's answer [answerJson] verbatim. */
-    private fun save(request: FrozenThrow, computed: SendState.Computed, answerJson: String) {
+    /**
+     * Sends [request] once to the tier [route] and returns the outcome, publishing that it is being
+     * sent there. The Auto route's edge attempts go through [autoEdgeClient]. On the cloud a 401
+     * renews the token once and repeats the request; the round trip is that of the last request,
+     * without the sign-in. A 429, 502, 503 or 504 fails with "Send again", as a timeout does,
+     * whatever its body. An attempt on the edge PC publishes whether it answered.
+     */
+    private suspend fun attempt(request: FrozenThrow, route: Route): Attempt {
+        val target = target(route)
+            ?: return Attempt(SendState.Failed(request.throwId, NO_SERVER, canSendAgain = false), null, unreachable = false)
+        _uiState.update { it.copy(send = SendState.Sending(request.throwId, target.label)) }
+        val client = if (request.route == Route.AUTO && route == Route.EDGE) autoEdgeClient else throwClient
+        val attempt = try {
+            var token = tokenFor(route, renew = false)
+            var startNs = elapsedRealtimeNs()
+            var reply = client.post(target.url, request.body, token)
+            if (reply.status == HTTP_UNAUTHORIZED && token != null) {
+                token = tokenFor(route, renew = true)
+                startNs = elapsedRealtimeNs()
+                reply = client.post(target.url, request.body, token)
+            }
+            val resultNs = elapsedRealtimeNs()
+            val text = reply.body.decodeToString()
+            val answer = ThrowApi.decode(reply.status, text, request.throwId)
+            val state = if (reply.status in RETRYABLE_STATUSES) {
+                val reason = if (answer is Answer.Refused) "${answer.kind}: ${answer.reason}" else text.trim().take(QUOTED_CHARS)
+                SendState.Failed(request.throwId, "HTTP ${reply.status} $reason", canSendAgain = true)
+            } else when (answer) {
+                is Answer.Computed -> SendState.Computed(
+                    request.throwId,
+                    answer.result,
+                    SendTimings(
+                        roundTripMs = (resultNs - startNs) / 1e6,
+                        releaseToResultMs = request.releaseTimeNs?.let { (resultNs - it) / 1e6 },
+                        requestBytes = request.body.size,
+                        responseBytes = reply.body.size,
+                    ),
+                    request.mode,
+                )
+
+                is Answer.Refused -> SendState.Refused(request.throwId, answer.kind, answer.reason)
+                is Answer.Unreadable -> SendState.Failed(request.throwId, answer.message, canSendAgain = false)
+            }
+            Attempt(state, text, unreachable = false)
+        } catch (e: IOException) {
+            Attempt(SendState.Failed(request.throwId, "${e.javaClass.simpleName}: ${e.message}", canSendAgain = true), null, unreachable = true)
+        } catch (e: SignInRefused) {
+            Attempt(SendState.Failed(request.throwId, "Sign-in refused: ${e.message}", canSendAgain = false), null, unreachable = false)
+        } catch (e: IllegalArgumentException) {
+            Attempt(SendState.Failed(request.throwId, e.message ?: e.toString(), canSendAgain = false), null, unreachable = false)
+        }
+        if (route == Route.EDGE) edgeAddress()?.let { edgeAnswered(it, answers = !attempt.unreachable) }
+        return attempt
+    }
+
+    /** Saves the computed throw [computed] of [request], computed on the tier [route], with the throw API's answer [answerJson] verbatim. */
+    private fun save(request: FrozenThrow, route: Route, computed: SendState.Computed, answerJson: String) {
         val queue = saves ?: return
         val timings = computed.timings
         val client = SaveClient(
             appVersion = app.versionName,
-            route = request.route,
+            route = route,
             roundTripMs = timings.roundTripMs,
             releaseToResultMs = timings.releaseToResultMs,
             requestBytes = timings.requestBytes,
@@ -850,10 +1031,21 @@ class MainViewModel(
         queue.enqueue(request.throwId, ResultsApi.saveBody(request.throwId, sessionId, request.mode, client, answerJson))
     }
 
-    /** Returns the base URL of the results routes by the saved route: the edge PC's saved address, or the cloud; null without one. */
-    private suspend fun saveTarget(): String? = when (settings.rangeSettings.first().route) {
-        Route.EDGE -> EdgeAddress.parse(settings.edgeAddress.first())?.baseUrl
-        Route.CLOUD -> cloud?.baseUrl
+    /**
+     * Returns the base URL of the results routes by the saved route: the edge PC's saved address, or
+     * the cloud; on the Auto route the edge PC while it answers, else the cloud. Null without one.
+     */
+    private suspend fun saveTarget(): String? {
+        val edge = EdgeAddress.parse(settings.edgeAddress.first())
+        return when (settings.rangeSettings.first().route) {
+            Route.EDGE -> edge?.baseUrl
+            Route.CLOUD -> cloud?.baseUrl
+            Route.AUTO -> {
+                val status = _uiState.value.edge
+                val answers = status is EdgeStatus.Answering && status.address == edge?.toString()
+                if (answers) edge?.baseUrl else cloud?.baseUrl ?: edge?.baseUrl
+            }
+        }
     }
 
     /** Returns these statistics with [state] counted when it is a computed throw. */
@@ -957,7 +1149,16 @@ class MainViewModel(
         val releaseTimeNs: Long?,
         val mode: PowerMode,
         val route: Route,
-    )
+    ) {
+        /** Returns this request on the route [other], with the same throw ID and bytes. */
+        fun on(other: Route) = FrozenThrow(throwId, body, releaseTimeNs, mode, other)
+    }
+
+    /**
+     * The outcome of one attempt of a throw: the [state] to publish, the answer's text [answerJson]
+     * when the server answered, and whether the server couldn't be reached ([unreachable]).
+     */
+    private class Attempt(val state: SendState, val answerJson: String?, val unreachable: Boolean)
 
     /** Where a request goes: the throw endpoint's [url] and the [label] the screen shows for it. */
     private class Target(val url: String, val label: String)
@@ -983,6 +1184,9 @@ class MainViewModel(
 
         /** Longest part in characters of an answer's body that a failure quotes. */
         const val QUOTED_CHARS = 120
+
+        /** Time in ms between two checks of an edge PC that doesn't answer on the Auto route. */
+        const val EDGE_RECHECK_MS = 60_000L
 
         /** Time in ms allowed for the last tail samples to be delivered. */
         const val TAIL_DELIVERY_MS = 50L

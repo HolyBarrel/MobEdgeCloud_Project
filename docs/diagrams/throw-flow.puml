@@ -20,6 +20,11 @@ participant "PlaybackScreen\n(top-down view)" as Playback
 ViewModel -> Server : NsdEdgeFinder: mDNS search for _disclab._tcp
 Server --> ViewModel : announcement: the PC's address and port
 note right of ViewModel : saved as the edge address
+opt Route: Auto
+  ViewModel -> Server : GET /v1/health (1 s to connect, 3 s in all)
+  Server --> ViewModel : 200: apiVersion 1, tier edge
+  note right of ViewModel : the edge PC is confirmed; while it doesn't answer,\nit is checked again once a minute
+end
 ViewModel -> Cloud : PUT /v1/results/{throwId} for each save\nthat still waits on the phone
 
 == Press and release ==
@@ -40,12 +45,17 @@ ViewModel -> ViewModel : build the recording (format 2)\nand its JSON text
 == Send ==
 ViewModel -> ViewModel : freeze the request: the recording,\nalpha 0, the knots, the tee and the route
 ViewModel -> Client : post(/v1/throws, request)
-note over ViewModel : SendState.Sending
-alt Route: Edge PC
-  Client -> Server : POST /v1/throws (no token)
+note over ViewModel : SendState.Sending; on Auto the edge PC\nwhen it is confirmed, else the cloud
+alt Route: Edge PC, or Auto with a confirmed edge PC
+  Client -> Server : POST /v1/throws (no token; on Auto 1 s to connect, 3 s in all)
   Server -> Server : validate, estimate the release,\nmap the peak speed through the knots,\nsimulate the flight (20 ms samples)
   Server --> Client : 200: release, flight, tier edge, server timings
-else Route: Cloud
+  opt Auto, and the edge PC can't be reached or doesn't answer in time
+    Client -> Cloud : the same frozen request, once, with the token
+    Cloud --> Client : 200: the answer, tier cloud
+    note over ViewModel : computed after a fallback;\nan answer of any status ends the throw instead
+  end
+else Route: Cloud, or Auto without a confirmed edge PC
   Client -> Auth : anonymous sign-in or renewal (REST)
   Auth --> Client : ID token
   Client -> Cloud : POST /v1/throws with the token
@@ -58,10 +68,10 @@ Activity --> Player : shows the distance, speeds, angles and timings
 
 == Save ==
 ViewModel -> ViewModel : the save body: the answer verbatim,\nthe session, the mode and the phone's figures;\nkept in pending-saves/ before it is sent
-alt Route: Edge PC
+alt Route: Edge PC, or Auto with a confirmed edge PC
   ViewModel -> Server : PUT /v1/results/{throwId} with the token
   Server -> Cloud : passes it on with the same token
-else Route: Cloud
+else Route: Cloud, or Auto without a confirmed edge PC
   ViewModel -> Cloud : PUT /v1/results/{throwId} with the token
 end
 Cloud -> Store : create the result if it doesn't exist
@@ -76,7 +86,8 @@ end note
 note over ViewModel, Server
   A refusal (422 or 400) shows its reason and is never sent again.
   A timeout, a failed connection or a 429, 502, 503 or 504 offers
-  "Send again", which sends the same frozen request by the same route.
+  "Send again", which sends the same frozen request to the tier tried last,
+  without a fallback. A forced route never switches tiers.
 end note
 
 == Playback ==

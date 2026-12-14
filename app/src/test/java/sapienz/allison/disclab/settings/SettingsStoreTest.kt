@@ -75,10 +75,23 @@ class SettingsStoreTest {
     }
 
     @Test
-    fun withoutSavedRangeSettingsTheyAreTheDefaults() = runTest {
+    fun withoutSavedRangeSettingsTheyAreTheDefaultsWithTheAutoRoute() = runTest {
         val settings = store(Job()).rangeSettings.first()
 
-        assertEquals(RangeSettings(PowerMode.ENHANCED, SpeedUnit.MPS, trail = true, haptics = true, route = Route.EDGE), settings)
+        assertEquals(RangeSettings(PowerMode.ENHANCED, SpeedUnit.MPS, trail = true, haptics = true, route = Route.AUTO), settings)
+    }
+
+    @Test
+    fun aSavedRouteStaysWhatWasChosen() = runTest {
+        for (route in Route.entries) {
+            val writer = Job()
+            store(writer).setRangeSettings(RangeSettings(route = route))
+            writer.cancelAndJoin()
+
+            val reader = Job()
+            assertEquals(route, store(reader).rangeSettings.first().route)
+            reader.cancelAndJoin()
+        }
     }
 
     @Test

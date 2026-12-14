@@ -13,7 +13,7 @@ data class RangeSettings(
     val speedUnit: SpeedUnit = SpeedUnit.MPS,
     val trail: Boolean = true,
     val haptics: Boolean = true,
-    val route: Route = Route.EDGE,
+    val route: Route = Route.AUTO,
 )
 
 /** A unit of the speeds on screen, [perMps] of it to 1 m/s; the requests and the answers stay in m/s. */

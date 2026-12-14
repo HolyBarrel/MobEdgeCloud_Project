@@ -49,6 +49,8 @@ The developer will schedule the sessions separately. The batches run in the orde
 
 **Cut line.** Keep both existing routes and saves, the measured comparison, Auto, both notifications and GPS wind. Drop design polish first. If a day slips, keep only the hole work that fits after the wind and the hand-in time. Prefer a simple playable hole. If scoring and saves cannot be verified together, keep a working range with wind and cut the unfinished hole. A useful, tested basket-and-bounds preview may remain, with #17 reported as partial. Skip batch 3 entirely if needed. This changes v5's priority because the developer wants the remaining checklist coverage protected and accepts the range as the main demo.
 
+An external load balancer in front of Cloud Run (#94), added by the developer on 14 Dec 2026, is optional: it needs no phone session, costs about 0.60 USD a day while it exists, and comes after the batches or alongside them.
+
 Release the last verified Stage 5 scope. Record missing features and leave unverified issues open. A date alone cannot justify a tag.
 
 ## 3. Decisions for Stage 5
@@ -203,7 +205,7 @@ The starting count is 20 delivered, four planned and four out. The table shows t
 | #35 | Container | Done | Stage 4 |
 | #36 | Serverless | Done | Stage 4 |
 | #37 | Autoscaling | Configured, delivered | Stage 4 |
-| #38 | Load balancer | Out | — |
+| #38 | Load balancer | If time: an external load balancer in front of Cloud Run, in Terraform, with the developer's approval (#94) | Optional, no phone session |
 | #39 | Firestore | Done | Stage 4 |
 | #40 | Terraform | Done | Stage 4 |
 | #41 | Logging | Done | Stage 4 |

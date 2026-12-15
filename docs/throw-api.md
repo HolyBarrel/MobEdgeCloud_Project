@@ -85,8 +85,8 @@ PC, reaches the PC at `10.0.2.2:8000`.
 | `release.launchLimitsDeg` | [lowest, highest] | The limits of the disc's launch angle in degrees, in order within [−45, 45]. |
 | `release.bankScale` | number in [0, 2] | The disc's bank as a fraction of the phone's bank against the grip. |
 | `power.knots` | array of [peak, virtual] | The pairs that map the phone's peak speed onto the disc's release speed, both in m/s. At least two pairs, with increasing peak speeds and virtual speeds that never decrease and are at most 100 m/s. |
-| `launch.teeM` | [x, y] | The tee in m. |
-| `launch.forwardHeadingDeg` | number | The heading that the aim stands for, in degrees. |
+| `launch.teeM` | [x, y] | Where the disc is released, in m: the tee, or the round's lie on a hole. |
+| `launch.forwardHeadingDeg` | number | The heading that the aim stands for, in degrees: 0 on the range, and from the lie to the basket on a hole. |
 | `launch.releaseHeightM` | number in [0, 10] | The disc's height above the ground at the release, in m. |
 | `wind` | object, optional | A steady wind. Without it, or with `null`, the air is calm. |
 | `wind.speedMps` | number in [0, 50] | The wind's speed in m/s. |
@@ -240,13 +240,31 @@ The save body, which the phone freezes as bytes and sends again unchanged until 
 }
 ```
 
-- `mode` is `range`; `powerMode` is `enhanced` or `realistic`; `client.route` is `edge` or `cloud`,
+- `mode` is `range`, or `hole` for a throw in a round on a hole; `powerMode` is `enhanced`, `realistic` or `approach`; `client.route` is `edge` or `cloud`,
   the route that computed the throw; `releaseToResultMs` may be null. The times are in ms on the
   phone's monotonic clock and the sizes in bytes.
 - `result` must be a computed answer of API version 1 for the same `throwId`, with a `tier` and the
   flight's `distanceM` and `flightTimeS` as finite numbers. The body must be UTF-8. Nothing checks that the throw was really thrown.
 - Each result route logs `storeMs`, the time of its Firestore requests, and on the PC `forwardMs`, the
   time until the cloud's answer.
+
+A throw on a hole also holds what it did there, as the phone's rules scored it. The `hole` object is
+required with `mode` `hole` and refused without it:
+
+```json
+"hole": {
+  "roundId": "c1f4…", "holeId": "flat-55", "holeVersion": 1, "throwNumber": 2,
+  "lieBeforeM": [41.2, -3.5], "lieAfterM": [55.0, 0.0], "penalty": false, "tapIn": false,
+  "hitTimeS": 1.32, "completed": true, "strokes": 2, "par": 3
+}
+```
+
+- The lies are [x, y] in m in the course's frame. After a throw out of bounds the lie stays the same,
+  and after the throw that completes the hole it is the basket.
+- `hitTimeS` is when the disc hit the basket, in s after the release, or null.
+- `strokes` are the round's after the throw: one per throw, one more for each `penalty` and one for a
+  `tapIn`. `par` is the hole's.
+- The server checks the shape only: it doesn't know the holes or their rules.
 
 ## Errors
 

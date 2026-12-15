@@ -30,6 +30,13 @@ class MockThrowTest(unittest.TestCase):
         self.assertIsNotNone(data["calibration"]["aim"])
         self.assertIsNotNone(data["calibration"]["grip"])
 
+    def test_the_recording_has_the_given_id_and_is_the_same_otherwise(self) -> None:
+        named = self.write("--id", "00000007-0000-4000-8000-000000000007")
+
+        self.assertEqual([], recording.validate(named))
+        self.assertEqual("00000007-0000-4000-8000-000000000007", named["recordingId"])
+        self.assertEqual({**self.write(), "recordingId": named["recordingId"]}, named)
+
     def test_the_throw_is_computed_with_the_options_at_the_key_up(self) -> None:
         result = throw.release_of(
             self.write("--speed", "4", "--direction", "12", "--launch-angle", "15", "--bank", "-20"), alpha=1.0

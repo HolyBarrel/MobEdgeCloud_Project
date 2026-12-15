@@ -67,6 +67,15 @@ def save_body(throw_id: str = "t-1", distance_m: float = 61.4, **changes) -> dic
     return body
 
 
+def hole_body(throw_id: str = "t-1", power: str = "approach", **changes) -> dict:
+    """Returns a save body of a throw on a hole with the power mode power, with changes to its hole object."""
+    hole = {
+        "roundId": "round-1", "holeId": "flat-55", "holeVersion": 1, "throwNumber": 2, "lieBeforeM": [41.2, -3.5],
+        "lieAfterM": [55.0, 0.0], "penalty": False, "tapIn": False, "hitTimeS": 1.32, "completed": True, "strokes": 2, "par": 3,
+    }
+    return save_body(throw_id, mode="hole", powerMode=power, hole={**hole, **changes})
+
+
 def encoded(body: dict) -> bytes:
     """Returns body as compact JSON bytes."""
     return json.dumps(body, separators=(",", ":")).encode("utf-8")
@@ -105,6 +114,40 @@ class CloudResultsTest(unittest.TestCase):
     def get(self, path: str, token: str = "good"):
         """Gets path with token and returns the answer."""
         return self.client.get(path, headers={"authorization": f"Bearer {token}"})
+
+    def test_a_throw_on_a_hole_is_stored_with_its_score_and_listed_by_its_mode(self) -> None:
+        bodies = [hole_body("t-1"), hole_body("t-2", power="realistic", hitTimeS=None, tapIn=True, strokes=4)]
+        for body in bodies:
+            self.assertEqual(200, self.put(body["throwId"], encoded(body)).status_code)
+            self.assertEqual(body, self.get(f"/v1/results/{body['throwId']}").json())
+        self.assertEqual(200, self.put("t-3", encoded(save_body("t-3"))).status_code)
+
+        listed = {row["throwId"]: (row["mode"], row["powerMode"]) for row in self.get("/v1/results").json()["results"]}
+        self.assertEqual({"t-1": ("hole", "approach"), "t-2": ("hole", "realistic"), "t-3": ("range", "enhanced")}, listed)
+
+    def test_a_bad_hole_object_is_a_bad_request(self) -> None:
+        cases = {
+            "a hole on the range": {**hole_body(), "mode": "range"},
+            "the hole mode without a hole": {**save_body(), "mode": "hole"},
+            "an unknown mode": {**save_body(), "mode": "putting"},
+            "an unknown power mode": save_body(powerMode="drive"),
+            "an unknown field": hole_body(wind=1),
+            "a lie of one number": hole_body(lieAfterM=[55.0]),
+            "a lie as text": hole_body(lieBeforeM=["41.2", "-3.5"]),
+            "a number as a flag": hole_body(penalty=1),
+            "a throw number of 0": hole_body(throwNumber=0),
+            "strokes with a fraction": hole_body(strokes=2.5),
+            "a negative hit time": hole_body(hitTimeS=-0.1),
+            "no hit time": hole_body(),
+            "an empty round ID": hole_body(roundId=""),
+        }
+        del cases["no hit time"]["hole"]["hitTimeS"]
+        for name, body in cases.items():
+            with self.subTest(name):
+                answer = self.put("t-1", encoded(body))
+                self.assertEqual(400, answer.status_code, answer.text)
+                self.assertEqual("badRequest", answer.json()["error"]["kind"])
+        self.assertEqual(404, self.get("/v1/results/t-1").status_code)
 
     def test_a_save_is_stored_once_and_the_same_bytes_again_change_nothing(self) -> None:
         body = encoded(save_body())

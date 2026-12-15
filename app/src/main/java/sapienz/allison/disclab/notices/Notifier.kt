@@ -27,8 +27,9 @@ fun Context.mayPostNotifications(): Boolean = Build.VERSION.SDK_INT < Build.VERS
 
 /**
  * [Notifier] that posts through Android's notification manager in [context], on the channels
- * [ROUTE_CHANNEL] and [SAVES_CHANNEL]; a tap opens the app. It posts nothing without the permission
- * or with the app's notifications switched off, and each notification replaces the last of its kind.
+ * [ROUTE_CHANNEL] and [SAVES_CHANNEL]; each expands to its whole text, and a tap opens the app. It
+ * posts nothing without the permission or with the app's notifications switched off, and each
+ * notification replaces the last of its kind.
  */
 class AndroidNotifier(private val context: Context) : Notifier {
     init {
@@ -71,6 +72,8 @@ class AndroidNotifier(private val context: Context) : Notifier {
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(text)
+            // Lets the shade expand the notification to the whole text.
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()

@@ -69,7 +69,9 @@ import sapienz.allison.disclab.evaluation.EvaluationState
 import sapienz.allison.disclab.evaluation.RouteFigures
 import sapienz.allison.disclab.evaluation.RunKind
 import sapienz.allison.disclab.evaluation.ThrowLabel
+import sapienz.allison.disclab.hole.Game
 import sapienz.allison.disclab.network.EdgeAddress
+import sapienz.allison.disclab.network.PowerMode
 import sapienz.allison.disclab.network.Route
 import sapienz.allison.disclab.saves.SaveState
 import sapienz.allison.disclab.saves.SaveSummary
@@ -89,13 +91,17 @@ import kotlin.math.abs
  * [onTimeReads] and [onEvaluationStop], the export switch to [onExportEnabledChange], a saved edge address to
  * [onEdgeAddressSave], and the measured comparison's label and after-idle switch to [onEvaluationLabelChange] and
  * [onEvaluationAfterIdleChange]. The local wind's switch goes to [onWindChange], and a refused location permission to
- * [onWindRefused].
+ * [onWindRefused]. The choice between the range and the hole goes to [onPlayHole], the hole's power to
+ * [onHolePowerChange], and its "New round" to [onNewRound].
  */
 @Composable
 fun MainScreen(
     state: MainUiState,
     onSettings: () -> Unit,
     onSavedThrows: () -> Unit,
+    onPlayHole: (Boolean) -> Unit,
+    onHolePowerChange: (PowerMode) -> Unit,
+    onNewRound: () -> Unit,
     onCalibrate: () -> Unit,
     onAimAgain: () -> Unit,
     onWindChange: (Boolean) -> Unit,
@@ -148,6 +154,18 @@ fun MainScreen(
                     Text(text = stringResource(R.string.saved_open))
                 }
             }
+        }
+        Spacer(Modifier.height(8.dp))
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Game(
+                state = state.hole,
+                send = state.send,
+                enabled = canLeave,
+                onPlayHole = onPlayHole,
+                onPowerChange = onHolePowerChange,
+                onNewRound = onNewRound,
+                onPlay = onPlay,
+            )
         }
         Spacer(Modifier.height(16.dp))
         // Calibrating is disabled while recording or finalizing.
@@ -993,6 +1011,9 @@ private fun MainScreenPreview() {
             ),
             onSettings = {},
             onSavedThrows = {},
+            onPlayHole = {},
+            onHolePowerChange = {},
+            onNewRound = {},
             onCalibrate = {},
             onAimAgain = {},
             onWindChange = {},

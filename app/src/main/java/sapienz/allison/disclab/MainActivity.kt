@@ -156,6 +156,7 @@ class MainActivity : ComponentActivity() {
                         showTrail = state.rangeSettings.trail,
                         onBack = viewModel::onPlaybackClose,
                         onNextThrow = viewModel::onNextThrow,
+                        onFinish = viewModel::onFinish,
                     )
                 } else if (state.settingsOpen) {
                     SettingsScreen(
@@ -177,6 +178,9 @@ class MainActivity : ComponentActivity() {
                             state = state,
                             onSettings = viewModel::onSettingsOpen,
                             onSavedThrows = viewModel::onSavedOpen,
+                            onPlayHole = viewModel::onPlayHole,
+                            onHolePowerChange = viewModel::onHolePowerChange,
+                            onNewRound = viewModel::onNewRound,
                             onCalibrate = viewModel::onCalibrate,
                             onAimAgain = viewModel::onAimAgain,
                             onWindChange = viewModel::onWindChange,

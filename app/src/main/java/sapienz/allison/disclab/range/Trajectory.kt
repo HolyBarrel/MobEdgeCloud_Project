@@ -2,6 +2,7 @@ package sapienz.allison.disclab.range
 
 import sapienz.allison.disclab.network.FlightResult
 import sapienz.allison.disclab.network.FlightSample
+import kotlin.math.hypot
 
 /** A flight's [samples], in time order, as positions of the disc at any time. */
 class Trajectory(val samples: List<FlightSample>) {
@@ -11,6 +12,9 @@ class Trajectory(val samples: List<FlightSample>) {
 
     /** Time in s from the release to the landing. */
     val endS: Double get() = samples.last().timeS
+
+    /** Distance in m along the ground from the release to the end. */
+    val distanceM: Double get() = hypot(samples.last().xM - samples.first().xM, samples.last().yM - samples.first().yM)
 
     /**
      * Returns the disc's position at [timeS] s from the release: interpolated linearly between the
@@ -31,6 +35,9 @@ class Trajectory(val samples: List<FlightSample>) {
 
     /** Returns the path flown by [timeS] s from the release: the samples before it and the position at it. */
     fun pathUntil(timeS: Double): List<FlightSample> = samples.takeWhile { it.timeS < timeS } + positionAt(timeS)
+
+    /** Returns this flight stopped at [timeS] s from the release. */
+    fun until(timeS: Double) = Trajectory(pathUntil(timeS))
 }
 
 /** Returns the path of [flight]'s throw without its wind as a trajectory along the ground, or null in calm air. */

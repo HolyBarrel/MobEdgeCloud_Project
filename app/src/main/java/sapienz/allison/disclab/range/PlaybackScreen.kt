@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -52,6 +53,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import sapienz.allison.disclab.R
+import sapienz.allison.disclab.hole.HoleThrow
+import sapienz.allison.disclab.hole.basketColor
+import sapienz.allison.disclab.hole.drawBounds
+import sapienz.allison.disclab.hole.drawHole
+import sapienz.allison.disclab.hole.endText
+import sapienz.allison.disclab.hole.scoreText
+import sapienz.allison.disclab.network.GroundPoint
 import sapienz.allison.disclab.saveText
 import sapienz.allison.disclab.saves.SaveState
 import sapienz.allison.disclab.SendState
@@ -68,6 +76,10 @@ import sapienz.allison.disclab.wind.WindCard
  * open above the sheet. An overlay at the top of the range shows the disc's release speed and the
  * power mode before, during and after every play, and the flight is drawn below it. A throw in a
  * wind also shows the wind and a thin line that flies it without the wind beside the disc. Back and the system back call [onBack], and Next throw calls [onNextThrow]. Playing never sends anything.
+ *
+ * A throw on a hole flies from its lie over the hole's bounds, tee and basket, and stops where it hit
+ * the basket. After the landing the sheet shows what it did there and the round's score, and for
+ * a throw of this run that completed the hole, Finish calls [onFinish] in place of Next throw.
  */
 @Composable
 fun PlaybackScreen(
@@ -79,10 +91,17 @@ fun PlaybackScreen(
     showTrail: Boolean,
     onBack: () -> Unit,
     onNextThrow: () -> Unit,
+    onFinish: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val flight = computed.result.flight
-    val trajectory = remember(flight) { Trajectory(flight.samples) }
+    val hole = computed.hole
+    val trajectory = remember(flight, hole) {
+        val free = Trajectory(flight.samples)
+        hole?.hitTimeS?.let { free.until(it) } ?: free
+    }
+    // The server's distance is that of the free flight, which a hit ends early.
+    val distanceM = if (hole?.hitTimeS != null) trajectory.distanceM else flight.distanceM
     val calm = remember(flight) { calmTrajectory(flight) }
     // The play ends once the disc and its flight without the wind have landed.
     val endS = maxOf(trajectory.endS, calm?.endS ?: 0.0)
@@ -105,7 +124,7 @@ fun PlaybackScreen(
     BackHandler(onBack = onBack)
     val flying = plays > 0 && timeS < trajectory.endS
     val landed = plays > 0 && !flying
-    val mode = powerModeName(computed.mode)
+    val mode = powerModeName(computed.mode, onHole = hole != null)
     val overlay = ReleaseOverlay.of(
         computed.result,
         stringResource(if (unit == SpeedUnit.KMH) R.string.playback_release_speed_kmh else R.string.playback_release_speed),
@@ -131,7 +150,11 @@ fun PlaybackScreen(
                     Text(text = stringResource(R.string.playback_back))
                 }
                 Text(
-                    text = stringResource(R.string.playback_title, computed.throwId.take(8)),
+                    text = if (hole != null) {
+                        stringResource(R.string.hole_playback_title, hole.number)
+                    } else {
+                        stringResource(R.string.playback_title, computed.throwId.take(8))
+                    },
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
@@ -144,8 +167,9 @@ fun PlaybackScreen(
                     trajectory = trajectory,
                     timeS = timeS,
                     landed = landed,
-                    distanceM = flight.distanceM,
+                    distanceM = distanceM,
                     showTrail = showTrail,
+                    hole = hole,
                     calm = calm,
                     calmColor = calmColor,
                     topInsetPx = maxOf(overlayHeightPx, windHeightPx).toFloat(),
@@ -184,22 +208,26 @@ fun PlaybackScreen(
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
+            val finishes = hole?.completed == true && readMs == null
+            val end = trajectory.samples.last()
             ResultSheet(
                 line = when {
-                    landed -> landingText(flight.distanceM, flight.flightTimeS, trajectory.samples.last().yM)
+                    landed && hole != null -> endText(hole, distanceM, GroundPoint(end.xM, end.yM))
+                    landed -> landingText(flight.distanceM, flight.flightTimeS, end.yM)
                     flying -> stringResource(R.string.playback_flying, timeS, trajectory.positionAt(timeS).zM)
                     else -> stringResource(R.string.playback_hint)
                 },
                 save = readMs?.let { stringResource(R.string.saved_read, it) } ?: save?.let { saveText(it) }.orEmpty(),
-                stats = stats,
-                mode = mode,
+                // The score shows after the landing, so it doesn't tell the flight's end.
+                summary = if (hole == null) sessionText(stats, mode) else if (landed) scoreText(hole) else "",
                 landed = landed,
                 expanded = expanded,
                 onExpandedChange = onExpandedChange,
                 playLabel = stringResource(if (plays == 0) R.string.playback_play else R.string.playback_replay),
                 canPlay = !flying,
                 onPlay = { plays++ },
-                onNextThrow = onNextThrow,
+                nextLabel = stringResource(if (finishes) R.string.hole_finish else R.string.playback_next_throw),
+                onNext = if (finishes) onFinish else onNextThrow,
             )
         }
     }
@@ -262,15 +290,17 @@ private fun HeightLegend(stops: List<Int>, modifier: Modifier = Modifier) {
     }
 }
 
+/** Returns true when the theme's surface is dark. */
+@Composable
+internal fun isDarkSurface(): Boolean = MaterialTheme.colorScheme.surface.luminance() < DARK_LUMINANCE
+
 /** Returns the trail's color stops for the theme's surface: dark to light on a dark one, light to dark otherwise. */
 @Composable
-private fun heightStops(): List<Int> =
-    if (MaterialTheme.colorScheme.surface.luminance() < DARK_LUMINANCE) HeightStyle.DARK_STOPS else HeightStyle.LIGHT_STOPS
+private fun heightStops(): List<Int> = if (isDarkSurface()) HeightStyle.DARK_STOPS else HeightStyle.LIGHT_STOPS
 
 /** Returns the color of the line of the flight without its wind: white on a dark surface and dark gray on a light one. */
 @Composable
-private fun calmLineColor(): Color =
-    if (MaterialTheme.colorScheme.surface.luminance() < DARK_LUMINANCE) Color.White else Color.DarkGray
+private fun calmLineColor(): Color = if (isDarkSurface()) Color.White else Color.DarkGray
 
 /**
  * Returns where the disc landed: [distanceM] from the tee after [flightTimeS] s, and [sideM] to the
@@ -290,7 +320,8 @@ private fun landingText(distanceM: Double, flightTimeS: Double, sideM: Double): 
  * The trail's color follows the height on the scale of [HeightStyle], and its width grows from the
  * release height to the flight's highest point. A thin line in [calmColor] with a dot at its end
  * flies [calm], the flight without its wind, by the same [timeS]. The flight's area lies below the canvas's top
- * [topInsetPx] px.
+ * [topInsetPx] px. For a throw on a [hole], its bounds, tee and basket take the place of the range's
+ * tee and forward line.
  */
 @Composable
 private fun RangeCanvas(
@@ -299,6 +330,7 @@ private fun RangeCanvas(
     landed: Boolean,
     distanceM: Double,
     showTrail: Boolean,
+    hole: HoleThrow?,
     calm: Trajectory?,
     calmColor: Color,
     topInsetPx: Float,
@@ -313,24 +345,34 @@ private fun RangeCanvas(
     val stops = heightStops()
     val releaseM = trajectory.samples.first().zM
     val highestM = remember(trajectory) { trajectory.samples.maxOf { it.zM } }
-    Canvas(modifier = modifier.background(colors.surfaceContainerLow)) {
+    val basket = basketColor()
+    Canvas(
+        // Keeps a hole's bounds, which can lie outside the view, off the rest of the screen.
+        modifier = modifier.clipToBounds().background(if (hole == null) colors.surfaceContainerLow else colors.surfaceContainerHighest),
+    ) {
         if (size.width <= 0f || size.height <= topInsetPx) return@Canvas
-        val view = RangeView(size.width, size.height, trajectory, topInsetPx, calm)
+        val view = RangeView(size.width, size.height, trajectory, topInsetPx, calm, hole?.hole?.basketM)
         val line = 1.dp.toPx()
+        if (hole != null) drawBounds(view, hole.hole, colors)
         for (xM in view.gridAcrossM()) {
             val y = view.toScreen(xM, 0.0).y
             drawLine(colors.outlineVariant, Offset(0f, y), Offset(size.width, y), strokeWidth = line)
             // Leaves out the labels in the top band, which the legend and the release overlay cover.
             if (y >= topInsetPx) drawText(textMeasurer, gridLabel.format(xM.toInt()), Offset(4.dp.toPx(), y + 2.dp.toPx()), labelStyle)
         }
-        for (yM in view.gridAlongM()) {
+        // A hole has no forward line in the place of the grid line at y = 0.
+        for (yM in view.gridAlongM() + if (hole != null) listOf(0.0) else emptyList()) {
             val x = view.toScreen(0.0, yM).x
             drawLine(colors.outlineVariant, Offset(x, 0f), Offset(x, size.height), strokeWidth = line)
         }
-        val tee = view.toScreen(0.0, 0.0).offset
-        val dash = PathEffect.dashPathEffect(floatArrayOf(10.dp.toPx(), 6.dp.toPx()))
-        drawLine(colors.outline, tee, Offset(tee.x, 0f), strokeWidth = 2 * line, pathEffect = dash)
-        drawRect(colors.onSurface, topLeft = tee - Offset(8.dp.toPx(), 3.dp.toPx()), size = Size(16.dp.toPx(), 6.dp.toPx()))
+        if (hole != null) {
+            drawHole(view, hole.hole, hole.lieBeforeM, colors, basket)
+        } else {
+            val tee = view.toScreen(0.0, 0.0).offset
+            val dash = PathEffect.dashPathEffect(floatArrayOf(10.dp.toPx(), 6.dp.toPx()))
+            drawLine(colors.outline, tee, Offset(tee.x, 0f), strokeWidth = 2 * line, pathEffect = dash)
+            drawRect(colors.onSurface, topLeft = tee - Offset(8.dp.toPx(), 3.dp.toPx()), size = Size(16.dp.toPx(), 6.dp.toPx()))
+        }
 
         if (calm != null && timeS > 0.0) {
             val points = calm.pathUntil(timeS).map { view.toScreen(it.xM, it.yM).offset }
@@ -359,11 +401,14 @@ private fun RangeCanvas(
             val landing = trajectory.samples.last()
             val mark = view.toScreen(landing.xM, landing.yM).offset
             drawCircle(colors.error, radius = 10.dp.toPx(), center = mark, style = Stroke(width = 2 * line))
-            val label = textMeasurer.measure(landingLabel, landingStyle)
-            // Puts the label right of the marker, or left of it where it would leave the canvas.
-            val gap = 14.dp.toPx()
-            val x = if (mark.x + gap + label.size.width <= size.width) mark.x + gap else mark.x - gap - label.size.width
-            drawText(label, topLeft = Offset(x, mark.y - label.size.height / 2f))
+            // A disc in the basket has no label, which would cover the basket.
+            if (hole?.hitTimeS == null) {
+                val label = textMeasurer.measure(landingLabel, landingStyle)
+                // Puts the label right of the marker, or left of it where it would leave the canvas.
+                val gap = 14.dp.toPx()
+                val x = if (mark.x + gap + label.size.width <= size.width) mark.x + gap else mark.x - gap - label.size.width
+                drawText(label, topLeft = Offset(x, mark.y - label.size.height / 2f))
+            }
         }
         val disc = trajectory.positionAt(timeS)
         drawCircle(colors.primary, radius = 7.dp.toPx(), center = view.toScreen(disc.xM, disc.yM).offset)
@@ -371,7 +416,7 @@ private fun RangeCanvas(
 }
 
 /** This point as an [Offset]. */
-private val ScreenPoint.offset get() = Offset(x, y)
+internal val ScreenPoint.offset get() = Offset(x, y)
 
 /** Largest distance in m from the forward line at which a landing counts as on it. */
 private const val ON_LINE_M = 0.05

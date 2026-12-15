@@ -55,7 +55,10 @@ import sapienz.allison.disclab.evaluation.RunKind
 import sapienz.allison.disclab.evaluation.RunState
 import sapienz.allison.disclab.evaluation.ThrowLabel
 import sapienz.allison.disclab.network.CloudConfig
+import sapienz.allison.disclab.hole.Hole
+import sapienz.allison.disclab.hole.HoleThrow
 import sapienz.allison.disclab.network.EdgeAddress
+import sapienz.allison.disclab.network.GroundPoint
 import sapienz.allison.disclab.network.PowerMode
 import sapienz.allison.disclab.network.ResultsApi
 import sapienz.allison.disclab.network.Route
@@ -110,6 +113,7 @@ class MainViewModelTest {
         autoEdgeClient: FakeThrowClient = client,
         evaluationLog: FakeEvaluationLog? = null,
         windSource: FakeWindSource = FakeWindSource(),
+        newRoundId: () -> String = { "round-1" },
     ) = MainViewModel(
         recorder = recorder,
         store = store,
@@ -131,6 +135,7 @@ class MainViewModelTest {
         autoEdgeClient = autoEdgeClient,
         evaluationLog = evaluationLog,
         windSource = windSource,
+        newRoundId = newRoundId,
     )
 
     /** Address of the mock edge PC. */
@@ -2797,5 +2802,266 @@ class MainViewModelTest {
         viewModel.onWindRefused()
         runCurrent()
         assertEquals(WindState(wind = Wind(7.0, 90.0), reason = NoWind.REFUSED), viewModel.uiState.value.wind)
+    }
+
+    /** The body of the mock client's request as JSON. */
+    private val FakeThrowClient.Request.json get() = Json.parseToJsonElement(body.decodeToString()).jsonObject
+
+    private val MainViewModel.round get() = checkNotNull(uiState.value.hole.round)
+
+    /** Returns the answer to the throw [throwId] whose disc rises straight to 5 m above ([xM], [yM]) and drops to the ground there. */
+    private fun landedAnswer(throwId: String, xM: Double, yM: Double) = computedAnswer(throwId)
+        .replace("[0.5,8.4,1.2,1.9],[1.0557,17.732,2.492,0.0]", "[1.0,$xM,$yM,5.0],[1.5,$xM,$yM,0.0]")
+
+    /** Returns the launch of a request from the lie ([xM], [yM]) with the heading [headingDeg]. */
+    private fun launch(xM: Double, yM: Double, headingDeg: Double) =
+        Json.parseToJsonElement("""{"teeM":[$xM,$yM],"forwardHeadingDeg":$headingDeg,"releaseHeightM":1.0}""")
+
+    /** Returns a view model that plays the hole on the forced edge route, whose throws are "t-1", "t-2", and so on, and whose rounds "round-1", and so on. */
+    private fun TestScope.holeViewModel(client: FakeThrowClient, tokens: FakeTokens? = null, saveStore: FakeSaveStore? = null, store: FakeStore = FakeStore()): MainViewModel {
+        var throws = 0
+        var rounds = 0
+        val viewModel = viewModel(
+            recorderWithSamples(), store = store, settings = FakeSettings(edge), client = client, newRecordingId = { "t-${++throws}" },
+            cloud = cloud, tokens = tokens, saveStore = saveStore, newRoundId = { "round-${++rounds}" },
+        )
+        runCurrent()
+        viewModel.onPlayHole(true)
+        return viewModel
+    }
+
+    @Test
+    fun onTheHoleEachThrowGoesFromItsLieTowardTheBasketWithTheSuggestedPower() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = holeViewModel(client)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        assertEquals(launch(0.0, 0.0, 0.0), client.requests[0].json["launch"])
+        assertEquals(Json.parseToJsonElement("[[2.0,15.0],[3.0,19.0],[4.5,22.0],[6.0,24.0]]"), client.requests[0].json["power"]!!.jsonObject["knots"])
+
+        client.answer(0, 200, landedAnswer("t-1", 40.0, 15.0))
+        advanceUntilIdle()
+        assertEquals(GroundPoint(40.0, 15.0), viewModel.round.lieM)
+        assertEquals(PowerMode.APPROACH, viewModel.uiState.value.hole.power)
+
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        assertEquals(launch(40.0, 15.0, -45.0), client.requests[1].json["launch"])
+        assertEquals(Json.parseToJsonElement("[[0.0,0.0],[6.0,15.0]]"), client.requests[1].json["power"]!!.jsonObject["knots"])
+    }
+
+    @Test
+    fun anAcceptedThrowOnTheHoleScoresOnceAndIsSavedWithItsScoreAndNotInTheRangesStatistics() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = holeViewModel(client, FakeTokens(), FakeSaveStore())
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        client.answer(0, 200, landedAnswer("t-1", 50.0, 31.0))
+        advanceUntilIdle()
+
+        val played = (viewModel.send as SendState.Computed).hole
+        assertEquals(viewModel.round.last, played)
+        assertEquals(2, viewModel.round.strokes)
+        assertEquals(ModeStats(), viewModel.uiState.value.stats.of(PowerMode.ENHANCED))
+        val save = client.requests[1]
+        assertEquals("PUT", save.method)
+        assertEquals("hole", save.json["mode"]!!.jsonPrimitive.content)
+        assertEquals(
+            Json.parseToJsonElement(
+                """{"roundId":"round-1","holeId":"flat-55","holeVersion":1,"throwNumber":1,"lieBeforeM":[0.0,0.0],"lieAfterM":[0.0,0.0],
+                "penalty":true,"tapIn":false,"hitTimeS":null,"completed":false,"strokes":2,"par":3}""",
+            ),
+            save.json["hole"],
+        )
+
+        viewModel.onPlaybackOpen()
+        assertEquals(played, viewModel.uiState.value.playback!!.hole)
+        viewModel.onPlaybackClose()
+        viewModel.onPlaybackOpen()
+        advanceUntilIdle()
+        assertEquals(2, viewModel.round.strokes)
+        assertEquals(2, client.requests.size)
+    }
+
+    @Test
+    fun cancelledRefusedAndFailedThrowsLeaveTheRoundAloneAndARetryScoresOnce() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = holeViewModel(client)
+        val start = viewModel.round
+        viewModel.onArm()
+        viewModel.onThrowKey(ThrowKey.Down(MOCK_PRESS_MS, repeatCount = 0))
+        viewModel.onInterrupted(CancelReason.APP_PAUSED)
+        advanceUntilIdle()
+        assertEquals(0, client.requests.size)
+        assertSame(start, viewModel.round)
+
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        client.answer(0, 422, """{"apiVersion":1,"throwId":"t-1","error":{"kind":"tooSmall","reason":"too gentle"}}""")
+        advanceUntilIdle()
+        assertTrue(viewModel.send is SendState.Refused)
+        assertSame(start, viewModel.round)
+
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        client.fail(1, SocketTimeoutException("timeout"))
+        advanceUntilIdle()
+        assertSame(start, viewModel.round)
+        viewModel.onSendAgain()
+        runCurrent()
+        assertArrayEquals(client.requests[1].body, client.requests[2].body)
+        client.answer(2, 200, landedAnswer("t-2", 40.0, 0.0))
+        advanceUntilIdle()
+        assertEquals(listOf("t-2"), viewModel.round.throws.keys.toList())
+        assertEquals(1, viewModel.round.strokes)
+    }
+
+    @Test
+    fun anExportSentTwiceCountsOnceInTheRound() = runTest {
+        val client = FakeThrowClient()
+        val store = FakeStore().apply { newestJson = RecordingJson.encode(mockRecording(mockSensors(), emptyList()).copy(recordingId = "file-id")) }
+        val viewModel = holeViewModel(client, store = store)
+        viewModel.onExportEnabledChange(true)
+
+        for (index in 0..1) {
+            viewModel.onSendNewestExport()
+            advanceUntilIdle()
+            client.answer(index, 200, landedAnswer("file-id", 40.0, 0.0))
+            advanceUntilIdle()
+            assertEquals(1, viewModel.round.strokes)
+        }
+
+        assertEquals(launch(40.0, 0.0, 0.0), client.requests[1].json["launch"])
+        assertNull((viewModel.send as SendState.Computed).hole)
+    }
+
+    @Test
+    fun theChosenPowerIsFrozenInTheRequestAndLastsUntilAThrowIsAccepted() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = holeViewModel(client)
+        viewModel.onHolePowerChange(PowerMode.APPROACH)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        client.answer(0, 422, """{"apiVersion":1,"throwId":"t-1","error":{"kind":"tooSmall","reason":"too gentle"}}""")
+        advanceUntilIdle()
+        assertEquals(PowerMode.APPROACH, viewModel.uiState.value.hole.power)
+
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        viewModel.onThrowKey(ThrowKey.Down(5_000, repeatCount = 0))
+        viewModel.onHolePowerChange(PowerMode.REALISTIC)
+        assertEquals(PowerMode.APPROACH, viewModel.uiState.value.hole.power)
+        assertEquals(Json.parseToJsonElement("[[0.0,0.0],[6.0,15.0]]"), client.requests[1].json["power"]!!.jsonObject["knots"])
+        client.answer(1, 200, landedAnswer("t-2", 20.0, 0.0))
+        runCurrent()
+        assertEquals(PowerMode.APPROACH, (viewModel.send as SendState.Computed).mode)
+        assertEquals(PowerMode.ENHANCED, viewModel.uiState.value.hole.power)
+    }
+
+    @Test
+    fun afterTheHoleIsCompleteFinishDisarmsAndTheNextThrowStartsANewRound() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = holeViewModel(client)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        client.answer(0, 200, landedAnswer("t-1", 55.2, 0.0))
+        advanceUntilIdle()
+        assertTrue(viewModel.round.completed)
+        assertEquals(1, viewModel.round.strokes)
+
+        viewModel.onPlaybackOpen()
+        viewModel.onFinish()
+        assertNull(viewModel.uiState.value.playback)
+        assertEquals(CapturePhase.Idle, viewModel.capture.phase)
+        assertEquals("round-1", viewModel.round.id)
+
+        viewModel.onArm()
+        assertEquals("round-2", viewModel.round.id)
+        assertEquals(Hole.FLAT_55.teeM, viewModel.round.lieM)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        client.answer(1, 200, landedAnswer("t-2", 55.2, 0.0))
+        advanceUntilIdle()
+
+        // The capture is still armed after a complete round, and its next throw opens a new one too.
+        viewModel.onThrowKey(ThrowKey.Down(MOCK_PRESS_MS, repeatCount = 0))
+        viewModel.onThrowKey(ThrowKey.Up(MOCK_RELEASE_MS, canceled = false))
+        advanceUntilIdle()
+        assertEquals("round-3", viewModel.round.id)
+        assertEquals(launch(0.0, 0.0, 0.0), client.requests[2].json["launch"])
+    }
+
+    @Test
+    fun aNewRoundAbandonsAThrowThatIsNotComputed() = runTest {
+        val client = FakeThrowClient()
+        val saves = FakeSaveStore()
+        val viewModel = holeViewModel(client, FakeTokens(), saves)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+
+        viewModel.onNewRound()
+        client.answer(0, 200, landedAnswer("t-1", 40.0, 0.0))
+        advanceUntilIdle()
+
+        assertNull(viewModel.send)
+        assertEquals("round-2", viewModel.round.id)
+        assertEquals(0, viewModel.round.strokes)
+        assertTrue(saves.puts.isEmpty())
+        viewModel.onSendAgain()
+        runCurrent()
+        assertEquals(1, client.requests.size)
+    }
+
+    @Test
+    fun theRangeAndTheHoleKeepTheirOwnThrows() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = holeViewModel(client)
+        viewModel.throwOnce()
+        viewModel.onPlayHole(false)
+        assertTrue(viewModel.uiState.value.hole.playing)
+        advanceUntilIdle()
+        client.answer(0, 200, landedAnswer("t-1", 40.0, 0.0))
+        advanceUntilIdle()
+        val round = viewModel.round
+
+        viewModel.onPlayHole(false)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        assertEquals(launch(0.0, 0.0, 0.0), client.requests[1].json["launch"])
+        client.answer(1, 200, computedAnswer("t-2"))
+        advanceUntilIdle()
+        assertNull((viewModel.send as SendState.Computed).hole)
+        assertEquals(1, viewModel.uiState.value.stats.of(PowerMode.ENHANCED).attempts)
+        assertSame(round, viewModel.round)
+
+        viewModel.onPlayHole(true)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        assertEquals(launch(40.0, 0.0, 0.0), client.requests[2].json["launch"])
+    }
+
+    @Test
+    fun aSavedThrowOnTheHolePlaysWithItsStopAndScoreAndLeavesTheRoundAlone() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = holeViewModel(client, FakeTokens(), FakeSaveStore())
+        val round = viewModel.round
+        val hit = HoleThrow(
+            "old-round", Hole.FLAT_55, 2, GroundPoint(41.2, -3.5), GroundPoint(55.0, 0.0),
+            penalty = false, tapIn = false, hitTimeS = 0.9, completed = true, strokes = 2,
+        )
+        viewModel.onSavedOpen()
+        runCurrent()
+        client.answer(0, 200, savedList("old-id"))
+        runCurrent()
+        viewModel.onSavedThrowOpen("old-id")
+        runCurrent()
+        val figures = SaveClient("0.5.0", Route.CLOUD, 120.5, 900.0, 47000, 2100)
+        client.answer(1, 200, ResultsApi.saveBody("old-id", "s", PowerMode.APPROACH, figures, computedAnswer("old-id"), hit))
+        advanceUntilIdle()
+
+        assertEquals(hit, viewModel.uiState.value.playback!!.hole)
+        assertEquals(PowerMode.APPROACH, viewModel.uiState.value.playback!!.mode)
+        assertSame(round, viewModel.round)
+        assertEquals(2, client.requests.size)
     }
 }

@@ -51,6 +51,15 @@ class ThrowApiTest {
     }
 
     @Test
+    fun aThrowOnAHoleIsLaunchedFromItsLieTowardTheBasket() {
+        val body = ThrowApi.requestBody("mock-id", recordingJson, PowerMode.APPROACH, fromM = GroundPoint(41.2, -3.5), headingDeg = 14.25)
+
+        val json = Json.parseToJsonElement(body).jsonObject
+        assertEquals(Json.parseToJsonElement("""{"teeM":[41.2,-3.5],"forwardHeadingDeg":14.25,"releaseHeightM":1.0}"""), json["launch"])
+        assertEquals(Json.parseToJsonElement("[[0.0,0.0],[6.0,15.0]]"), json["power"]!!.jsonObject["knots"])
+    }
+
+    @Test
     fun theThrowIdIsAJsonString() {
         val body = ThrowApi.requestBody("a\"b\\c", "{}", PowerMode.ENHANCED)
 

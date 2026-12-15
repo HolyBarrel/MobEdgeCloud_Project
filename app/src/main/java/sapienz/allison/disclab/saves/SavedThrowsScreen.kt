@@ -28,7 +28,10 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import sapienz.allison.disclab.R
+import sapienz.allison.disclab.network.PowerMode
+import sapienz.allison.disclab.network.ResultsApi
 import sapienz.allison.disclab.network.SavedSummary
+import sapienz.allison.disclab.range.powerModeName
 import java.time.ZoneId
 
 /**
@@ -109,8 +112,15 @@ private fun SavedRow(saved: SavedSummary, reading: Boolean, onOpen: (String) -> 
             text = stringResource(R.string.saved_item, saved.distanceM, saved.flightTimeS),
             style = MaterialTheme.typography.titleMedium,
         )
+        val onHole = saved.mode == ResultsApi.MODE_HOLE
+        val power = PowerMode.entries.firstOrNull { it.name.lowercase() == saved.powerMode }
         Text(
-            text = stringResource(R.string.saved_item_detail, time, saved.powerMode.replaceFirstChar { it.titlecase(locale) }, saved.tier),
+            text = stringResource(
+                if (onHole) R.string.saved_item_hole else R.string.saved_item_detail,
+                time,
+                power?.let { powerModeName(it, onHole) } ?: saved.powerMode,
+                saved.tier,
+            ),
             style = MaterialTheme.typography.bodyMedium,
         )
         if (reading) Text(text = stringResource(R.string.saved_reading), style = MaterialTheme.typography.bodySmall)

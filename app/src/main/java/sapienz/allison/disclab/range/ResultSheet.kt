@@ -38,25 +38,25 @@ import sapienz.allison.disclab.wind.windText
 
 /**
  * The sheet below the range. It shows [line], which is the hint before a play, the time and height
- * in flight, or the result after the landing, the throw's [save] state, and the session's [stats]
- * of the power mode named [mode]. While [landed], its handle shows or hides the details: a tap toggles [expanded], and a
+ * in flight, or the result after the landing, the throw's [save] state, and the [summary] of the
+ * session or the round. While [landed], its handle shows or hides the details: a tap toggles [expanded], and a
  * swipe up or down on the sheet passes true or false to [onExpandedChange]. Its buttons call
- * [onPlay], labeled [playLabel] and enabled while [canPlay], and [onNextThrow]. The sheet's height
- * is the same in every state.
+ * [onPlay], labeled [playLabel] and enabled while [canPlay], and [onNext], labeled [nextLabel]. The
+ * sheet's height is the same in every state.
  */
 @Composable
 internal fun ResultSheet(
     line: String,
     save: String,
-    stats: ModeStats,
-    mode: String,
+    summary: String,
     landed: Boolean,
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
     playLabel: String,
     canPlay: Boolean,
     onPlay: () -> Unit,
-    onNextThrow: () -> Unit,
+    nextLabel: String,
+    onNext: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -89,13 +89,8 @@ internal fun ResultSheet(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = line, minLines = 2, maxLines = 2)
-                val best = stats.bestM
                 Text(
-                    text = if (best == null) {
-                        ""
-                    } else {
-                        pluralStringResource(R.plurals.sheet_session, stats.attempts, mode, stats.attempts, best)
-                    },
+                    text = summary,
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                     minLines = 2,
@@ -114,8 +109,8 @@ internal fun ResultSheet(
                 Button(onClick = onPlay, enabled = canPlay) {
                     Text(text = playLabel)
                 }
-                OutlinedButton(onClick = onNextThrow) {
-                    Text(text = stringResource(R.string.playback_next_throw))
+                OutlinedButton(onClick = onNext) {
+                    Text(text = nextLabel)
                 }
             }
         }
@@ -171,12 +166,22 @@ internal fun ResultDetails(
     }
 }
 
-/** Returns the name of the power mode [mode]. */
+/** Returns the session's statistics [stats] of the power mode named [mode] as text, empty before its first throw. */
 @Composable
-internal fun powerModeName(mode: PowerMode): String = when (mode) {
-    PowerMode.ENHANCED -> stringResource(R.string.power_mode_enhanced)
-    PowerMode.REALISTIC -> stringResource(R.string.power_mode_realistic)
+internal fun sessionText(stats: ModeStats, mode: String): String {
+    val best = stats.bestM ?: return ""
+    return pluralStringResource(R.plurals.sheet_session, stats.attempts, mode, stats.attempts, best)
 }
+
+/** Returns the name of the power mode [mode]: on a hole Drive, Approach or Putt, and otherwise as the settings call it. */
+@Composable
+internal fun powerModeName(mode: PowerMode, onHole: Boolean = false): String = stringResource(
+    when (mode) {
+        PowerMode.ENHANCED -> if (onHole) R.string.power_drive else R.string.power_mode_enhanced
+        PowerMode.REALISTIC -> if (onHole) R.string.power_putt else R.string.power_mode_realistic
+        PowerMode.APPROACH -> R.string.power_approach
+    },
+)
 
 /** Returns the speed [mps] in m/s as text in [unit], with two decimals in m/s when [precise]. */
 @Composable

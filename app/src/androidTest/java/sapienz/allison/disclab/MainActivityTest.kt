@@ -29,9 +29,15 @@ class MainActivityTest {
         composeRule.onNodeWithText("No throws yet.").assertExists()
         composeRule.onNodeWithText("Sensors on", substring = true).assertExists()
         composeRule.onNodeWithText("while in the background: 0", substring = true).assertExists()
-        composeRule.onNodeWithText("Edge PC").assertExists()
+        composeRule.onNodeWithText("Connection").assertExists()
 
-        composeRule.onNodeWithText("Arm capture").performClick()
+        // The hole shows its first throw, and the range hides it again.
+        composeRule.onNodeWithText("Hole").performScrollTo().performClick()
+        composeRule.onNodeWithText("Throw 1:", substring = true).assertExists()
+        composeRule.onNodeWithText("Driving range").performClick()
+        composeRule.onNodeWithText("Throw 1:", substring = true).assertDoesNotExist()
+
+        composeRule.onNodeWithText("Arm capture").performScrollTo().performClick()
         composeRule.onNodeWithText("Disarm").assertIsEnabled()
 
         // Waits for the window focus that routes key events to the Activity.

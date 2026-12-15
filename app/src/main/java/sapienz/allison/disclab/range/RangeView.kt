@@ -1,6 +1,6 @@
 package sapienz.allison.disclab.range
 
-import kotlin.math.abs
+import sapienz.allison.disclab.network.GroundPoint
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -9,46 +9,85 @@ import kotlin.math.min
 /** A point on a canvas in px: [x] to the right of and [y] down from its top-left corner. */
 data class ScreenPoint(val x: Float, val y: Float)
 
+/** The ground that a [RangeView] shows at least: x from [nearM] to [farM] and y from [rightM] to [leftM], in m. */
+data class ViewArea(val nearM: Double, val farM: Double, val rightM: Double, val leftM: Double) {
+    companion object {
+        /**
+         * Returns the area of the flight [trajectory] and of [calm], the same one without the wind. On the
+         * range it reaches from the tee to at least [RangeView.MIN_AHEAD_M] ahead and equally far to both
+         * sides of the forward line; on a hole it holds its basket [basketM]. It is at least twice
+         * [RangeView.MIN_SIDE_M] wide.
+         */
+        fun of(trajectory: Trajectory, calm: Trajectory? = null, basketM: GroundPoint? = null): ViewArea {
+            val flown = trajectory.samples + calm?.samples.orEmpty()
+            val near = flown.minOf { it.xM }
+            val far = flown.maxOf { it.xM }
+            val right = flown.minOf { it.yM }
+            val left = flown.maxOf { it.yM }
+            if (basketM == null) {
+                val side = maxOf(left, -right, RangeView.MIN_SIDE_M)
+                return ViewArea(min(near, 0.0), max(far, RangeView.MIN_AHEAD_M), -side, side)
+            }
+            val rightmost = min(right, basketM.yM)
+            val leftmost = max(left, basketM.yM)
+            val spare = max(0.0, RangeView.MIN_SIDE_M - (leftmost - rightmost) / 2)
+            return ViewArea(min(near, basketM.xM), max(far, basketM.xM), rightmost - spare, leftmost + spare)
+        }
+    }
+}
+
 /**
- * Maps the range's horizontal plane onto a canvas of [widthPx] by [heightPx] px, at [pxPerM] px per
- * m in both directions: x up the canvas and y to the left, with the forward line (y = 0) down the
- * middle. The scale fits the trajectories [trajectory] and [calm], at least [MIN_AHEAD_M]
- * ahead of the tee and [MIN_SIDE_M] to each side, with a margin of [MARGIN_M], below the canvas's
- * top [topInsetPx] px; the nearer end of that area lies on the canvas's bottom edge.
+ * Maps the course's horizontal plane onto a canvas of [widthPx] by [heightPx] px, at [pxPerM] px per
+ * m in both directions: x up the canvas and y to the left. The scale fits an area with a margin of
+ * [MARGIN_M], below a top inset in px; the nearer end of that area lies on the canvas's bottom edge.
+ * The line y = 0 runs down the middle, or as near to it as the area allows.
  */
 class RangeView(
     val widthPx: Float,
     val heightPx: Float,
-    trajectory: Trajectory,
+    area: ViewArea,
     topInsetPx: Float = 0f,
-    calm: Trajectory? = null,
 ) {
+    /** Fits the area of the flight [trajectory], with [calm] and [basketM], as [ViewArea.of] returns it. */
+    constructor(
+        widthPx: Float,
+        heightPx: Float,
+        trajectory: Trajectory,
+        topInsetPx: Float = 0f,
+        calm: Trajectory? = null,
+        basketM: GroundPoint? = null,
+    ) : this(widthPx, heightPx, ViewArea.of(trajectory, calm, basketM), topInsetPx)
+
     /** Scale in px per m. */
     val pxPerM: Float
 
     /** The x in m on the canvas's bottom edge. */
     val bottomM: Double
 
+    /** The y in m down the canvas's middle. */
+    val middleM: Double
+
     init {
         require(widthPx > 0f && heightPx > 0f) { "the canvas is empty" }
         require(topInsetPx >= 0f && topInsetPx < heightPx) { "the inset leaves no canvas" }
-        val points = trajectory.samples + calm?.samples.orEmpty()
-        val near = min(points.minOf { it.xM }, 0.0) - MARGIN_M
-        val far = max(points.maxOf { it.xM }, MIN_AHEAD_M) + MARGIN_M
-        val side = max(points.maxOf { abs(it.yM) }, MIN_SIDE_M) + MARGIN_M
-        pxPerM = min(widthPx / (2 * side), (heightPx - topInsetPx) / (far - near)).toFloat()
-        bottomM = near
+        bottomM = area.nearM - MARGIN_M
+        val aheadM = area.farM + MARGIN_M - bottomM
+        pxPerM = min(widthPx / (area.leftM - area.rightM + 2 * MARGIN_M), (heightPx - topInsetPx) / aheadM).toFloat()
+        // Between these the middle keeps both sides of the area on the canvas.
+        val lowest = area.leftM + MARGIN_M - sideM
+        val highest = area.rightM - MARGIN_M + sideM
+        middleM = max(lowest, min(0.0, highest))
     }
 
     /** The x in m on the canvas's top edge. */
     val topM: Double get() = bottomM + heightPx / pxPerM
 
-    /** The largest |y| in m on the canvas. */
+    /** The distance in m from the canvas's middle to each side. */
     val sideM: Double get() = widthPx / 2.0 / pxPerM
 
     /** Returns the canvas point of the range's point [xM], [yM] in m. */
     fun toScreen(xM: Double, yM: Double) = ScreenPoint(
-        (widthPx / 2 - yM * pxPerM).toFloat(),
+        (widthPx / 2 - (yM - middleM) * pxPerM).toFloat(),
         (heightPx - (xM - bottomM) * pxPerM).toFloat(),
     )
 
@@ -56,7 +95,7 @@ class RangeView(
     fun gridAcrossM(): List<Double> = multiples(bottomM, topM)
 
     /** Returns the sideways offsets y in m, multiples of [GRID_M] other than 0, of the grid lines along the canvas. */
-    fun gridAlongM(): List<Double> = multiples(-sideM, sideM).filter { it != 0.0 }
+    fun gridAlongM(): List<Double> = multiples(middleM - sideM, middleM + sideM).filter { it != 0.0 }
 
     /** Returns the multiples of [GRID_M] from [fromM] through [toM]. */
     private fun multiples(fromM: Double, toM: Double): List<Double> =

@@ -105,6 +105,7 @@
     <string name="saved_load_again">Load again</string>
     <string name="saved_item">%1$.1f m · %2$.1f s in flight</string>
     <string name="saved_item_detail">%1$s · %2$s · computed on %3$s</string>
+    <string name="saved_item_hole">%1$s · Hole, %2$s · computed on %3$s</string>
     <string name="saved_reading">Reading the throw…</string>
     <string name="saved_read_failed">The throw couldn\'t be read: %1$s</string>
     <string name="saved_read">From the cloud, read in %1$.0f ms</string>
@@ -207,7 +208,7 @@
     <string name="settings_open">Settings</string>
     <string name="settings_title">Settings</string>
     <string name="settings_power_mode">Throw power</string>
-    <string name="settings_power_note">A change applies from the next throw.</string>
+    <string name="settings_power_note">For the driving range, from the next throw. On the hole you choose the power for each throw.</string>
     <string name="settings_enhanced_detail">A controlled gesture becomes a full disc speed, up to 24 m/s.</string>
     <string name="settings_realistic_detail">The phone\'s own peak speed, unamplified: flights of about 3–6 m.</string>
     <string name="settings_speed_unit">Release speed in</string>
@@ -268,6 +269,39 @@
     <string name="export_saved">Exported to %1$s</string>
     <string name="export_failed">Export failed: %1$s</string>
     <string name="send_newest_export">Send newest export</string>
+
+    <!-- Hole -->
+    <string name="play_range">Driving range</string>
+    <string name="play_hole">Hole</string>
+    <string name="hole_title">%1$.0f m hole, par %2$d</string>
+    <string name="hole_next">Throw %1$d: %2$.1f m to the basket</string>
+    <plurals name="hole_score">
+        <item quantity="one">%1$d stroke so far, par %2$d</item>
+        <item quantity="other">%1$d strokes so far, par %2$d</item>
+    </plurals>
+    <plurals name="hole_finished">
+        <item quantity="one">Finished in %1$d stroke: %2$s</item>
+        <item quantity="other">Finished in %1$d strokes: %2$s</item>
+    </plurals>
+    <string name="hole_even_par">par</string>
+    <string name="hole_under_par">%1$s under par</string>
+    <string name="hole_over_par">%1$s over par</string>
+    <string name="hole_penalty">Out of bounds: 1 penalty stroke, same lie again.</string>
+    <string name="hole_computing">Computing the throw…</string>
+    <string name="hole_not_counted">Throw not counted: %1$s</string>
+    <string name="hole_power">Power of the next throw: %1$s suggested</string>
+    <string name="power_drive">Drive</string>
+    <string name="power_approach">Approach</string>
+    <string name="power_putt">Putt</string>
+    <string name="hole_aim_note">Your landmark stands for the line to the basket, from every lie.</string>
+    <string name="hole_new_round">New round</string>
+    <string name="hole_map">Map of the hole: the disc lies %1$.1f m from the basket</string>
+    <string name="hole_playback_title">Hole, throw %1$d</string>
+    <string name="hole_hit">%1$.1f m, in the basket after %2$.2f s!</string>
+    <string name="hole_tap_in">%1$.1f m, %2$.1f m from the basket: tapped in</string>
+    <string name="hole_out">%1$.1f m, out of bounds: penalty, same lie again</string>
+    <string name="hole_left">%1$.1f m, %2$.1f m left to the basket</string>
+    <string name="hole_finish">Finish</string>
 
     <!-- Local wind -->
     <string name="wind_title">Local wind</string>

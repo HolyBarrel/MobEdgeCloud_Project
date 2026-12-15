@@ -13,8 +13,8 @@ import sapienz.allison.disclab.wind.Wind
 import java.io.IOException
 
 /**
- * Version [VERSION] of the throw API: the request body of a throw on the driving range and the
- * decoding of its answer. Speeds are in m/s, angles in degrees and durations in ms.
+ * Version [VERSION] of the throw API: the request body of a throw on the driving range or a hole and
+ * the decoding of its answer. Speeds are in m/s, angles in degrees and durations in ms.
  */
 object ThrowApi {
     /** Version of the API. */
@@ -37,6 +37,12 @@ object ThrowApi {
 
     /** The Realistic knots: the identity, so the disc's release speed is the phone's peak speed up to 50 m/s. */
     val REALISTIC_KNOTS = listOf(0.0 to 0.0, 50.0 to 50.0)
+
+    /** The Approach knots: 2.5 times the phone's peak speed, up to 15 m/s. */
+    val APPROACH_KNOTS = listOf(0.0 to 0.0, 6.0 to 15.0)
+
+    /** The range's tee, which is the origin of the course's frame. */
+    private val ORIGIN = GroundPoint(0.0, 0.0)
 
     /** The disc's launch angle as a fraction of the phone's. */
     const val LAUNCH_SCALE = 0.4
@@ -64,10 +70,19 @@ object ThrowApi {
     /**
      * Returns the request body of the throw [throwId] with the recording's JSON text
      * [recordingJson] copied verbatim, [ALPHA], the angle mapping ([LAUNCH_SCALE], [LAUNCH_LIMITS_DEG]
-     * and [BANK_SCALE]), the knots of the power mode [mode], the range's launch (the tee at the
-     * origin, the forward heading 0 and [RELEASE_HEIGHT_M]) and the [wind], left out in calm air.
+     * and [BANK_SCALE]), the knots of the power mode [mode], the launch and the [wind], left out in
+     * calm air. The disc is released [RELEASE_HEIGHT_M] above [fromM], and the aim stands for the
+     * heading [headingDeg] in degrees, counterclockwise from the x axis; on the range they are the
+     * origin and 0.
      */
-    fun requestBody(throwId: String, recordingJson: String, mode: PowerMode, wind: Wind? = null): String {
+    fun requestBody(
+        throwId: String,
+        recordingJson: String,
+        mode: PowerMode,
+        wind: Wind? = null,
+        fromM: GroundPoint = ORIGIN,
+        headingDeg: Double = 0.0,
+    ): String {
         val knots = mode.knots.joinToString(",") { (peak, virtual) -> "[$peak,$virtual]" }
         return buildString(recordingJson.length + 256) {
             append("{\"throwId\":").append(JsonPrimitive(throwId))
@@ -77,8 +92,9 @@ object ThrowApi {
             append(",\"launchLimitsDeg\":[").append(LAUNCH_LIMITS_DEG.first).append(',').append(LAUNCH_LIMITS_DEG.second)
             append("],\"bankScale\":").append(BANK_SCALE).append('}')
             append(",\"power\":{\"knots\":[").append(knots).append("]}")
-            append(",\"launch\":{\"teeM\":[0.0,0.0],\"forwardHeadingDeg\":0.0,\"releaseHeightM\":")
-            append(RELEASE_HEIGHT_M).append('}')
+            append(",\"launch\":{\"teeM\":[").append(fromM.xM).append(',').append(fromM.yM)
+            append("],\"forwardHeadingDeg\":").append(headingDeg)
+            append(",\"releaseHeightM\":").append(RELEASE_HEIGHT_M).append('}')
             if (wind != null) append(",\"wind\":{\"speedMps\":${wind.speedMps},\"fromDeg\":${wind.fromDeg}}")
             append('}')
         }
@@ -117,6 +133,9 @@ enum class PowerMode(val knots: List<Pair<Double, Double>>) {
 
     /** The peak speed as it is, through [ThrowApi.REALISTIC_KNOTS]. */
     REALISTIC(ThrowApi.REALISTIC_KNOTS),
+
+    /** The peak speed amplified less, through [ThrowApi.APPROACH_KNOTS], for the short throws on a hole. */
+    APPROACH(ThrowApi.APPROACH_KNOTS),
 }
 
 /** A decoded answer of the throw API. */

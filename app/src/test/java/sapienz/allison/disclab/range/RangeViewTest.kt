@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import sapienz.allison.disclab.network.FlightSample
+import sapienz.allison.disclab.network.GroundPoint
 import kotlin.math.abs
 
 /** Tests [RangeView] on a canvas of 1000 by 1600 px and mock flights. */
@@ -100,5 +101,38 @@ class RangeViewTest {
         }
         assertEquals(1000f / 54f, both.pxPerM, 1e-4f)
         assertTrue(view.pxPerM > both.pxPerM)
+    }
+
+    @Test
+    fun onAHoleTheViewFitsTheFlightAndTheBasketInPlaceOfTheRange() {
+        // A short putt from 5 m before the basket shows those meters, not the 50 m back to the tee.
+        val putt = Trajectory(listOf(FlightSample(0.0, 50.0, 1.0, 1.0), FlightSample(0.5, 53.0, 0.5, 0.0)))
+        val near = RangeView(1000f, 1600f, putt, basketM = GroundPoint(55.0, 0.0))
+
+        assertEquals(48.0, near.bottomM, 1e-9)
+        assertEquals(1000f / 14f, near.pxPerM, 1e-4f)
+        assertTrue(near.topM >= 57.0)
+        // A throw from behind the basket shows both ends too.
+        val back = Trajectory(listOf(FlightSample(0.0, 80.0, 0.0, 1.0), FlightSample(1.0, 70.0, 3.0, 0.0)))
+        val behind = RangeView(1000f, 1600f, back, basketM = GroundPoint(55.0, 0.0))
+        assertEquals(53.0, behind.bottomM, 1e-9)
+        assertTrue(behind.topM >= 82.0)
+    }
+
+    @Test
+    fun onAHoleTheViewMovesSidewaysOnlyAsFarAsTheThrowNeeds() {
+        val basket = GroundPoint(55.0, 0.0)
+        // The height limits the scale of a drive from the tee, so the tee's line stays in the middle.
+        val drive = RangeView(1000f, 1600f, Trajectory(listOf(FlightSample(0.0, 0.0, 0.0, 1.0), FlightSample(2.0, 48.0, 6.0, 0.0))), basketM = basket)
+        assertEquals(0.0, drive.middleM, 1e-9)
+        assertEquals(500f, drive.toScreen(0.0, 0.0).x, 1e-3f)
+
+        // The width limits one that lands 46 m to the left, and the 50 m it needs fill the canvas.
+        val out = RangeView(1000f, 1600f, Trajectory(listOf(FlightSample(0.0, 36.0, 6.0, 1.0), FlightSample(3.0, 70.0, 46.0, 0.0))), basketM = basket)
+        assertEquals(1000f / 50f, out.pxPerM, 1e-4f)
+        assertEquals(960f, out.toScreen(55.0, 0.0).x, 1e-2f)
+        assertEquals(40f, out.toScreen(70.0, 46.0).x, 1e-2f)
+        assertTrue(out.gridAlongM().containsAll(listOf(10.0, 20.0, 30.0, 40.0)))
+        assertTrue(out.gridAlongM().none { it < -2.0 })
     }
 }

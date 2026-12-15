@@ -33,6 +33,17 @@ class TrajectoryTest {
     }
 
     @Test
+    fun aFlightStoppedAtATimeEndsThereWithItsDistance() {
+        val stopped = trajectory.until(0.025)
+
+        assertEquals(0.025, stopped.endS, 0.0)
+        assertSample(trajectory.positionAt(0.025), stopped.samples.last())
+        assertEquals(listOf(0.0, 0.02, 0.025), stopped.samples.map { it.timeS })
+        assertEquals(kotlin.math.hypot(0.5, 0.125), stopped.distanceM, 1e-12)
+        assertEquals(kotlin.math.hypot(1.0, 0.25), trajectory.distanceM, 1e-12)
+    }
+
+    @Test
     fun atASampleThePositionIsThatSample() {
         assertSample(FlightSample(0.02, 0.4, 0.1, 1.05), trajectory.positionAt(0.02))
     }

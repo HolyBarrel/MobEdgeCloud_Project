@@ -1,5 +1,5 @@
 @startuml throw-flow
-title DiscLab: one throw on the driving range, end to end
+title DiscLab: one throw on the driving range or the hole, end to end
 
 skinparam shadowing false
 skinparam responseMessageBelowArrow true
@@ -49,7 +49,7 @@ Recorder --> ViewModel : samples of each stream
 ViewModel -> ViewModel : build the recording (format 2)\nand its JSON text
 
 == Send ==
-ViewModel -> ViewModel : freeze the request: the recording, alpha 0,\nthe knots, the tee, the wind when it is on, and the route
+ViewModel -> ViewModel : freeze the request: the recording, alpha 0,\nthe knots, the wind when it is on, the route, and the tee,\nor on the hole the lie and the heading to the basket
 ViewModel -> Client : post(/v1/throws, request)
 note over ViewModel : SendState.Sending; on Auto the edge PC\nwhen it is confirmed, else the cloud
 alt Route: Edge PC, or Auto with a confirmed edge PC
@@ -69,11 +69,14 @@ else Route: Cloud, or Auto without a confirmed edge PC
   Cloud --> Client : 200: the same answer, tier cloud
 end
 Client --> ViewModel : answer
+opt On the hole, once per throw ID
+  ViewModel -> ViewModel : Round.with(): one stroke, then the basket hit,\nthe penalty out of bounds, the tap-in or the next lie
+end
 ViewModel --> Activity : SendState.Computed: the result,\nthe round trip and the release-to-result time
 Activity --> Player : shows the distance, speeds, angles and timings
 
 == Save ==
-ViewModel -> ViewModel : the save body: the answer verbatim,\nthe session, the mode and the phone's figures;\nkept in pending-saves/ before it is sent
+ViewModel -> ViewModel : the save body: the answer verbatim,\nthe session, the mode, the phone's figures and,\non the hole, what the throw did there;\nkept in pending-saves/ before it is sent
 alt Route: Edge PC, or Auto with a confirmed edge PC
   ViewModel -> Server : PUT /v1/results/{throwId} with the token
   Server -> Cloud : passes it on with the same token
@@ -100,10 +103,10 @@ end note
 Player -> Activity : taps "Play flight"
 Activity -> ViewModel : onPlaybackOpen()
 ViewModel --> Activity : uiState.playback
-Activity -> Playback : shows the range, the tee\nand the forward line
+Activity -> Playback : shows the range, the tee and the forward line,\nor the hole with its bounds and basket
 Player -> Playback : taps the range or Play
 Playback -> Playback : moves the disc by the sample times,\ninterpolated, and draws its path
-Playback --> Player : landing marker with the distance
+Playback --> Player : landing marker with the distance,\nand on the hole the score
 Player -> Playback : taps Replay
 Playback -> Playback : flies the same trajectory again
 note right of Playback : nothing is sent or saved again

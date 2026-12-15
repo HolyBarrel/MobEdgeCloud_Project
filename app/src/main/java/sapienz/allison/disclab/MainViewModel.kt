@@ -58,6 +58,10 @@ import sapienz.allison.disclab.evaluation.PlannedRequest
 import sapienz.allison.disclab.evaluation.RunKind
 import sapienz.allison.disclab.evaluation.ThrowLabel
 import sapienz.allison.disclab.haptics.Haptics
+import sapienz.allison.disclab.hole.Hole
+import sapienz.allison.disclab.hole.HoleState
+import sapienz.allison.disclab.hole.HoleThrow
+import sapienz.allison.disclab.hole.Round
 import sapienz.allison.disclab.network.Answer
 import sapienz.allison.disclab.network.CloudConfig
 import sapienz.allison.disclab.network.EdgeAddress
@@ -152,6 +156,8 @@ data class MainUiState(
     val evaluation: EvaluationState = EvaluationState(),
     /** The session's local wind. */
     val wind: WindState = WindState(),
+    /** The player's game on the hole, and whether the next throws play it. */
+    val hole: HoleState = HoleState(),
 )
 
 /** Progress or result of a search for the edge PC on the local network. */
@@ -194,7 +200,8 @@ sealed interface SendState {
     /**
      * The throw [throwId], sent in the power mode [mode], was computed as [result], and the phone
      * measured [timings]; [fellBack] is true when the cloud computed it after the edge PC didn't
-     * answer on the Auto route.
+     * answer on the Auto route, and [hole] is what it did in a round, null for a throw that counts in
+     * none.
      */
     data class Computed(
         val throwId: String,
@@ -202,6 +209,7 @@ sealed interface SendState {
         val timings: SendTimings,
         val mode: PowerMode,
         val fellBack: Boolean = false,
+        val hole: HoleThrow? = null,
     ) : SendState
 
     /** The server refused the throw [throwId] with the error [kind] for [reason]; it isn't sent again. */
@@ -263,6 +271,10 @@ sealed interface ExportStatus {
  * While the local wind from [windSource] is on, each throw's request freezes it, and the disc flies
  * in it.
  *
+ * While the hole is played, each throw's request freezes the round's lie, the heading from it to the
+ * basket and the power mode of the hole, and the accepted flight changes the round once. The round
+ * has an ID from [newRoundId] and lives in memory.
+ *
  * [app] and [device] are copied into each recording, [newRecordingId] returns its ID and
  * [wallClockMs] returns its creation time in ms since the Unix epoch. [elapsedRealtimeNs] returns
  * the time in ns on the sample clock (elapsedRealtimeNanos base). Exports and the reading of
@@ -289,6 +301,7 @@ class MainViewModel(
     private val autoEdgeClient: ThrowClient = throwClient,
     private val evaluationLog: EvaluationLog? = null,
     windSource: WindSource = WindSource { WindResult.None(NoWind.NO_FIX) },
+    private val newRoundId: () -> String = { UUID.randomUUID().toString() },
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(
         MainUiState(
@@ -437,8 +450,11 @@ class MainViewModel(
         onFindEdge()
     }
 
-    /** Arms capture. */
-    fun onArm() = handle(CaptureEvent.Arm)
+    /** Arms capture, with a new round when the hole is played and its round is complete. */
+    fun onArm() {
+        startRoundAfterComplete()
+        handle(CaptureEvent.Arm)
+    }
 
     /** Disarms capture. */
     fun onDisarm() = handle(CaptureEvent.Disarm)
@@ -563,6 +579,7 @@ class MainViewModel(
                 saved.result,
                 SendTimings(client.roundTripMs, client.releaseToResultMs, client.requestBytes, client.responseBytes),
                 saved.mode,
+                hole = saved.hole,
             )
             _uiState.update { state ->
                 state.copy(saved = state.saved?.copy(reading = null), playback = computed, playbackReadMs = read.roundTripMs)
@@ -642,7 +659,42 @@ class MainViewModel(
     fun onNextThrow() {
         onPlaybackClose()
         onSavedClose()
-        handle(CaptureEvent.Arm)
+        onArm()
+    }
+
+    /** Closes the playback of the throw that completed the hole and disarms a ready capture. */
+    fun onFinish() {
+        onPlaybackClose()
+        onDisarm()
+    }
+
+    /**
+     * Plays the hole with the next throws while [playing], in the round so far or a first one, and the
+     * driving range otherwise; does nothing while a throw is recorded or finalized.
+     */
+    fun onPlayHole(playing: Boolean) {
+        if (throwActive()) return
+        if (playing && _uiState.value.hole.round == null) startRound()
+        _uiState.update { it.copy(hole = it.hole.copy(playing = playing)) }
+    }
+
+    /** Chooses the power mode [mode] for the next throw on the hole; does nothing while a throw is recorded or finalized. */
+    fun onHolePowerChange(mode: PowerMode) {
+        if (!throwActive()) _uiState.update { it.copy(hole = it.hole.copy(chosenPower = mode)) }
+    }
+
+    /**
+     * Starts a new round at the tee and abandons a throw of the earlier round that isn't computed; does
+     * nothing while a throw is recorded or finalized.
+     */
+    fun onNewRound() {
+        if (throwActive()) return
+        if (sentThrow?.roundId != null && _uiState.value.send !is SendState.Computed) {
+            sendJob?.cancel()
+            sentThrow = null
+            _uiState.update { it.copy(send = null) }
+        }
+        startRound()
     }
 
     /** Sends the saves that wait on the phone again, by the route in force. */
@@ -666,16 +718,12 @@ class MainViewModel(
      * does nothing while the export is off or while that route has no destination.
      */
     fun onSendNewestExport() {
-        val route = _uiState.value.rangeSettings.route
-        if (!_uiState.value.exportEnabled || firstRoute(route) == null) return
+        if (!_uiState.value.exportEnabled || firstRoute(_uiState.value.rangeSettings.route) == null) return
         viewModelScope.launch {
-            val request = try {
+            val (throwId, json) = try {
                 withContext(ioDispatcher) {
                     val json = store.newest()
-                    val throwId = RecordingJson.decode(json).recordingId
-                    val mode = _uiState.value.rangeSettings.powerMode
-                    val body = ThrowApi.requestBody(throwId, json, mode, wind.state.value.inForce).encodeToByteArray()
-                    FrozenThrow(throwId, body, releaseTimeNs = null, mode, route)
+                    RecordingJson.decode(json).recordingId to json
                 }
             } catch (e: IOException) {
                 unsent(e)
@@ -684,7 +732,7 @@ class MainViewModel(
                 unsent(e)
                 return@launch
             }
-            send(request)
+            send(freeze(throwId, json, releaseTimeNs = null))
         }
     }
 
@@ -982,9 +1030,58 @@ class MainViewModel(
         val saved = _uiState.value.rangeSettings
         if (recording != null && recording !== previous && saved.haptics) haptics.releaseRecorded()
         if (recording != null && recording !== previous && json != null && firstRoute(saved.route) != null) {
-            val body = ThrowApi.requestBody(recording.recordingId, json, saved.powerMode, wind.state.value.inForce).encodeToByteArray()
-            send(FrozenThrow(recording.recordingId, body, recording.releaseTimeNs, saved.powerMode, saved.route))
+            send(freeze(recording.recordingId, json, recording.releaseTimeNs))
         }
+    }
+
+    /**
+     * Returns the request of the throw [throwId] with the recording's JSON text [json] and its key-up
+     * time [releaseTimeNs], frozen with the route and the wind in force and, on the range, the saved
+     * power mode. On the hole it is played from the round's lie toward the basket in the hole's power
+     * mode, in a new round when the last one is complete.
+     */
+    private fun freeze(throwId: String, json: String, releaseTimeNs: Long?): FrozenThrow {
+        startRoundAfterComplete()
+        val state = _uiState.value
+        val game = state.hole.takeIf { it.playing }
+        val round = game?.round
+        val mode = game?.power ?: state.rangeSettings.powerMode
+        val air = wind.state.value.inForce
+        val body = if (round == null) {
+            ThrowApi.requestBody(throwId, json, mode, air)
+        } else {
+            ThrowApi.requestBody(throwId, json, mode, air, round.lieM, round.hole.headingDeg(round.lieM))
+        }
+        return FrozenThrow(throwId, body.encodeToByteArray(), releaseTimeNs, mode, state.rangeSettings.route, round?.id)
+    }
+
+    /** Returns true while a throw is recorded or finalized. */
+    private fun throwActive(): Boolean =
+        _uiState.value.capture.phase.let { it is CapturePhase.Recording || it is CapturePhase.Finalizing }
+
+    /** Starts a round on the bundled hole at its tee, with the suggested power. */
+    private fun startRound() {
+        val round = Round(newRoundId(), Hole.FLAT_55)
+        _uiState.update { it.copy(hole = it.hole.copy(round = round, chosenPower = null)) }
+    }
+
+    /** Starts a new round when the hole is played and its round is complete. */
+    private fun startRoundAfterComplete() {
+        val game = _uiState.value.hole
+        if (game.playing && game.round?.completed == true) startRound()
+    }
+
+    /**
+     * Applies the accepted flight of [request]'s throw, computed as [result], to the round it was played
+     * in and returns what it did there; returns null and changes nothing for a throw on the range and
+     * for one that counts already.
+     */
+    private fun play(request: FrozenThrow, result: ThrowResult): HoleThrow? {
+        val round = _uiState.value.hole.round?.takeIf { it.id == request.roundId } ?: return null
+        val played = round.with(request.throwId, result.flight)
+        if (played === round) return null
+        _uiState.update { it.copy(hole = it.hole.copy(round = played, chosenPower = null)) }
+        return played.last
     }
 
     /** Runs [save], a write to the settings file, and leaves the saved settings as they were when it fails. */
@@ -1149,8 +1246,10 @@ class MainViewModel(
             }
             if (sentThrow !== request) return@launch
             lastTried = route
-            val state = (attempt.state as? SendState.Computed)?.copy(fellBack = fellBack) ?: attempt.state
-            _uiState.update { it.copy(send = state, stats = it.stats.counting(state)) }
+            val state = (attempt.state as? SendState.Computed)
+                ?.let { it.copy(fellBack = fellBack, hole = play(request, it.result)) } ?: attempt.state
+            // The range's statistics count the throws on the range only.
+            _uiState.update { it.copy(send = state, stats = if (request.roundId == null) it.stats.counting(state) else it.stats) }
             if (state is SendState.Computed && _uiState.value.rangeSettings.haptics) haptics.resultReady()
             if (state is SendState.Computed && request.route == Route.AUTO && route == Route.CLOUD) watchRoute(RouteEvent.CLOUD_COMPUTED)
             if (state is SendState.Computed) {
@@ -1377,7 +1476,8 @@ class MainViewModel(
             requestBytes = timings.requestBytes,
             responseBytes = timings.responseBytes,
         )
-        queue.enqueue(request.throwId, ResultsApi.saveBody(request.throwId, sessionId, request.mode, client, answerJson))
+        val body = ResultsApi.saveBody(request.throwId, sessionId, request.mode, client, answerJson, computed.hole)
+        queue.enqueue(request.throwId, body)
     }
 
     /**
@@ -1490,7 +1590,8 @@ class MainViewModel(
     /**
      * The frozen request of one throw: its [throwId], the request [body], the recording's key-up
      * time [releaseTimeNs] in ns (elapsedRealtimeNanos base), null for a recording read from a file,
-     * the power [mode] of its knots and the [route] it is sent by.
+     * the power [mode] of its knots, the [route] it is sent by, and the ID [roundId] of the round it is
+     * played in, null on the range.
      */
     private class FrozenThrow(
         val throwId: String,
@@ -1498,9 +1599,10 @@ class MainViewModel(
         val releaseTimeNs: Long?,
         val mode: PowerMode,
         val route: Route,
+        val roundId: String?,
     ) {
         /** Returns this request on the route [other], with the same throw ID and bytes. */
-        fun on(other: Route) = FrozenThrow(throwId, body, releaseTimeNs, mode, other)
+        fun on(other: Route) = FrozenThrow(throwId, body, releaseTimeNs, mode, other, roundId)
     }
 
     /**

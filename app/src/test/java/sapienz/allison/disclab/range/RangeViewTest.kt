@@ -4,7 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import sapienz.allison.disclab.network.FlightSample
-import sapienz.allison.disclab.network.GroundPoint
 import kotlin.math.abs
 
 /** Tests [RangeView] on a canvas of 1000 by 1600 px and mock flights. */
@@ -93,10 +92,10 @@ class RangeViewTest {
 
     @Test
     fun thePathWithoutTheWindFitsTheCanvasBesideTheFlight() {
-        val calmPath = listOf(GroundPoint(0.0, 0.0), GroundPoint(40.0, -25.0))
-        val both = RangeView(1000f, 1600f, leftThrow, calmPath = calmPath)
+        val calm = Trajectory(listOf(FlightSample(0.0, 0.0, 0.0, 0.0), FlightSample(1.4, 40.0, -25.0, 0.0)))
+        val both = RangeView(1000f, 1600f, leftThrow, calm = calm)
 
-        for (point in leftThrow.samples.map { both.toScreen(it.xM, it.yM) } + calmPath.map { both.toScreen(it.xM, it.yM) }) {
+        for (point in (leftThrow.samples + calm.samples).map { both.toScreen(it.xM, it.yM) }) {
             assertTrue(point.x in 0f..1000f && point.y in 0f..1600f)
         }
         assertEquals(1000f / 54f, both.pxPerM, 1e-4f)

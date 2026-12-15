@@ -52,7 +52,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import sapienz.allison.disclab.R
-import sapienz.allison.disclab.network.GroundPoint
 import sapienz.allison.disclab.saveText
 import sapienz.allison.disclab.saves.SaveState
 import sapienz.allison.disclab.SendState
@@ -68,7 +67,7 @@ import sapienz.allison.disclab.wind.WindCard
  * landing marker shows the distance, and the sheet below the range shows the result, whose details
  * open above the sheet. An overlay at the top of the range shows the disc's release speed and the
  * power mode before, during and after every play, and the flight is drawn below it. A throw in a
- * wind also shows the wind and a thin line of the flight without it. Back and the system back call [onBack], and Next throw calls [onNextThrow]. Playing never sends anything.
+ * wind also shows the wind and a thin line that flies it without the wind beside the disc. Back and the system back call [onBack], and Next throw calls [onNextThrow]. Playing never sends anything.
  */
 @Composable
 fun PlaybackScreen(
@@ -84,6 +83,9 @@ fun PlaybackScreen(
 ) {
     val flight = computed.result.flight
     val trajectory = remember(flight) { Trajectory(flight.samples) }
+    val calm = remember(flight) { calmTrajectory(flight) }
+    // The play ends once the disc and its flight without the wind have landed.
+    val endS = maxOf(trajectory.endS, calm?.endS ?: 0.0)
     val figures = remember(computed.result) { ResultFigures.of(computed.result) }
     // Number of plays started; each one restarts the flight from the release.
     var plays by remember { mutableIntStateOf(0) }
@@ -96,8 +98,8 @@ fun PlaybackScreen(
         expanded = false
         timeS = 0.0
         val startNs = withFrameNanos { it }
-        while (timeS < trajectory.endS) {
-            timeS = withFrameNanos { (it - startNs) / 1e9 }.coerceAtMost(trajectory.endS)
+        while (timeS < endS) {
+            timeS = withFrameNanos { (it - startNs) / 1e9 }.coerceAtMost(endS)
         }
     }
     BackHandler(onBack = onBack)
@@ -144,7 +146,7 @@ fun PlaybackScreen(
                     landed = landed,
                     distanceM = flight.distanceM,
                     showTrail = showTrail,
-                    calmPath = flight.calm?.pathM.orEmpty(),
+                    calm = calm,
                     calmColor = calmColor,
                     topInsetPx = maxOf(overlayHeightPx, windHeightPx).toFloat(),
                     modifier = Modifier
@@ -286,8 +288,8 @@ private fun landingText(distanceM: Double, flightTimeS: Double, sideM: Double): 
  * [timeS] while [showTrail] with the disc at its end, and once [landed] the landing marker labeled
  * with [distanceM].
  * The trail's color follows the height on the scale of [HeightStyle], and its width grows from the
- * release height to the flight's highest point. A thin line in [calmColor] follows [calmPath], the
- * flight without its wind, to a dot where it lands. The flight's area lies below the canvas's top
+ * release height to the flight's highest point. A thin line in [calmColor] with a dot at its end
+ * flies [calm], the flight without its wind, by the same [timeS]. The flight's area lies below the canvas's top
  * [topInsetPx] px.
  */
 @Composable
@@ -297,7 +299,7 @@ private fun RangeCanvas(
     landed: Boolean,
     distanceM: Double,
     showTrail: Boolean,
-    calmPath: List<GroundPoint>,
+    calm: Trajectory?,
     calmColor: Color,
     topInsetPx: Float,
     modifier: Modifier,
@@ -313,7 +315,7 @@ private fun RangeCanvas(
     val highestM = remember(trajectory) { trajectory.samples.maxOf { it.zM } }
     Canvas(modifier = modifier.background(colors.surfaceContainerLow)) {
         if (size.width <= 0f || size.height <= topInsetPx) return@Canvas
-        val view = RangeView(size.width, size.height, trajectory, topInsetPx, calmPath)
+        val view = RangeView(size.width, size.height, trajectory, topInsetPx, calm)
         val line = 1.dp.toPx()
         for (xM in view.gridAcrossM()) {
             val y = view.toScreen(xM, 0.0).y
@@ -330,13 +332,13 @@ private fun RangeCanvas(
         drawLine(colors.outline, tee, Offset(tee.x, 0f), strokeWidth = 2 * line, pathEffect = dash)
         drawRect(colors.onSurface, topLeft = tee - Offset(8.dp.toPx(), 3.dp.toPx()), size = Size(16.dp.toPx(), 6.dp.toPx()))
 
-        if (calmPath.isNotEmpty()) {
-            val points = calmPath.map { view.toScreen(it.xM, it.yM).offset }
-            val calm = Path().apply {
+        if (calm != null && timeS > 0.0) {
+            val points = calm.pathUntil(timeS).map { view.toScreen(it.xM, it.yM).offset }
+            val line = Path().apply {
                 moveTo(points.first().x, points.first().y)
                 points.drop(1).forEach { lineTo(it.x, it.y) }
             }
-            drawPath(calm, calmColor, style = Stroke(CALM_LINE_DP.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(line, calmColor, style = Stroke(CALM_LINE_DP.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             drawCircle(calmColor, radius = 3.dp.toPx(), center = points.last())
         }
 

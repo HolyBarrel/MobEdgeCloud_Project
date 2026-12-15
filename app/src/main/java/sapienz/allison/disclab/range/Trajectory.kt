@@ -1,5 +1,6 @@
 package sapienz.allison.disclab.range
 
+import sapienz.allison.disclab.network.FlightResult
 import sapienz.allison.disclab.network.FlightSample
 
 /** A flight's [samples], in time order, as positions of the disc at any time. */
@@ -30,4 +31,9 @@ class Trajectory(val samples: List<FlightSample>) {
 
     /** Returns the path flown by [timeS] s from the release: the samples before it and the position at it. */
     fun pathUntil(timeS: Double): List<FlightSample> = samples.takeWhile { it.timeS < timeS } + positionAt(timeS)
+}
+
+/** Returns the path of [flight]'s throw without its wind as a trajectory along the ground, or null in calm air. */
+fun calmTrajectory(flight: FlightResult): Trajectory? = flight.calm?.pathM?.takeIf { it.isNotEmpty() }?.let { path ->
+    Trajectory(path.mapIndexed { index, point -> FlightSample(index * flight.sampleIntervalMs / 1000.0, point.xM, point.yM, zM = 0.0) })
 }

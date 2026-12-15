@@ -1,6 +1,5 @@
 package sapienz.allison.disclab.range
 
-import sapienz.allison.disclab.network.GroundPoint
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -13,7 +12,7 @@ data class ScreenPoint(val x: Float, val y: Float)
 /**
  * Maps the range's horizontal plane onto a canvas of [widthPx] by [heightPx] px, at [pxPerM] px per
  * m in both directions: x up the canvas and y to the left, with the forward line (y = 0) down the
- * middle. The scale fits the trajectory [trajectory] and the path [calmPath], at least [MIN_AHEAD_M]
+ * middle. The scale fits the trajectories [trajectory] and [calm], at least [MIN_AHEAD_M]
  * ahead of the tee and [MIN_SIDE_M] to each side, with a margin of [MARGIN_M], below the canvas's
  * top [topInsetPx] px; the nearer end of that area lies on the canvas's bottom edge.
  */
@@ -22,7 +21,7 @@ class RangeView(
     val heightPx: Float,
     trajectory: Trajectory,
     topInsetPx: Float = 0f,
-    calmPath: List<GroundPoint> = emptyList(),
+    calm: Trajectory? = null,
 ) {
     /** Scale in px per m. */
     val pxPerM: Float
@@ -33,7 +32,7 @@ class RangeView(
     init {
         require(widthPx > 0f && heightPx > 0f) { "the canvas is empty" }
         require(topInsetPx >= 0f && topInsetPx < heightPx) { "the inset leaves no canvas" }
-        val points = trajectory.samples.map { GroundPoint(it.xM, it.yM) } + calmPath
+        val points = trajectory.samples + calm?.samples.orEmpty()
         val near = min(points.minOf { it.xM }, 0.0) - MARGIN_M
         val far = max(points.maxOf { it.xM }, MIN_AHEAD_M) + MARGIN_M
         val side = max(points.maxOf { abs(it.yM) }, MIN_SIDE_M) + MARGIN_M

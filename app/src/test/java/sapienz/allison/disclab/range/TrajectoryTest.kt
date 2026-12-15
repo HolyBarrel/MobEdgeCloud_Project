@@ -1,8 +1,12 @@
 package sapienz.allison.disclab.range
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
+import sapienz.allison.disclab.network.CalmFlight
+import sapienz.allison.disclab.network.FlightResult
 import sapienz.allison.disclab.network.FlightSample
+import sapienz.allison.disclab.network.GroundPoint
 
 /** Tests [Trajectory] on a mock flight of three samples 20 ms apart and a landing. */
 class TrajectoryTest {
@@ -51,5 +55,17 @@ class TrajectoryTest {
         assertEquals(listOf(0.0, 0.02, 0.025), path.map { it.timeS })
         assertSample(trajectory.positionAt(0.025), path.last())
         assertEquals(listOf(0.0), trajectory.pathUntil(-1.0).map { it.timeS })
+    }
+
+    @Test
+    fun theFlightWithoutTheWindMovesAlongTheGroundPointByPoint() {
+        val path = listOf(GroundPoint(0.0, 0.0), GroundPoint(0.5, -0.1), GroundPoint(1.0, -0.3))
+        val calm = calmTrajectory(FlightResult(1.0, 0.05, 1.1, trajectory.samples, calm = CalmFlight(1.04, path)))!!
+
+        assertEquals(0.04, calm.endS, 1e-12)
+        assertSample(FlightSample(0.03, 0.75, -0.2, 0.0), calm.positionAt(0.03))
+        assertEquals(3, calm.pathUntil(0.03).size)
+        assertNull(calmTrajectory(FlightResult(1.0, 0.05, 1.1, trajectory.samples)))
+        assertNull(calmTrajectory(FlightResult(1.0, 0.05, 1.1, trajectory.samples, calm = CalmFlight(0.0, emptyList()))))
     }
 }

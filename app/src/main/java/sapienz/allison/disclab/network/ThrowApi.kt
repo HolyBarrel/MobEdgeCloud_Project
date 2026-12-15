@@ -187,6 +187,8 @@ data class FlightResult(
     val wind: Wind? = null,
     /** The same throw without its wind; null in calm air. */
     val calm: CalmFlight? = null,
+    /** Time in ms between two points of [calm]'s path. */
+    val sampleIntervalMs: Int = 20,
 ) {
     init {
         require(samples.isNotEmpty()) { "the flight has no samples" }

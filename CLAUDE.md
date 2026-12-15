@@ -612,7 +612,7 @@ As the developer described it (30 Nov 2026, updated 2 and 4 Dec 2026). The diagr
 4. Report what changed, what was actually verified (build, tests, device) and the smallest next step. Never claim a device test, deployment or measurement that wasn't performed.
 5. The repo is **public**. Keep secrets, credentials and private sensor captures out of git. Camera calibration is transient, and raw recording or export only happens when a developer explicitly triggers it.
    - Don't commit screenshots or other images of test evidence. Write their figures into the issue comment as text; the developer attaches the image on GitHub if they want it there. `docs/screenshots/2026-11-30-throw-recording-phone.webp` predates this rule.
-   - One exception, at the developer's request: `docs/images/example-recording-plot.png`, the plot of a real throw, is shown in the README.
+   - Two exceptions, at the developer's request: `docs/images/example-recording-plot.png`, the plot of a real throw, is shown in the README, and `docs/images/evaluation-pairs.png`, the measured comparison's plot, in `docs/evaluation.md`.
 6. Get approval before provisioning billable cloud infrastructure.
 7. Mark versions with annotated git tags once an iteration delivers useful, working functionality, such as a finished stage or a completion level. Stage 0 is deliberately untagged.
    - The scheme, agreed with the developer on 2 Dec 2026: `v0.<stage>.<fix>`, so Stage 1 is `v0.1.0` and a fix release would be `v0.1.1`. Version numbers stay below 1.0.

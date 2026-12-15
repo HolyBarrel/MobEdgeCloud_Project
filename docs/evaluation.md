@@ -11,7 +11,7 @@ The comparison measures:
 
 Energy isn't measured (see [Not measured](#not-measured)).
 
-**Answer.** The PC answered a throw in 65 ms and the cloud in 151 ms (medians of 30 each). The cloud was slower in every pair, by 86 ms (median). Both tiers computed the same flight in about the same time; the cloud's extra time is spent on the way there and back. After an idle period, the cloud's first answer took 5.8 s.
+**Answer.** The PC answered a throw in 65 ms and the cloud in 151 ms (medians of 30 each). The cloud was slower in every pair, by 86 ms (median). Both tiers computed the same flight in about the same time; the cloud's extra time is spent on the way there and back. After an idle period, the cloud's first answer took 5.8 s, because a new instance had to start.
 
 ## Setup
 
@@ -129,6 +129,8 @@ Each table gives the successful requests' round trips in ms. No replay failed or
 
 ### Round trips
 
+![Round trips of the 30 pairs in ms, one column per pair: the PC's points lie between 50 and 111 ms, and the cloud's above them between 111 and 400 ms, with the highest in the hard run.](images/evaluation-pairs.png)
+
 | Tier | Recording | Requests | Median | p95 | Min | Max |
 |---|---|---|---|---|---|---|
 | Edge PC | gentle | 10 | 65.7 | 82.3 | 58.6 | 82.3 |
@@ -159,7 +161,18 @@ A throw sends 48–62 KB and receives 5–6 KB; a run moves about 667 KB per tie
 
 ### After idle
 
-The first cloud request after the idle period took **5766 ms**. The last known request before it was about 17 hours earlier. The time fits a cold start, since a new instance is ready about 5.2 s after it starts. Whether it was one isn't confirmed: the cloud's log wasn't checked.
+The first cloud request after the idle period took **5766 ms**. It was a cold start, which Cloud Run's log shows (UTC):
+
+| Time | Event |
+|---|---|
+| 14 Dec, 22:31:57 | The last request before it, about 17 hours earlier |
+| 15 Dec, 15:58:27.99 | The request reaches Cloud Run |
+| 15:58:28.01 | "Starting new instance" |
+| 15:58:32.44 | The server process runs |
+| 15:58:33.19 | The startup probe succeeds |
+| 15:58:33.37 | The throw is computed |
+
+Cloud Run spent 5.2 s on this request, nearly all of it starting the instance. The other 0.6 s was the way there and back.
 
 ### Live throws
 
@@ -202,7 +215,7 @@ Both tiers computed the same flight. The app's check in this session demanded ex
 
 - **The PC wins on this network,** and the network decides it. The computation takes about the same time on both tiers (35 and 43 ms). The way to the cloud and back adds about 76 ms.
 - **The player barely notices.** The PC's 86 ms are small beside the 300–400 ms that the phone spends before any request leaves.
-- **The cloud's weak spots are idle time and variation:** 5.8 s after an idle period, and up to 400 ms when warm.
+- **The cloud's weak spots are the cold start and the network.** A cold start took 5.8 s. Warm round trips reached 400 ms in the hard run, although Cloud Run itself took at most 63 ms for any of its requests; the rest was the way there and back.
 - **The cloud needs no PC nearby.** With Auto, the app uses the faster tier when it's there and the cloud when it isn't, at the cost of about a second on the throw that finds the PC gone.
 - **Reads and saves are faster straight to the cloud,** because the PC only passes them on.
 
@@ -211,9 +224,9 @@ Both tiers computed the same flight. The app's check in this session demanded ex
 - One phone, one PC and one home network, with the phone and the PC on the same Wi-Fi.
 - Three recordings, each replayed 10 times, so the pairs aren't independent throws.
 - The replays reuse an open connection; a first request needs longer.
-- One observation after idle, not confirmed in the cloud's log.
+- One observation after idle.
 - Few live throws, and one save through the PC.
-- The hard run's cloud requests varied most. This could be the recording, the network or the cloud's instance at that moment.
+- The network's load wasn't controlled. It made the hard run's cloud round trips vary most.
 - The gentle run was repeated; the repeat is left out of the sample.
 
 ## Not measured

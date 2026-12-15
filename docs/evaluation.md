@@ -70,36 +70,36 @@ The file never holds a token, sensor data or a location.
 
 ## Protocol of the phone session
 
-At most 14 new throws. Keep the network fixed and let no other request run during a run.
+8 new throws, of at most 14. Keep the network fixed, and let no other request run during a run.
 
 **Before the session**
-- Start `tools/.venv/Scripts/python backend/server.py` on the PC, with `--cloud-url` set to the cloud's address, so the PC can pass saves and reads on to the cloud.
-- Leave the cloud without requests for at least 20 minutes, so its instance scales down.
+- The cloud has had no request for at least 20 minutes, so its instance has scaled down.
+- The PC's server runs without a cloud address (no `--cloud-url` and no `$DISCLAB_CLOUD_URL`). It refuses the saves, so they wait on the phone and wake nothing in the cloud.
+- The route is Edge PC. Nobody opens the saved throws, or uses Cloud or Auto, before the first run.
 
-**1. After idle.** No new throw: a saved throw would wake the cloud.
-1. In the settings, set the route to Edge PC.
-2. Switch "Developer export" on and send an exported recording with "Send newest export". It is computed on the PC and isn't saved.
-3. Label it, tick "The first cloud request follows an idle period" and tap "Compare last throw".
-4. The first request is labelled after idle. It counts as a cold start only if the cloud's log shows a new instance for it.
+**1. Three recordings** (3 throws, on Edge PC). For gentle, neutral and hard, one after the other:
+1. Throw and choose the label.
+2. For the gentle throw only, tick "The first cloud request follows an idle period".
+3. Tap "Compare last throw".
 
-**2. Three recordings,** on the Edge PC route.
-- Throw a gentle throw, label it Gentle and tap "Compare last throw".
-- Do the same for a neutral and a hard throw.
-- Each run is 22 requests, so the three give 30 warm requests per tier.
+The first request of the gentle run is the after-idle one. It counts as a cold start only if the cloud's log shows a new instance for it. The three runs give 30 warm requests per tier, and the three throws are the live throws of the edge route.
 
-**3. Live throws on each forced route.**
-- One more throw on the Edge PC route, for four with the three above.
-- Then four on the Cloud route.
+**2. The forced route with the PC off** (no throw). Stop the PC's server, then tap "Export last recording" and "Send newest export". The throw fails, offers "Send again" and doesn't go to the cloud.
 
-**4. Reads.** Tap "Time reads" to read the saved throws through both paths.
+**3. The waiting saves** (no throw). Start the PC's server with the cloud address, force-stop the app and open it again. It delivers the three waiting saves through the PC and posts the notification.
 
-**5. Failure and recovery,** on the Auto route, up to four throws:
-- stop the PC's server and throw, which falls back to the cloud;
-- start the server again, tap "Find PC" and throw;
-- deliver a save that waited across an app restart.
+**4. Live throws on the cloud route** (3 throws, on Cloud). Their saves go straight to the cloud.
 
-**6. Before ending the session**
-- Copy the `evaluation/` folder to `evaluation/` in the repo root, which git ignores.
+**5. Auto** (2 throws).
+1. Choose Auto and wait until the app says that the edge PC answered.
+2. Stop the PC's server and throw. The cloud computes the throw, and the route notification is posted.
+3. Start the server with the cloud address and tap "Find PC". The notification says that the PC is back.
+4. Throw once more. The PC computes the throw and passes its save on.
+
+**6. Reads.** Tap "Time reads" to read the 8 saved throws through both paths.
+
+**7. Before ending the session**
+- Copy the `evaluation/` folder to `evaluation/` in the repo root, which git ignores. It holds one file per app session.
 - Run the script (below).
 - Check that each run has its 10 pairs and its flights are the same, and that the after-idle, live, save and read rows are there.
 
@@ -130,7 +130,8 @@ Written with the results. Known in advance:
 - one phone, one PC and one network;
 - three recordings reused across 10 pairs each;
 - the PC on the same local network as the phone, while the cloud is in Milan;
-- a cold start that can't be confirmed from the phone alone.
+- a cold start that can't be confirmed from the phone alone;
+- few live throws and saves per path.
 
 ## Not measured
 

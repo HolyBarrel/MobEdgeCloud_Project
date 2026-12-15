@@ -71,7 +71,8 @@ PC, reaches the PC at `10.0.2.2:8000`.
   "recording": { "formatVersion": 2, "recordingId": "3f2a9c1e-5b7d-4e0a-9c1f-2d6b8a4e7f10", "...": "..." },
   "release": { "alpha": 0.0, "launchScale": 0.4, "launchLimitsDeg": [-5.0, 20.0], "bankScale": 0.5 },
   "power": { "knots": [[2.0, 15.0], [3.0, 19.0], [4.5, 22.0], [6.0, 24.0]] },
-  "launch": { "teeM": [0.0, 0.0], "forwardHeadingDeg": 0.0, "releaseHeightM": 1.0 }
+  "launch": { "teeM": [0.0, 0.0], "forwardHeadingDeg": 0.0, "releaseHeightM": 1.0 },
+  "wind": { "speedMps": 4.2, "fromDeg": 315.0 }
 }
 ```
 
@@ -87,6 +88,9 @@ PC, reaches the PC at `10.0.2.2:8000`.
 | `launch.teeM` | [x, y] | The tee in m. |
 | `launch.forwardHeadingDeg` | number | The heading that the aim stands for, in degrees. |
 | `launch.releaseHeightM` | number in [0, 10] | The disc's height above the ground at the release, in m. |
+| `wind` | object, optional | A steady wind. Without it, or with `null`, the air is calm. |
+| `wind.speedMps` | number in [0, 50] | The wind's speed in m/s. |
+| `wind.fromDeg` | number in [0, 360] | The direction the wind comes from, in degrees clockwise from north; 360 counts as 0. |
 
 Unknown fields are refused, and a number must be a JSON number: a string or a boolean in its place is
 refused. `NaN` and `Infinity` are not JSON numbers and are refused anywhere in the body, the
@@ -158,7 +162,9 @@ Status 200, with a JSON body. The trajectory is shortened to three samples and t
 | `flight.samples` | The trajectory: `[t, x, y, z]` every `sampleIntervalMs` from the release, then the landing, which is at least 1 ms after the sample before it; a regular sample closer to the landing is left out. `t` is in s from the release, rounded to 0.1 ms, and the positions in m, rounded to 1 mm. |
 | `flight.landingM` | Where the disc first touches the ground, [x, y] in m. |
 | `flight.distanceM`, `flight.flightTimeS`, `flight.maxHeightM` | The horizontal distance from the release point to the landing, the time to it, and the largest height. |
-| `timings` | The server's durations in ms, from its own monotonic clock: the motion analysis, the flight, and the total from the arrival of the request's whole body to the end of the flight, which leaves out the upload's network time. |
+| `flight.wind` | The request's wind, `speedMps` and `fromDeg`; left out without one. |
+| `flight.calm` | Only in a wind above 0 m/s: the same throw without the wind. `distanceM` and `landingM` are its distance and landing, and `pathM` its path over the ground, `[x, y]` in m at the times of its samples, rounded to 1 mm. |
+| `timings` | The server's durations in ms, from its own monotonic clock: the motion analysis, the flight (with the second one of a windy throw), and the total from the arrival of the request's whole body to the end of the flight, which leaves out the upload's network time. |
 
 ## Frame and conventions
 
@@ -168,13 +174,19 @@ Status 200, with a JSON body. The trajectory is shortened to three samples and t
   heading lies further to the left. The flight leaves the tee at `forwardHeadingDeg` plus the
   throw's direction against the aim. On the driving range the tee is the origin and the forward
   heading 0, so x points forward and y to the left.
+- For the wind, x stands for north and y for west, whatever the forward heading. A wind of speed s
+  from the bearing b moves the air at (−s cos b, s sin b, 0): a north wind blows toward −x and an
+  east wind toward +y. It is the same everywhere and all through the flight, without gusts.
 - `flight.model` `aero-2` adds lift, drag and the disc's precession to gravity (9.80665 m/s²) for one disc, `driver-1`:
   175 g and 21.1 cm across, in air of 1.225 kg/m³. The disc keeps its attitude from the release:
-  its plane holds the launch direction and is tilted about it by the bank. At an angle of attack α
-  in rad, the angle between the velocity and the disc's plane, the lift coefficient is
+  its plane holds the launch direction and is tilted about it by the bank. Lift, drag and the
+  pitching moment follow the disc's velocity through the air, its velocity over the ground minus
+  the wind's, while its position follows the velocity over the ground. So a headwind also lifts the
+  disc, and a light one can carry a slow throw farther, while a tailwind lets it drop sooner. At an
+  angle of attack α in rad, the angle between that velocity and the disc's plane, the lift coefficient is
   0.09 + 1.8 α and the drag coefficient 0.05 + 1.8 (α + 3°)², for a best lift-to-drag ratio of
   2.96 at 6.7°. Lift acts at right angles to the
-  velocity toward the disc's upper face, so a banked disc curves toward its lowered edge. The disc's
+  velocity through the air toward the disc's upper face, so a banked disc curves toward its lowered edge. The disc's
   pitching moment, nose-up positive with the coefficient −0.02 + 0.35 α, turns its axis by
   gyroscopic precession at the moment divided by its spin's angular momentum (moment of inertia
   0.0014 kg·m²). For a clockwise spin, a nose-down moment at high speed lowers the right edge (the

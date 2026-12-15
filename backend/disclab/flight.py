@@ -6,13 +6,17 @@ Frame, units and signs:
 - A heading is in degrees counter-clockwise seen from above, measured from the X axis, so a larger
   heading lies further to the left. The launch angle is in degrees above the horizontal. The bank
   is the disc's tilt about the launch direction, positive with its right edge down.
+- For a wind, X stands for north and Y for west. A wind is named by the direction it comes from, in
+  degrees clockwise from north, and moves the air at one steady velocity everywhere.
 
 Model AERO_MODEL adds lift and drag to gravity: the lift coefficient is linear and the drag
 coefficient quadratic in the angle of attack, and the effects of the Reynolds number are left out.
 At the release the disc's plane holds the launch direction and is tilted about it by the bank. The
-angle of attack is the angle between the velocity and the disc's plane, positive when the air
-meets the disc's lower face. Lift acts at right angles to the velocity, toward the disc's upper
-face, so a banked disc curves toward its lowered edge.
+angle of attack is the angle between the disc's velocity through the air and its plane, positive
+when the air meets the disc's lower face. Lift acts at right angles to that velocity, toward the
+disc's upper face, so a banked disc curves toward its lowered edge. The disc's velocity through the
+air is its velocity over the ground minus the air's; its position follows the velocity over the
+ground.
 
 A spinning disc's attitude turns by gyroscopic precession: its pitching moment, nose-up positive,
 turns the disc's normal toward its right-hand side at the moment divided by the spin's angular
@@ -50,6 +54,8 @@ MIN_LANDING_GAP_S = 0.001
 AIR_DENSITY = 1.225
 
 Vector = tuple[float, float, float]
+# The velocity of calm air in m/s.
+CALM: Vector = (0.0, 0.0, 0.0)
 # The state of the disc: its position in m, its velocity in m/s and the unit normal of its upper face.
 State = tuple[float, float, float, float, float, float, float, float, float]
 
@@ -106,6 +112,7 @@ class Launch:
     in m/s, heading_deg is the horizontal direction, launch_angle_deg the angle above the
     horizontal and bank_deg the disc's tilt about the launch direction. spin_rad_s is the disc's
     spin about its axis, positive counterclockwise seen from its upper face; 0 keeps its attitude.
+    air is the air's velocity over the ground in m/s, CALM without a wind.
     """
 
     position: Vector
@@ -114,6 +121,7 @@ class Launch:
     launch_angle_deg: float
     bank_deg: float = 0.0
     spin_rad_s: float = 0.0
+    air: Vector = CALM
 
 
 @dataclass(frozen=True)
@@ -152,8 +160,18 @@ def best_glide(disc: Disc) -> tuple[float, float]:
     return best
 
 
+def air_velocity(speed: float, from_deg: float) -> Vector:
+    """Returns the velocity in m/s of the air in a wind of speed m/s.
+
+    from_deg is the direction that the wind comes from, in degrees clockwise from north, the X axis:
+    a north wind (0) moves the air toward -X and an east wind (90) toward +Y.
+    """
+    bearing = math.radians(from_deg)
+    return (-speed * math.cos(bearing), speed * math.sin(bearing), 0.0)
+
+
 def initial_velocity(launch: Launch) -> Vector:
-    """Returns the disc's velocity at the release in m/s."""
+    """Returns the disc's velocity over the ground at the release in m/s."""
     heading, elevation = math.radians(launch.heading_deg), math.radians(launch.launch_angle_deg)
     horizontal = launch.speed * math.cos(elevation)
     return (horizontal * math.cos(heading), horizontal * math.sin(heading), launch.speed * math.sin(elevation))
@@ -180,7 +198,8 @@ def ballistic_acceleration(velocity: Vector) -> Vector:
 def aero_acceleration(velocity: Vector, normal: Vector, disc: Disc) -> Vector:
     """Returns the disc's acceleration in m/s^2 under gravity, lift and drag.
 
-    velocity is in m/s, and normal is the unit normal of the disc's upper face.
+    velocity is the disc's velocity through the air in m/s, and normal is the unit normal of the
+    disc's upper face.
     """
     speed = math.sqrt(velocity[0] ** 2 + velocity[1] ** 2 + velocity[2] ** 2)
     if speed == 0.0:
@@ -204,8 +223,9 @@ def aero_acceleration(velocity: Vector, normal: Vector, disc: Disc) -> Vector:
 def precession_rate(velocity: Vector, normal: Vector, disc: Disc, spin_rad_s: float) -> Vector:
     """Returns the rate in 1/s at which the disc's unit normal turns under its pitching moment.
 
-    velocity is in m/s, normal is the unit normal of the disc's upper face, and spin_rad_s is the
-    disc's spin, positive counterclockwise seen from its upper face and not 0.
+    velocity is the disc's velocity through the air in m/s, normal is the unit normal of the disc's
+    upper face, and spin_rad_s is the disc's spin, positive counterclockwise seen from its upper face
+    and not 0.
     """
     speed = math.sqrt(velocity[0] ** 2 + velocity[1] ** 2 + velocity[2] ** 2)
     if speed == 0.0:
@@ -276,12 +296,13 @@ def _peak(height: float, rise: float, next_height: float, next_rise: float, h: f
 def simulate(launch: Launch, disc: Disc | None = DRIVER) -> Flight:
     """Returns the flight of disc from launch to its first ground contact, by AERO_MODEL.
 
-    Without a disc the flight follows BALLISTIC_MODEL. A release at or below the ground that does
-    not move upward lands at once. Raises ValueError for a value that is not finite, a negative
-    speed, a release below the ground, or a flight longer than MAX_FLIGHT_S.
+    Without a disc the flight follows BALLISTIC_MODEL, which no wind moves. A release at or below the
+    ground that does not move upward lands at once. Raises ValueError for a value that is not
+    finite, a negative speed, a release below the ground, or a flight longer than MAX_FLIGHT_S.
     """
     values = (
         *launch.position, launch.speed, launch.heading_deg, launch.launch_angle_deg, launch.bank_deg, launch.spin_rad_s,
+        *launch.air,
     )
     if not all(math.isfinite(value) for value in values):
         raise ValueError("the launch holds a value that is not finite")
@@ -301,12 +322,14 @@ def simulate(launch: Launch, disc: Disc | None = DRIVER) -> Flight:
             return (*state[3:6], *ballistic_acceleration(state[3:6]), 0.0, 0.0, 0.0)
     else:
         model = AERO_MODEL
+        air = launch.air
 
         def derivative(state: State) -> State:
             """Returns the rate of change of state under gravity, lift, drag and precession."""
             velocity, normal = state[3:6], state[6:9]
-            turn = precession_rate(velocity, normal, disc, launch.spin_rad_s) if precessing else (0.0, 0.0, 0.0)
-            return (*velocity, *aero_acceleration(velocity, normal, disc), *turn)
+            through_air = (velocity[0] - air[0], velocity[1] - air[1], velocity[2] - air[2])
+            turn = precession_rate(through_air, normal, disc, launch.spin_rad_s) if precessing else (0.0, 0.0, 0.0)
+            return (*velocity, *aero_acceleration(through_air, normal, disc), *turn)
 
     start = tuple(float(v) for v in launch.position)
     state = (*start, *initial_velocity(launch), *disc_normal(launch))

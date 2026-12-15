@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 import time
 import urllib.error
@@ -127,6 +128,20 @@ def main(argv: list[str] | None = None) -> int:
     )
     if status != 200:
         return 1
+    wind = {"speedMps": 4.0, "fromDeg": 90.0}
+    status, windy, ms = call("POST", f"{base}/v1/throws", {**body, "wind": wind}, token)
+    blown = windy.get("flight") or {}
+    moved_m = math.dist(blown.get("landingM") or [0.0, 0.0], flight.get("landingM") or [0.0, 0.0])
+    check(
+        "throw in an east wind",
+        status == 200
+        and blown.get("wind") == wind
+        and (blown.get("calm") or {}).get("distanceM") == flight.get("distanceM")
+        and moved_m > 0.1,
+        status,
+        ms,
+        f"lands {moved_m:.1f} m from the calm throw" if status == 200 else (windy.get("error") or {}).get("reason", ""),
+    )
     throw_id = body["throwId"]
     save = save_body(throw_id, answer, tier)
     url = f"{base}/v1/results/{throw_id}"

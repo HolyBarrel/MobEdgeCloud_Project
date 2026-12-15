@@ -230,6 +230,67 @@ class ThrowApiTest(unittest.TestCase):
         self.assertEqual("velocity", answer["release"]["peakSpeedFrom"])
         self.assertAlmostEqual(5.0, answer["release"]["peakSpeedMps"], delta=0.01)
 
+    def windy(self, wind, **changes) -> dict:
+        """Returns the answer to the mock throw in wind."""
+        status, answer = self.post({**request_for(recording(), **changes), "wind": wind})
+        self.assertEqual(200, status, answer)
+        return answer
+
+    def flown(self, speed: float, from_deg: float, forward_heading_deg: float = 0.0) -> list[float]:
+        """Returns where the flight model lands the mock throw in a wind of speed m/s from from_deg."""
+        release = throw.release_of(recording(), 0.25)
+        launch = throw.launch_of(release, (0.0, 0.0), forward_heading_deg, 1.0, flight.air_velocity(speed, from_deg))
+        return list(flight.simulate(launch).landing[:2])
+
+    def test_a_windy_throw_is_answered_with_its_wind_and_its_path_without_it(self) -> None:
+        _, calm = self.post(request_for(recording()))
+
+        answer = self.windy({"speedMps": 4.0, "fromDeg": 90.0})
+
+        self.assertEqual(calm["release"], answer["release"])
+        self.assertEqual({"speedMps": 4.0, "fromDeg": 90.0}, answer["flight"]["wind"])
+        self.assertEqual(self.flown(4.0, 90.0), answer["flight"]["landingM"])
+        self.assertNotEqual(calm["flight"]["landingM"], answer["flight"]["landingM"])
+        self.assertEqual(calm["flight"]["distanceM"], answer["flight"]["calm"]["distanceM"])
+        self.assertEqual(calm["flight"]["landingM"], answer["flight"]["calm"]["landingM"])
+        self.assertEqual([[x, y] for _, x, y, _ in calm["flight"]["samples"]], answer["flight"]["calm"]["pathM"])
+        again = self.windy({"speedMps": 4.0, "fromDeg": 90.0})
+        self.assertEqual(answer["flight"], again["flight"])
+
+    def test_calm_air_leaves_the_answer_without_a_wind(self) -> None:
+        _, calm = self.post(request_for(recording()))
+        still = self.windy({"speedMps": 0, "fromDeg": 45})["flight"]
+
+        self.assertNotIn("wind", calm["flight"])
+        self.assertNotIn("calm", calm["flight"])
+        self.assertEqual({"speedMps": 0.0, "fromDeg": 45.0}, still.pop("wind"))
+        self.assertEqual(calm["flight"], still)
+        self.assertEqual(calm["flight"], self.windy(None)["flight"])
+
+    def test_a_wind_from_360_degrees_comes_from_north_whatever_the_forward_heading(self) -> None:
+        north = self.windy({"speedMps": 4.0, "fromDeg": 0.0}, forward_heading_deg=90.0)["flight"]
+
+        self.assertEqual(north, self.windy({"speedMps": 4.0, "fromDeg": 360.0}, forward_heading_deg=90.0)["flight"])
+        self.assertEqual(self.flown(4.0, 0.0, forward_heading_deg=90.0), north["landingM"])
+
+    def test_a_bad_wind_is_a_bad_request(self) -> None:
+        cases = {
+            "negative speed": ({"speedMps": -0.1, "fromDeg": 0.0}, "wind.speedMps"),
+            "too strong": ({"speedMps": 50.5, "fromDeg": 0.0}, "wind.speedMps"),
+            "a string": ({"speedMps": "4", "fromDeg": 0.0}, "wind.speedMps"),
+            "a boolean": ({"speedMps": 4.0, "fromDeg": True}, "wind.fromDeg"),
+            "past a full turn": ({"speedMps": 4.0, "fromDeg": 360.5}, "wind.fromDeg"),
+            "a negative bearing": ({"speedMps": 4.0, "fromDeg": -1.0}, "wind.fromDeg"),
+            "no bearing": ({"speedMps": 4.0}, "wind.fromDeg"),
+            "an unknown field": ({"speedMps": 4.0, "fromDeg": 0.0, "gustMps": 9.0}, "wind.gustMps"),
+            "a number alone": (4.0, "wind"),
+        }
+        for name, (wind, reason) in cases.items():
+            with self.subTest(name):
+                self.assert_rejected(400, "badRequest", {**request_for(recording()), "wind": wind}, reason)
+        body = json.dumps({**request_for(recording()), "wind": {"speedMps": 4.0, "fromDeg": 0.0}})
+        self.assert_rejected(400, "badRequest", body.replace('"speedMps": 4.0', '"speedMps": NaN').encode(), "NaN")
+
     def test_a_request_that_breaks_the_format_is_a_bad_request(self) -> None:
         source = recording()
         valid = request_for(source)

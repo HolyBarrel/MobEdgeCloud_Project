@@ -176,12 +176,17 @@ def release_of(
 
 
 def launch_of(
-    throw_release: ThrowRelease, tee: tuple[float, float], forward_heading_deg: float, release_height_m: float
+    throw_release: ThrowRelease,
+    tee: tuple[float, float],
+    forward_heading_deg: float,
+    release_height_m: float,
+    air: flight.Vector = flight.CALM,
 ) -> flight.Launch:
     """Returns the launch of a release from the tee, toward the forward heading, at the release height.
 
     The launch heading is the forward heading plus the direction against the aim, in [-180, 180),
-    and the disc's launch angle, bank and spin are the release's.
+    and the disc's launch angle, bank and spin are the release's. air is the air's velocity over the
+    ground in m/s, which the forward heading doesn't turn.
     """
     heading = (forward_heading_deg + throw_release.direction_vs_aim_deg + 180.0) % 360.0 - 180.0
     return flight.Launch(
@@ -191,4 +196,5 @@ def launch_of(
         launch_angle_deg=throw_release.disc_launch_angle_deg,
         bank_deg=throw_release.disc_bank_deg,
         spin_rad_s=throw_release.spin_rad_s,
+        air=air,
     )

@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import dataclasses
 import json
 import logging
 import os
@@ -54,6 +55,8 @@ TIME_DECIMALS = 4
 POSITION_DECIMALS = 3
 # The highest virtual speed in m/s that the knots may map onto.
 MAX_VIRTUAL_SPEED = 100.0
+# The strongest wind in m/s that a request may hold.
+MAX_WIND_SPEED = 50.0
 # The kind of rejection of a request that breaks the API's format.
 BAD_REQUEST = "badRequest"
 # The DNS-SD service type under which the server announces itself on the local network.
@@ -135,14 +138,28 @@ class LaunchConfig(_Strict):
     releaseHeightM: float = Field(ge=0.0, le=10.0)
 
 
+class WindConfig(_Strict):
+    """A steady wind: its speed in m/s and the direction it comes from in degrees clockwise from north."""
+
+    speedMps: float = Field(ge=0.0, le=MAX_WIND_SPEED)
+    fromDeg: float = Field(ge=0.0, le=360.0)
+
+    @field_validator("fromDeg")
+    @classmethod
+    def _below_a_full_turn(cls, bearing: float) -> float:
+        """Returns the bearing in [0, 360), with 360 taken as 0."""
+        return 0.0 if bearing == 360.0 else bearing
+
+
 class ThrowRequest(_Strict):
-    """A throw: its ID, its recording and the configuration it is computed with."""
+    """A throw: its ID, its recording and the configuration it is computed with; without a wind the air is calm."""
 
     throwId: str = Field(min_length=1, max_length=100)
     recording: dict[str, Any]
     release: ReleaseConfig
     power: PowerConfig
     launch: LaunchConfig
+    wind: WindConfig | None = None
 
 
 def _reject_constant(name: str) -> None:
@@ -172,15 +189,34 @@ def _ms(start_ns: int, end_ns: int) -> float:
     return (end_ns - start_ns) / 1e6
 
 
+def wind_fields(wind: WindConfig | None, calm: flight.Flight | None) -> dict:
+    """Returns the flight's fields for its wind: the wind itself, and the flight calm without it; none in calm air.
+
+    The calm flight holds its distance, its landing and its path over the ground, [x, y] at the
+    times of its samples.
+    """
+    fields = {}
+    if wind is not None:
+        fields["wind"] = {"speedMps": wind.speedMps, "fromDeg": wind.fromDeg}
+    if calm is not None:
+        fields["calm"] = {
+            "distanceM": calm.distance_m,
+            "landingM": [calm.landing[0], calm.landing[1]],
+            "pathM": [[round(v, POSITION_DECIMALS) for v in position[:2]] for position in calm.positions],
+        }
+    return fields
+
+
 def answer(
     request: ThrowRequest,
     result: throw.ThrowRelease,
     launch: flight.Launch,
     path: flight.Flight,
+    calm: flight.Flight | None,
     tier: str,
     timings: dict,
 ) -> dict:
-    """Returns the answer to a computed throw as plain values."""
+    """Returns the answer to a computed throw as plain values, with calm its flight without its wind."""
     samples = [
         [round(t, TIME_DECIMALS), *(round(v, POSITION_DECIMALS) for v in position)]
         for t, position in zip(path.times_s, path.positions)
@@ -217,6 +253,7 @@ def answer(
             "distanceM": path.distance_m,
             "flightTimeS": path.flight_time_s,
             "maxHeightM": path.max_height_m,
+            **wind_fields(request.wind, calm),
         },
         "timings": timings,
     }
@@ -433,10 +470,18 @@ async def post_throw(request: Request) -> Response:
         log.info("throw %s rejected (%s): %s", parsed.throwId, rejected.kind, rejected.reason)
         return _error(422, parsed.throwId, rejected.kind, rejected.reason)
     flight_started = time.perf_counter_ns()
+    wind = parsed.wind
+    air = flight.air_velocity(wind.speedMps, wind.fromDeg) if wind is not None else flight.CALM
     launch = throw.launch_of(
-        result, parsed.launch.teeM, parsed.launch.forwardHeadingDeg, parsed.launch.releaseHeightM
+        result, parsed.launch.teeM, parsed.launch.forwardHeadingDeg, parsed.launch.releaseHeightM, air
     )
-    path = flight.simulate(launch)
+    try:
+        path = flight.simulate(launch)
+        # Flies a windy throw a second time without its wind.
+        calm = flight.simulate(dataclasses.replace(launch, air=flight.CALM)) if any(air) else None
+    except ValueError as error:
+        log.info("throw %s rejected (%s): %s", parsed.throwId, throw.UNUSABLE, error)
+        return _error(422, parsed.throwId, throw.UNUSABLE, str(error))
     finished = time.perf_counter_ns()
     save(parsed.throwId, parsed.recording)
 
@@ -446,14 +491,15 @@ async def post_throw(request: Request) -> Response:
         "totalMs": _ms(started, finished),
     }
     request.state.timings = timings
-    content = _json(answer(parsed, result, launch, path, request.app.state.tier, timings))
+    content = _json(answer(parsed, result, launch, path, calm, request.app.state.tier, timings))
     log.info(
         "throw %s: %.1f m in %.2f s, y %+.1f m; direction %+.1f° vs aim, bank %+.1f° vs grip, launch %+.1f°; "
-        "peak %.2f m/s at %+.0f ms, disc %.1f m/s; turn %.1f rad/s, %d clipped, still in %s; "
+        "peak %.2f m/s at %+.0f ms, disc %.1f m/s; turn %.1f rad/s, %d clipped, still in %s; %s; "
         "motion %.1f ms, flight %.1f ms, total %.1f ms; request %d B, answer %d B",
         parsed.throwId, path.distance_m, path.flight_time_s, path.landing[1], result.direction_vs_aim_deg,
         result.bank_vs_grip_deg, result.launch_angle_deg, result.peak_speed, result.peak_time_ms,
         result.virtual_speed, result.peak_turn_rad_s, result.clipped_samples, result.still_source,
+        f"wind {wind.speedMps:.1f} m/s from {wind.fromDeg:.0f}°" if wind is not None else "calm",
         timings["motionMs"], timings["flightMs"], timings["totalMs"], len(body), len(content),
     )
     return Response(content, media_type="application/json")

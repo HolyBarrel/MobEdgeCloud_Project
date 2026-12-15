@@ -9,6 +9,7 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
+import sapienz.allison.disclab.wind.Wind
 import java.io.IOException
 
 /**
@@ -63,10 +64,10 @@ object ThrowApi {
     /**
      * Returns the request body of the throw [throwId] with the recording's JSON text
      * [recordingJson] copied verbatim, [ALPHA], the angle mapping ([LAUNCH_SCALE], [LAUNCH_LIMITS_DEG]
-     * and [BANK_SCALE]), the knots of the power mode [mode] and the range's launch: the tee at the
-     * origin, the forward heading 0 and [RELEASE_HEIGHT_M].
+     * and [BANK_SCALE]), the knots of the power mode [mode], the range's launch (the tee at the
+     * origin, the forward heading 0 and [RELEASE_HEIGHT_M]) and the [wind], left out in calm air.
      */
-    fun requestBody(throwId: String, recordingJson: String, mode: PowerMode): String {
+    fun requestBody(throwId: String, recordingJson: String, mode: PowerMode, wind: Wind? = null): String {
         val knots = mode.knots.joinToString(",") { (peak, virtual) -> "[$peak,$virtual]" }
         return buildString(recordingJson.length + 256) {
             append("{\"throwId\":").append(JsonPrimitive(throwId))
@@ -77,7 +78,9 @@ object ThrowApi {
             append("],\"bankScale\":").append(BANK_SCALE).append('}')
             append(",\"power\":{\"knots\":[").append(knots).append("]}")
             append(",\"launch\":{\"teeM\":[0.0,0.0],\"forwardHeadingDeg\":0.0,\"releaseHeightM\":")
-            append(RELEASE_HEIGHT_M).append("}}")
+            append(RELEASE_HEIGHT_M).append('}')
+            if (wind != null) append(",\"wind\":{\"speedMps\":${wind.speedMps},\"fromDeg\":${wind.fromDeg}}")
+            append('}')
         }
     }
 
@@ -180,11 +183,39 @@ data class FlightResult(
     val maxHeightM: Double,
     /** The trajectory from the release to the landing, in time order. */
     val samples: List<FlightSample>,
+    /** The wind that the disc flew in; null in calm air. */
+    val wind: Wind? = null,
+    /** The same throw without its wind; null in calm air. */
+    val calm: CalmFlight? = null,
 ) {
     init {
         require(samples.isNotEmpty()) { "the flight has no samples" }
         require(samples.zipWithNext().all { (a, b) -> a.timeS <= b.timeS }) { "the flight's sample times decrease" }
     }
+}
+
+/** A throw's flight without its wind: its distance [distanceM] in m and its path [pathM] over the ground, from the release to the landing. */
+@Serializable
+data class CalmFlight(val distanceM: Double, val pathM: List<GroundPoint>)
+
+/** A point [xM], [yM] on the ground in m in the course's frame. */
+@Serializable(with = GroundPointSerializer::class)
+data class GroundPoint(val xM: Double, val yM: Double)
+
+/** Reads and writes a [GroundPoint] as the JSON array [x, y]. */
+object GroundPointSerializer : KSerializer<GroundPoint> {
+    private val values = ListSerializer(Double.serializer())
+
+    override val descriptor: SerialDescriptor = SerialDescriptor("GroundPoint", values.descriptor)
+
+    override fun deserialize(decoder: Decoder): GroundPoint {
+        val point = decoder.decodeSerializableValue(values)
+        require(point.size == 2) { "a ground point has 2 values, not ${point.size}" }
+        return GroundPoint(point[0], point[1])
+    }
+
+    override fun serialize(encoder: Encoder, value: GroundPoint) =
+        encoder.encodeSerializableValue(values, listOf(value.xM, value.yM))
 }
 
 /**

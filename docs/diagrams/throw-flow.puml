@@ -11,6 +11,7 @@ participant "MainViewModel\n(state holder)" as ViewModel
 participant "SensorRecorder\n(sensor thread)" as Recorder
 participant "OkHttpThrowClient\n(HTTP)" as Client
 participant "Firebase Auth\n(sign-in)" as Auth
+participant "Open-Meteo\n(weather)" as Weather
 participant "server.py\n(edge PC)" as Server
 participant "server.py\n(Cloud Run)" as Cloud
 database "Firestore" as Store
@@ -26,6 +27,11 @@ opt Route: Auto
   note right of ViewModel : the edge PC is confirmed; while it doesn't answer,\nit is checked again once a minute
 end
 ViewModel -> Cloud : PUT /v1/results/{throwId} for each save\nthat still waits on the phone
+
+== Local wind, when the player turns it on ==
+ViewModel -> Weather : GET the current wind at the phone's approximate\nlocation, rounded to 0.01 degrees
+Weather --> ViewModel : the speed and the direction it comes from
+note right of ViewModel : kept for the whole session; without a location,\na network or an answer within 5 s the air stays calm
 
 == Press and release ==
 Player -> Activity : taps "Arm capture", presses volume-down
@@ -43,12 +49,12 @@ Recorder --> ViewModel : samples of each stream
 ViewModel -> ViewModel : build the recording (format 2)\nand its JSON text
 
 == Send ==
-ViewModel -> ViewModel : freeze the request: the recording,\nalpha 0, the knots, the tee and the route
+ViewModel -> ViewModel : freeze the request: the recording, alpha 0,\nthe knots, the tee, the wind when it is on, and the route
 ViewModel -> Client : post(/v1/throws, request)
 note over ViewModel : SendState.Sending; on Auto the edge PC\nwhen it is confirmed, else the cloud
 alt Route: Edge PC, or Auto with a confirmed edge PC
   Client -> Server : POST /v1/throws (no token; on Auto 1 s to connect, 3 s in all)
-  Server -> Server : validate, estimate the release,\nmap the peak speed through the knots,\nsimulate the flight (20 ms samples)
+  Server -> Server : validate, estimate the release,\nmap the peak speed through the knots,\nsimulate the flight in the wind (20 ms samples)\nand, in a wind, once more without it
   Server --> Client : 200: release, flight, tier edge, server timings
   opt Auto, and the edge PC can't be reached or doesn't answer in time
     Client -> Cloud : the same frozen request, once, with the token

@@ -86,6 +86,11 @@ import sapienz.allison.disclab.saves.SavedList
 import sapienz.allison.disclab.saves.SavedThrowsState
 import sapienz.allison.disclab.settings.RangeSettings
 import sapienz.allison.disclab.settings.SettingsStore
+import sapienz.allison.disclab.wind.NoWind
+import sapienz.allison.disclab.wind.WindResult
+import sapienz.allison.disclab.wind.WindSession
+import sapienz.allison.disclab.wind.WindSource
+import sapienz.allison.disclab.wind.WindState
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.time.Instant
@@ -145,6 +150,8 @@ data class MainUiState(
     val saves: SaveSummary = SaveSummary(),
     /** The measured comparison's tool. */
     val evaluation: EvaluationState = EvaluationState(),
+    /** The session's local wind. */
+    val wind: WindState = WindState(),
 )
 
 /** Progress or result of a search for the edge PC on the local network. */
@@ -253,6 +260,9 @@ sealed interface ExportStatus {
  * tiers and times reads of the saved throws, and while the developer export is on, each request of
  * a fresh capture's throw or of a save adds a row to the app session's evaluation file.
  *
+ * While the local wind from [windSource] is on, each throw's request freezes it, and the disc flies
+ * in it.
+ *
  * [app] and [device] are copied into each recording, [newRecordingId] returns its ID and
  * [wallClockMs] returns its creation time in ms since the Unix epoch. [elapsedRealtimeNs] returns
  * the time in ns on the sample clock (elapsedRealtimeNanos base). Exports and the reading of
@@ -278,6 +288,7 @@ class MainViewModel(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val autoEdgeClient: ThrowClient = throwClient,
     private val evaluationLog: EvaluationLog? = null,
+    windSource: WindSource = WindSource { WindResult.None(NoWind.NO_FIX) },
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(
         MainUiState(
@@ -317,6 +328,9 @@ class MainViewModel(
     } else {
         null
     }
+
+    /** The session's local wind. */
+    private val wind = WindSession(windSource, viewModelScope)
 
     /** Recording of the last captured throw; null before the first one and after a cancel. */
     var lastRecording: ThrowRecording? = null
@@ -415,6 +429,7 @@ class MainViewModel(
         viewModelScope.launch {
             settings.rangeSettings.collect { saved -> _uiState.update { it.copy(rangeSettings = saved) } }
         }
+        viewModelScope.launch { wind.state.collect { state -> _uiState.update { it.copy(wind = state) } } }
         saves?.let { queue ->
             viewModelScope.launch { queue.summary.collect { summary -> _uiState.update { it.copy(saves = summary) } } }
             queue.deliver()
@@ -659,7 +674,8 @@ class MainViewModel(
                     val json = store.newest()
                     val throwId = RecordingJson.decode(json).recordingId
                     val mode = _uiState.value.rangeSettings.powerMode
-                    FrozenThrow(throwId, ThrowApi.requestBody(throwId, json, mode).encodeToByteArray(), releaseTimeNs = null, mode, route)
+                    val body = ThrowApi.requestBody(throwId, json, mode, wind.state.value.inForce).encodeToByteArray()
+                    FrozenThrow(throwId, body, releaseTimeNs = null, mode, route)
                 }
             } catch (e: IOException) {
                 unsent(e)
@@ -771,6 +787,12 @@ class MainViewModel(
     fun onEvaluationStop() {
         evaluationJob?.cancel()
     }
+
+    /** Turns the local wind [on] or off for the throws sent from now on; the session's wind is looked up once. */
+    fun onWindChange(on: Boolean) = if (on) wind.turnOn() else wind.turnOff()
+
+    /** Leaves the local wind off because the player refused the location permission. */
+    fun onWindRefused() = wind.turnOff(NoWind.REFUSED)
 
     /** Clears the calibration and opens its aim step; does nothing while a throw is recorded or finalized. */
     fun onCalibrate() {
@@ -960,7 +982,7 @@ class MainViewModel(
         val saved = _uiState.value.rangeSettings
         if (recording != null && recording !== previous && saved.haptics) haptics.releaseRecorded()
         if (recording != null && recording !== previous && json != null && firstRoute(saved.route) != null) {
-            val body = ThrowApi.requestBody(recording.recordingId, json, saved.powerMode).encodeToByteArray()
+            val body = ThrowApi.requestBody(recording.recordingId, json, saved.powerMode, wind.state.value.inForce).encodeToByteArray()
             send(FrozenThrow(recording.recordingId, body, recording.releaseTimeNs, saved.powerMode, saved.route))
         }
     }

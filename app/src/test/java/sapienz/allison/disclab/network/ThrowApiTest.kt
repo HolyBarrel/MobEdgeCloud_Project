@@ -8,6 +8,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import sapienz.allison.disclab.wind.Wind
 
 /** Tests [ThrowApi]'s request body and answer decoding, and [EdgeAddress.parse], on mock JSON texts. */
 class ThrowApiTest {
@@ -54,6 +55,30 @@ class ThrowApiTest {
         val body = ThrowApi.requestBody("a\"b\\c", "{}", PowerMode.ENHANCED)
 
         assertEquals(JsonPrimitive("a\"b\\c"), Json.parseToJsonElement(body).jsonObject["throwId"])
+    }
+
+    @Test
+    fun aRequestHoldsItsWindAndNoneInCalmAir() {
+        val windy = Json.parseToJsonElement(ThrowApi.requestBody("mock-id", recordingJson, PowerMode.ENHANCED, Wind(4.2, 315.0))).jsonObject
+
+        assertEquals(Json.parseToJsonElement("""{"speedMps":4.2,"fromDeg":315.0}"""), windy["wind"])
+        val calm = Json.parseToJsonElement(ThrowApi.requestBody("mock-id", recordingJson, PowerMode.ENHANCED)).jsonObject
+        assertEquals(calm, windy - "wind")
+    }
+
+    @Test
+    fun aWindyAnswerIsDecodedWithItsWindAndItsPathWithoutIt() {
+        val windy = computed.replace(
+            "\"maxHeightM\":1.912}",
+            "\"maxHeightM\":1.912,\"wind\":{\"speedMps\":4.2,\"fromDeg\":315.0}," +
+                "\"calm\":{\"distanceM\":16.5,\"landingM\":[16.4,1.8],\"pathM\":[[0.0,0.0],[16.4,1.8]]}}",
+        )
+        fun flight(body: String) = (ThrowApi.decode(200, body, "mock-id") as Answer.Computed).result.flight
+
+        assertEquals(Wind(4.2, 315.0), flight(windy).wind)
+        assertEquals(CalmFlight(16.5, listOf(GroundPoint(0.0, 0.0), GroundPoint(16.4, 1.8))), flight(windy).calm)
+        assertNull(flight(computed).wind)
+        assertNull(flight(computed).calm)
     }
 
     @Test

@@ -66,6 +66,8 @@
     <string name="settings_route_cloud_detail">Google Cloud, with an anonymous sign-in</string>
     <string name="settings_route_cloud_missing">Not in this build: it has no cloud address</string>
     <string name="sheet_tier">Computed on</string>
+    <string name="sheet_wind">Wind</string>
+    <string name="sheet_calm_distance">Distance without wind</string>
     <string name="settings_notifications">Notifications</string>
     <string name="settings_notifications_note">Two only: when the Auto route switches between the edge PC and the cloud, and when throws that waited on the phone are saved in the cloud.</string>
     <string name="settings_notifications_switch">Post notifications</string>
@@ -266,6 +268,40 @@
     <string name="export_saved">Exported to %1$s</string>
     <string name="export_failed">Export failed: %1$s</string>
     <string name="send_newest_export">Send newest export</string>
+
+    <!-- Local wind -->
+    <string name="wind_title">Local wind</string>
+    <string name="wind_offer">Off: throws fly in calm air. Turning it on sends your approximate location (about 1 km) to Open-Meteo, for the current wind there.</string>
+    <string name="wind_off">Off: throws fly in calm air.</string>
+    <string name="wind_searching">Finding the wind…</string>
+    <string name="wind_text">%1$s from %2$s (%3$.0f°)</string>
+    <string name="wind_arrow">The wind blows toward %1$s</string>
+    <string name="wind_without">Without wind</string>
+    <string name="wind_credit">Wind: Open-Meteo</string>
+    <string name="wind_none_refused">No wind: the location permission was refused.</string>
+    <string name="wind_none_location_off">No wind: the phone\'s location is switched off.</string>
+    <string name="wind_none_no_fix">No wind: the phone found no location.</string>
+    <string name="wind_none_no_network">No wind: Open-Meteo can\'t be reached.</string>
+    <string name="wind_none_timeout">No wind: Open-Meteo didn\'t answer in time.</string>
+    <string name="wind_none_bad_answer">No wind: Open-Meteo\'s answer holds no usable wind.</string>
+    <string-array name="compass_points">
+        <item>N</item>
+        <item>NNE</item>
+        <item>NE</item>
+        <item>ENE</item>
+        <item>E</item>
+        <item>ESE</item>
+        <item>SE</item>
+        <item>SSE</item>
+        <item>S</item>
+        <item>SSW</item>
+        <item>SW</item>
+        <item>WSW</item>
+        <item>W</item>
+        <item>WNW</item>
+        <item>NW</item>
+        <item>NNW</item>
+    </string-array>
 
     <!-- Measured comparison -->
     <string name="evaluation_title">Measured comparison</string>

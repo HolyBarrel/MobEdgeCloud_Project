@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,8 +37,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -49,10 +52,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import sapienz.allison.disclab.R
+import sapienz.allison.disclab.network.GroundPoint
 import sapienz.allison.disclab.saveText
 import sapienz.allison.disclab.saves.SaveState
 import sapienz.allison.disclab.SendState
 import sapienz.allison.disclab.settings.SpeedUnit
+import sapienz.allison.disclab.wind.CALM_LINE_DP
+import sapienz.allison.disclab.wind.WindCard
 
 /**
  * Full-screen top-down playback of the computed throw [computed] on the range, with its [save] state and the session's
@@ -61,8 +67,8 @@ import sapienz.allison.disclab.settings.SpeedUnit
  * release in real time by the trajectory's sample times and draws its path; after the landing the
  * landing marker shows the distance, and the sheet below the range shows the result, whose details
  * open above the sheet. An overlay at the top of the range shows the disc's release speed and the
- * power mode before, during and after every play, and the flight is drawn below it. Back and the
- * system back call [onBack], and Next throw calls [onNextThrow]. Playing never sends anything.
+ * power mode before, during and after every play, and the flight is drawn below it. A throw in a
+ * wind also shows the wind and a thin line of the flight without it. Back and the system back call [onBack], and Next throw calls [onNextThrow]. Playing never sends anything.
  */
 @Composable
 fun PlaybackScreen(
@@ -106,8 +112,11 @@ fun PlaybackScreen(
         unit,
         LocalConfiguration.current.locales[0],
     )
-    // Height in px of the overlay with its padding, which the flight's area stays below.
+    // Heights in px of the overlay and of the wind's card with the legend above it, with their padding, which the flight's area stays below.
     var overlayHeightPx by remember { mutableIntStateOf(0) }
+    var windHeightPx by remember { mutableIntStateOf(0) }
+    val wind = flight.wind
+    val calmColor = calmLineColor()
     // Gives the screen's text the theme's color on its surface, light or dark.
     Surface(modifier = modifier.fillMaxSize()) {
         Column(
@@ -135,18 +144,22 @@ fun PlaybackScreen(
                     landed = landed,
                     distanceM = flight.distanceM,
                     showTrail = showTrail,
-                    topInsetPx = overlayHeightPx.toFloat(),
+                    calmPath = flight.calm?.pathM.orEmpty(),
+                    calmColor = calmColor,
+                    topInsetPx = maxOf(overlayHeightPx, windHeightPx).toFloat(),
                     modifier = Modifier
                         .fillMaxSize()
                         .pointerInput(Unit) { detectTapGestures { plays++ } },
                 )
-                if (showTrail) {
-                    HeightLegend(
-                        stops = heightStops(),
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(12.dp),
-                    )
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .onSizeChanged { windHeightPx = if (wind != null) it.height else 0 }
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (showTrail) HeightLegend(stops = heightStops())
+                    if (wind != null) WindCard(wind, unit, calmColor)
                 }
                 ReleaseSpeed(
                     overlay = overlay,
@@ -252,6 +265,11 @@ private fun HeightLegend(stops: List<Int>, modifier: Modifier = Modifier) {
 private fun heightStops(): List<Int> =
     if (MaterialTheme.colorScheme.surface.luminance() < DARK_LUMINANCE) HeightStyle.DARK_STOPS else HeightStyle.LIGHT_STOPS
 
+/** Returns the color of the line of the flight without its wind: white on a dark surface and dark gray on a light one. */
+@Composable
+private fun calmLineColor(): Color =
+    if (MaterialTheme.colorScheme.surface.luminance() < DARK_LUMINANCE) Color.White else Color.DarkGray
+
 /**
  * Returns where the disc landed: [distanceM] from the tee after [flightTimeS] s, and [sideM] to the
  * left (positive) or right of the forward line.
@@ -268,7 +286,8 @@ private fun landingText(distanceM: Double, flightTimeS: Double, sideM: Double): 
  * [timeS] while [showTrail] with the disc at its end, and once [landed] the landing marker labeled
  * with [distanceM].
  * The trail's color follows the height on the scale of [HeightStyle], and its width grows from the
- * release height to the flight's highest point. The flight's area lies below the canvas's top
+ * release height to the flight's highest point. A thin line in [calmColor] follows [calmPath], the
+ * flight without its wind, to a dot where it lands. The flight's area lies below the canvas's top
  * [topInsetPx] px.
  */
 @Composable
@@ -278,6 +297,8 @@ private fun RangeCanvas(
     landed: Boolean,
     distanceM: Double,
     showTrail: Boolean,
+    calmPath: List<GroundPoint>,
+    calmColor: Color,
     topInsetPx: Float,
     modifier: Modifier,
 ) {
@@ -292,7 +313,7 @@ private fun RangeCanvas(
     val highestM = remember(trajectory) { trajectory.samples.maxOf { it.zM } }
     Canvas(modifier = modifier.background(colors.surfaceContainerLow)) {
         if (size.width <= 0f || size.height <= topInsetPx) return@Canvas
-        val view = RangeView(size.width, size.height, trajectory, topInsetPx)
+        val view = RangeView(size.width, size.height, trajectory, topInsetPx, calmPath)
         val line = 1.dp.toPx()
         for (xM in view.gridAcrossM()) {
             val y = view.toScreen(xM, 0.0).y
@@ -308,6 +329,16 @@ private fun RangeCanvas(
         val dash = PathEffect.dashPathEffect(floatArrayOf(10.dp.toPx(), 6.dp.toPx()))
         drawLine(colors.outline, tee, Offset(tee.x, 0f), strokeWidth = 2 * line, pathEffect = dash)
         drawRect(colors.onSurface, topLeft = tee - Offset(8.dp.toPx(), 3.dp.toPx()), size = Size(16.dp.toPx(), 6.dp.toPx()))
+
+        if (calmPath.isNotEmpty()) {
+            val points = calmPath.map { view.toScreen(it.xM, it.yM).offset }
+            val calm = Path().apply {
+                moveTo(points.first().x, points.first().y)
+                points.drop(1).forEach { lineTo(it.x, it.y) }
+            }
+            drawPath(calm, calmColor, style = Stroke(CALM_LINE_DP.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawCircle(calmColor, radius = 3.dp.toPx(), center = points.last())
+        }
 
         val narrowPx = TRAIL_NARROW_DP.dp.toPx()
         val extraPx = (TRAIL_WIDE_DP - TRAIL_NARROW_DP).dp.toPx()

@@ -55,6 +55,8 @@ import sapienz.allison.disclab.settings.PreferencesSettingsStore
 import sapienz.allison.disclab.settings.SettingsScreen
 import sapienz.allison.disclab.settings.settingsDataStore
 import sapienz.allison.disclab.ui.theme.DiscLabTheme
+import sapienz.allison.disclab.wind.AndroidLocator
+import sapienz.allison.disclab.wind.OpenMeteoWindSource
 import java.io.File
 
 /**
@@ -67,7 +69,8 @@ class MainActivity : ComponentActivity() {
      * [NsdEdgeFinder] and the [VibratorHaptics] on the application context, an [OkHttpThrowClient],
      * the installed app version, the device's model and Android version, the elapsedRealtimeNanos
      * clock, the build's cloud with an [Authenticator] that keeps its session in the app's
-     * no-backup files, and a [FileEvaluationLog].
+     * no-backup files, a [FileEvaluationLog], and Open-Meteo's wind at the phone's approximate
+     * location.
      */
     private val viewModel: MainViewModel by viewModels {
         viewModelFactory {
@@ -108,6 +111,7 @@ class MainActivity : ComponentActivity() {
                     autoEdgeClient = client.forAutoEdge(),
                     // Resolves the app-specific external files directory at each write.
                     evaluationLog = FileEvaluationLog { appContext.getExternalFilesDir(null) },
+                    windSource = OpenMeteoWindSource(AndroidLocator(appContext), client),
                 )
             }
         }
@@ -175,6 +179,8 @@ class MainActivity : ComponentActivity() {
                             onSavedThrows = viewModel::onSavedOpen,
                             onCalibrate = viewModel::onCalibrate,
                             onAimAgain = viewModel::onAimAgain,
+                            onWindChange = viewModel::onWindChange,
+                            onWindRefused = viewModel::onWindRefused,
                             onArm = viewModel::onArm,
                             onDisarm = viewModel::onDisarm,
                             onEdgeAddressSave = viewModel::onEdgeAddressSave,

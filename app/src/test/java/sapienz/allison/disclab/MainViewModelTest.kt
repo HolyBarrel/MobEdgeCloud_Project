@@ -71,6 +71,10 @@ import sapienz.allison.disclab.saves.SavedList
 import sapienz.allison.disclab.saves.StoredSave
 import sapienz.allison.disclab.settings.RangeSettings
 import sapienz.allison.disclab.settings.SpeedUnit
+import sapienz.allison.disclab.wind.NoWind
+import sapienz.allison.disclab.wind.Wind
+import sapienz.allison.disclab.wind.WindResult
+import sapienz.allison.disclab.wind.WindState
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
@@ -105,6 +109,7 @@ class MainViewModelTest {
         saveStore: FakeSaveStore? = null,
         autoEdgeClient: FakeThrowClient = client,
         evaluationLog: FakeEvaluationLog? = null,
+        windSource: FakeWindSource = FakeWindSource(),
     ) = MainViewModel(
         recorder = recorder,
         store = store,
@@ -125,6 +130,7 @@ class MainViewModelTest {
         ioDispatcher = UnconfinedTestDispatcher(),
         autoEdgeClient = autoEdgeClient,
         evaluationLog = evaluationLog,
+        windSource = windSource,
     )
 
     /** Address of the mock edge PC. */
@@ -2723,5 +2729,73 @@ class MainViewModelTest {
         assertEquals(RouteFigures(attempted = 2, succeeded = 1, medianMs = 0.0), RouteFigures.of(run.rows, Route.EDGE))
         assertEquals(listOf("live", "save", "live", "save", "read", "read", "read", "read"), log.rows.map { it.split(",")[4] })
         assertEquals(null, viewModel.uiState.value.playback)
+    }
+
+    /** The wind in the body of the mock client's request; null in calm air. */
+    private val FakeThrowClient.Request.wind get() = Json.parseToJsonElement(body.decodeToString()).jsonObject["wind"]
+
+    @Test
+    fun aThrowFreezesTheSessionsWindWhileItIsOn() = runTest {
+        val client = FakeThrowClient()
+        val windSource = FakeWindSource()
+        var throws = 0
+        val viewModel = viewModel(
+            recorderWithSamples(), settings = FakeSettings(edge), client = client, newRecordingId = { "mock-id-${++throws}" }, windSource = windSource,
+        )
+        runCurrent()
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        assertNull(client.requests[0].wind)
+        assertEquals(0, windSource.lookups)
+
+        viewModel.onWindChange(true)
+        runCurrent()
+        assertEquals(Wind(4.2, 315.0), viewModel.uiState.value.wind.inForce)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        assertEquals(Json.parseToJsonElement("""{"speedMps":4.2,"fromDeg":315.0}"""), client.requests[1].wind)
+
+        client.fail(1, SocketTimeoutException("timeout"))
+        advanceUntilIdle()
+        viewModel.onWindChange(false)
+        viewModel.onSendAgain()
+        runCurrent()
+        assertArrayEquals(client.requests[1].body, client.requests[2].body)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        assertNull(client.requests[3].wind)
+        viewModel.onWindChange(true)
+        runCurrent()
+        assertEquals(WindState(on = true, wind = Wind(4.2, 315.0)), viewModel.uiState.value.wind)
+        assertEquals(1, windSource.lookups)
+    }
+
+    @Test
+    fun anExportSentAgainFliesInTheWindAndACalmReasonShows() = runTest {
+        val client = FakeThrowClient()
+        val windSource = FakeWindSource(WindResult.None(NoWind.NO_FIX))
+        val viewModel = viewModel(
+            store = FakeStore().apply { newestJson = RecordingJson.encode(mockRecording(mockSensors(), emptyList())) },
+            settings = FakeSettings(edge), client = client, windSource = windSource,
+        )
+        runCurrent()
+        viewModel.onExportEnabledChange(true)
+        viewModel.onWindChange(true)
+        runCurrent()
+        assertEquals(WindState(reason = NoWind.NO_FIX), viewModel.uiState.value.wind)
+        viewModel.onSendNewestExport()
+        advanceUntilIdle()
+        assertNull(client.requests[0].wind)
+
+        windSource.result = WindResult.Found(Wind(7.0, 90.0))
+        viewModel.onWindChange(true)
+        runCurrent()
+        viewModel.onSendNewestExport()
+        advanceUntilIdle()
+        assertEquals(Json.parseToJsonElement("""{"speedMps":7.0,"fromDeg":90.0}"""), client.requests[1].wind)
+
+        viewModel.onWindRefused()
+        runCurrent()
+        assertEquals(WindState(wind = Wind(7.0, 90.0), reason = NoWind.REFUSED), viewModel.uiState.value.wind)
     }
 }

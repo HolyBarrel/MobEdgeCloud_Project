@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import sapienz.allison.disclab.R
 import sapienz.allison.disclab.network.PowerMode
 import sapienz.allison.disclab.settings.SpeedUnit
+import sapienz.allison.disclab.wind.windText
 
 /**
  * The sheet below the range. It shows [line], which is the hint before a play, the time and height
@@ -124,8 +125,8 @@ internal fun ResultSheet(
 /**
  * The details of a computed throw's [figures] in the power mode named [mode], computed on the
  * [tier], with speeds in [unit], while [visible]: the phone's measured figures, then the simulated
- * disc's and the tier. They slide in
- * from the bottom, and a swipe down passes false to [onExpandedChange].
+ * disc's, with its wind and its distance without it, and the tier. They slide in from the bottom,
+ * and a swipe down passes false to [onExpandedChange].
  */
 @Composable
 internal fun ResultDetails(
@@ -162,6 +163,8 @@ internal fun ResultDetails(
             Figure(R.string.sheet_bank, bankText(figures.discBank))
             Figure(R.string.sheet_launch, stringResource(R.string.value_angle, figures.discLaunchDeg))
             Figure(R.string.sheet_max_height, stringResource(R.string.value_height, figures.maxHeightM))
+            figures.wind?.let { Figure(R.string.sheet_wind, windText(it, unit)) }
+            figures.calmDistanceM?.let { Figure(R.string.sheet_calm_distance, stringResource(R.string.value_height, it)) }
             Figure(R.string.sheet_power, stringResource(R.string.power_amplified, mode, figures.amplification))
             Figure(R.string.sheet_tier, tier)
         }

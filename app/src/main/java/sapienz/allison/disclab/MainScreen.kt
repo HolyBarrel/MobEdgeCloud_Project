@@ -76,6 +76,7 @@ import sapienz.allison.disclab.saves.SaveSummary
 import sapienz.allison.disclab.network.ThrowApi
 import sapienz.allison.disclab.notices.mayPostNotifications
 import sapienz.allison.disclab.ui.theme.DiscLabTheme
+import sapienz.allison.disclab.wind.LocalWind
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -87,7 +88,8 @@ import kotlin.math.abs
  * [onFindEdge], [onPlay], [onSendAgain], [onRetrySaves], [onExport], [onSendNewestExport], [onCompareLastThrow],
  * [onTimeReads] and [onEvaluationStop], the export switch to [onExportEnabledChange], a saved edge address to
  * [onEdgeAddressSave], and the measured comparison's label and after-idle switch to [onEvaluationLabelChange] and
- * [onEvaluationAfterIdleChange].
+ * [onEvaluationAfterIdleChange]. The local wind's switch goes to [onWindChange], and a refused location permission to
+ * [onWindRefused].
  */
 @Composable
 fun MainScreen(
@@ -96,6 +98,8 @@ fun MainScreen(
     onSavedThrows: () -> Unit,
     onCalibrate: () -> Unit,
     onAimAgain: () -> Unit,
+    onWindChange: (Boolean) -> Unit,
+    onWindRefused: () -> Unit,
     onArm: () -> Unit,
     onDisarm: () -> Unit,
     onEdgeAddressSave: (String) -> Unit,
@@ -153,7 +157,17 @@ fun MainScreen(
             onCalibrate = onCalibrate,
             onAimAgain = onAimAgain,
         )
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(24.dp))
+        Column(modifier = Modifier.fillMaxWidth()) {
+            LocalWind(
+                state = state.wind,
+                unit = state.rangeSettings.speedUnit,
+                enabled = canLeave,
+                onChange = onWindChange,
+                onRefused = onWindRefused,
+            )
+        }
+        Spacer(Modifier.height(24.dp))
         Text(
             text = when (capture.phase) {
                 CapturePhase.Idle -> stringResource(R.string.phase_idle)
@@ -981,6 +995,8 @@ private fun MainScreenPreview() {
             onSavedThrows = {},
             onCalibrate = {},
             onAimAgain = {},
+            onWindChange = {},
+            onWindRefused = {},
             onArm = {},
             onDisarm = {},
             onEdgeAddressSave = {},

@@ -1,6 +1,7 @@
 package sapienz.allison.disclab.range
 
 import sapienz.allison.disclab.network.ThrowResult
+import sapienz.allison.disclab.wind.Wind
 import kotlin.math.abs
 
 /** Side of a direction against the aim. */
@@ -19,7 +20,8 @@ data class Bank(val deg: Double, val tilt: Tilt)
  * The figures of a computed throw's result sheet. The phone's measured figures are [peakSpeedMps],
  * [direction] against the aim, [phoneBank] against the grip and [phoneLaunchDeg]. The simulated
  * disc's are [discSpeedMps], [discBank], [discLaunchDeg], [maxHeightM], [distanceM] and
- * [flightTimeS]. [amplification] is the disc's speed over the phone's peak speed.
+ * [flightTimeS]. [amplification] is the disc's speed over the phone's peak speed. The disc flew in
+ * [wind] and would have flown [calmDistanceM] without it, both null in calm air.
  */
 data class ResultFigures(
     val distanceM: Double,
@@ -33,6 +35,8 @@ data class ResultFigures(
     val discBank: Bank,
     val discLaunchDeg: Double,
     val amplification: Double,
+    val wind: Wind? = null,
+    val calmDistanceM: Double? = null,
 ) {
     companion object {
         /** Largest angle in degrees that shows as zero with one decimal. */
@@ -54,6 +58,8 @@ data class ResultFigures(
                 discBank = bankOf(release.discBankDeg),
                 discLaunchDeg = release.discLaunchAngleDeg,
                 amplification = release.virtualSpeedMps / release.peakSpeedMps,
+                wind = flight.wind,
+                calmDistanceM = flight.calm?.distanceM,
             )
         }
 

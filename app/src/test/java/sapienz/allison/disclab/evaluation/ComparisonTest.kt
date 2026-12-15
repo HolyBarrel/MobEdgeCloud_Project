@@ -84,6 +84,17 @@ class ComparisonTest {
     }
 
     @Test
+    fun aDifferenceInTheLastDigitsIsTheSameFlightButOneOfAMicrometerIsNot() {
+        val edge = result()
+
+        assertTrue(Comparison.sameFlight(edge, result(tier = "cloud", landingYM = 2.492 + 2.1e-14, spinRadS = -62.0 - 1.4e-14)))
+        assertFalse(Comparison.sameFlight(edge, result(landingYM = 2.492 + 1e-6)))
+        assertFalse(Comparison.sameFlight(edge, result(spinRadS = -62.0 + 1e-6)))
+        val shorter = result().let { it.copy(flight = it.flight.copy(samples = it.flight.samples.drop(1))) }
+        assertFalse(Comparison.sameFlight(edge, shorter))
+    }
+
+    @Test
     fun theLandingGapIsTheHorizontalDistanceBetweenTheLastSamples() {
         assertEquals(0.0, Comparison.landingGapM(result(), result(tier = "cloud")), 0.0)
         assertEquals(0.5, Comparison.landingGapM(result(landingYM = 2.0), result(landingYM = 2.5)), 1e-12)

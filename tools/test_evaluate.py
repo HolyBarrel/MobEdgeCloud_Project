@@ -183,6 +183,23 @@ class EvaluateTest(unittest.TestCase):
         self.assertIn("Key-up to result of the live throws: median 1450.0 ms over 1.", text)
         self.assertIn("the cloud was slower in 8 of 8.", text)
 
+    def test_a_run_left_out_leaves_the_sample_and_gets_its_own_table(self):
+        path = self.folder / "evaluation-a.csv"
+        _write(path, _run_rows() + _run_rows(run=2, label="hard", throw_id="id-b"))
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(0, evaluate.main([str(path), "--no-plot", "--leave-out", "evaluation-a.csv:2"]))
+            self.assertEqual(1, evaluate.main([str(path), "--no-plot", "--leave-out", "evaluation-a.csv:3"]))
+            with self.assertRaises(SystemExit):
+                evaluate.main([str(path), "--no-plot", "--leave-out", "evaluation-a.csv"])
+
+        text = out.getvalue()
+        self.assertIn("| Edge PC | 10 | 10 |", text)
+        self.assertNotIn("| Edge PC | hard | 10 |", text)
+        self.assertIn("8 complete pairs.", text)
+        self.assertIn("## Runs left out of the sample", text)
+        self.assertIn("| evaluation-a.csv | 2 | hard | Cloud | 10 | 8 | 1 | 1 | 104.5 |", text)
+        self.assertIn("| evaluation-a.csv | 2 | warmup | Cloud | ok | 900.0 |", text)
+
     def test_main_writes_the_summary_the_plot_and_the_sanitized_rows(self):
         path = self.folder / "evaluation-a.csv"
         _write(path, _run_rows())

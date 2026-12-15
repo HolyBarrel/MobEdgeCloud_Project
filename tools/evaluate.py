@@ -9,10 +9,11 @@ output folder.
 
 Usage:
     python tools/evaluate.py EVALUATION.csv [EVALUATION.csv ...] [--out DIR] [--no-plot]
-                             [--sanitized FILE.csv]
+                             [--leave-out FILE:RUN] [--sanitized FILE.csv]
 
 The sample is the comparison runs' warm pairs; the after-idle request and the warm-ups are listed
-on their own. Latencies are the phone's round trips in ms of the successful requests, and p95 is
+on their own. --leave-out takes a run, such as a repeated one, out of the sample and reports it in a
+table of its own. Latencies are the phone's round trips in ms of the successful requests, and p95 is
 the nearest-rank percentile, so with 10 values it is the maximum; a sample of fewer than TINY
 successful requests also lists its values. The effective payload rate is 8 x (request + response
 body bytes) / round trip in ms, in kbit/s: it leaves out headers and TLS and includes the wait for
@@ -112,8 +113,21 @@ def latency(rows: list[dict]) -> dict:
 
 
 def sample(rows: list[dict]) -> list[dict]:
-    """Returns the rows of the comparison runs' warm pairs."""
-    return [r for r in rows if r["operation"] == "compute" and r["state"] == "warm"]
+    """Returns the rows of the comparison runs' warm pairs, without those of the runs left out."""
+    return [r for r in rows if r["operation"] == "compute" and r["state"] == "warm" and not r.get("leftOut")]
+
+
+def leave_out(rows: list[dict], runs: list[tuple[str, int]]) -> None:
+    """Marks the rows of the comparison runs (file name, run number) as left out of the sample.
+
+    Raises ValueError for a run that has no comparison rows.
+    """
+    for file, run in runs:
+        chosen = [r for r in rows if r["file"] == file and r["run"] == run and r["operation"] == "compute"]
+        if not chosen:
+            raise ValueError(f"no comparison run {run} in {file}")
+        for r in chosen:
+            r["leftOut"] = True
 
 
 def server_times(rows: list[dict]) -> dict | None:
@@ -242,6 +256,15 @@ def summarize(rows: list[dict], files: list[str]) -> str:
             lines.append(
                 f"| {_ROUTE_NAMES[route]} | {_ms(times['motionMs'])} | {_ms(times['flightMs'])} | {_ms(times['totalMs'])} | {_ms(times['overheadMs'])} |"
             )
+
+    left = [r for r in rows if r.get("leftOut") and r["state"] == "warm"]
+    if left:
+        lines += ["", "## Runs left out of the sample", "", f"| File | Run | Recording | Tier | {_LATENCY_HEAD} | Values |", "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+        for file, run in sorted({(r["file"], r["run"]) for r in left}):
+            for route in ROUTES:
+                chosen = [r for r in left if r["file"] == file and r["run"] == run and r["route"] == route]
+                if chosen:
+                    lines.append(_latency_row([file, str(run), str(chosen[0]["label"]), _ROUTE_NAMES[route]], latency(chosen)))
 
     gaps = differences(pairs(rows))
     lines += ["", "## Paired round trips", ""]
@@ -391,8 +414,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("files", nargs="+", type=Path, metavar="EVALUATION.csv")
     parser.add_argument("--out", type=Path, help="folder of the summary and the plot (default: the first file's folder)")
     parser.add_argument("--no-plot", action="store_true", help="skip the PNG plot")
+    parser.add_argument("--leave-out", action="append", default=[], metavar="FILE:RUN", help="take a comparison run out of the sample")
     parser.add_argument("--sanitized", type=Path, metavar="FILE.csv", help="write the rows without their throw IDs")
     args = parser.parse_args(argv)
+    try:
+        left_out = [(name, int(run)) for name, run in (value.rsplit(":", 1) for value in args.leave_out)]
+    except ValueError:
+        parser.error("--leave-out takes FILE:RUN, such as evaluation-20261215T155415516Z.csv:2")
 
     rows: list[dict] = []
     for path in args.files:
@@ -403,6 +431,11 @@ def main(argv: list[str] | None = None) -> int:
             return 1
     if not rows:
         print("The files hold no rows.", file=sys.stderr)
+        return 1
+    try:
+        leave_out(rows, left_out)
+    except ValueError as error:
+        print(error, file=sys.stderr)
         return 1
     out = args.out or args.files[0].parent
     out.mkdir(parents=True, exist_ok=True)

@@ -21,7 +21,7 @@ Energy isn't measured (see [Not measured](#not-measured)).
 | Date | 15 Dec 2026, 16:57–17:18 |
 | Network | One home Wi-Fi network for the phone and the PC, with the PC on Wi-Fi too (Intel AX211) |
 | Edge PC | Intel Core i7-13700H, 16 GB RAM, Windows 11 Home, Python 3.14.7, `backend/server.py` |
-| Cloud | Cloud Run service `disclab-api` in Milan (`europe-west8`): 1 CPU, 512 MiB, concurrency 20, 0–2 instances |
+| Cloud | Cloud Run service `disclab-api` in Milan (`europe-west8`): 1 CPU, 512 MiB, concurrency 20, 0–2 instances, called at its own address. The load balancer came a day later and adds about 5 ms |
 | Backend | The same code on both tiers: the cloud runs the image of `ba9a4cb`, and the backend is unchanged since |
 | App | The test build of `dad60a1` |
 

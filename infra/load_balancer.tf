@@ -1,5 +1,5 @@
 # An external HTTPS load balancer in front of the Cloud Run service, which exists while load_balancer
-# is true. The service keeps its own address, so nothing depends on the load balancer.
+# is true. The service keeps its own address beside it.
 
 locals {
   # The load balancer needs the service behind it.

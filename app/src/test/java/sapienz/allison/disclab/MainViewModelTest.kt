@@ -2321,6 +2321,72 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aNewEdgeAddressIsCheckedAlsoWhileTheEarlierOneIsBeingChecked() = runTest {
+        val quick = FakeThrowClient()
+        val viewModel = viewModel(settings = autoSettings(), cloud = cloud, tokens = FakeTokens(), autoEdgeClient = quick)
+        runCurrent()
+        assertEquals("http://10.0.2.2:8000/v1/health", quick.requests.single().url)
+
+        viewModel.onEdgeAddressSave("10.0.2.3:8000")
+        runCurrent()
+        assertEquals(listOf("http://10.0.2.2:8000/v1/health", "http://10.0.2.3:8000/v1/health"), quick.requests.map { it.url })
+        quick.fail(0, ConnectException("Failed to connect"))
+        runCurrent()
+        assertEquals(EdgeStatus.Unknown, viewModel.uiState.value.edge)
+        quick.answer(1, 200, edgeHealth)
+        runCurrent()
+
+        assertEquals(EdgeStatus.Answering("10.0.2.3:8000", 0L), viewModel.uiState.value.edge)
+    }
+
+    @Test
+    fun withoutASavedAddressAutoSearchesOnceAMinuteAndChecksThePcItFinds() = runTest {
+        val quick = FakeThrowClient()
+        val finder = FakeEdgeFinder()
+        val viewModel = viewModel(
+            settings = FakeSettings("", RangeSettings(route = Route.AUTO)), finder = finder, cloud = cloud, tokens = FakeTokens(), autoEdgeClient = quick,
+        )
+        viewModel.onScreenStarted()
+        runCurrent()
+        assertEquals(1, finder.searches)
+
+        advanceTimeBy(61_000)
+        runCurrent()
+        assertEquals(2, finder.searches)
+        assertEquals(0, quick.requests.size)
+        viewModel.onScreenStopped()
+        advanceTimeBy(120_000)
+        runCurrent()
+        assertEquals(2, finder.searches)
+
+        finder.found = EdgeAddress("192.168.1.53", 8000)
+        viewModel.onScreenStarted()
+        runCurrent()
+        assertEquals(3, finder.searches)
+        assertEquals("http://192.168.1.53:8000/v1/health", quick.requests.single().url)
+        quick.answer(0, 200, edgeHealth)
+        runCurrent()
+        assertEquals(EdgeStatus.Answering("192.168.1.53:8000", 0L), viewModel.uiState.value.edge)
+
+        advanceTimeBy(180_000)
+        runCurrent()
+        assertEquals(3, finder.searches)
+    }
+
+    @Test
+    fun onAForcedRouteNothingSearchesForTheEdgeAgain() = runTest {
+        val finder = FakeEdgeFinder()
+        val viewModel = viewModel(settings = FakeSettings("", RangeSettings(route = Route.CLOUD)), finder = finder, cloud = cloud, tokens = FakeTokens())
+        viewModel.onScreenStarted()
+        runCurrent()
+
+        advanceTimeBy(180_000)
+        runCurrent()
+
+        assertEquals(1, finder.searches)
+    }
+
+    @Test
     fun onAutoTheSavesAndReadsGoThroughTheEdgeWhileItAnswers() = runTest {
         val client = FakeThrowClient()
         val quick = FakeThrowClient()

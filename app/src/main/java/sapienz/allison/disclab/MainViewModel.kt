@@ -1235,18 +1235,23 @@ class MainViewModel(
         return found
     }
 
-    /** Checks the edge PC's health route at the saved address, unless a check runs. */
+    /** Checks the edge PC's health route at the saved address, in place of a running check, which may be of an earlier address. */
     private fun checkEdge() {
-        if (edgeCheckJob?.isActive == true) return
+        edgeCheckJob?.cancel()
         edgeCheckJob = viewModelScope.launch { probeEdge() }
     }
 
     /**
      * Asks the edge PC at the saved address for its health answer, through [autoEdgeClient], and
-     * publishes whether it answers as an edge PC of the API's version; does nothing without an address.
+     * publishes whether it answers as an edge PC of the API's version. Without an address it has the
+     * edge PC searched for again later.
      */
     private suspend fun probeEdge() {
-        val address = EdgeAddress.parse(settings.edgeAddress.first()) ?: return
+        val address = EdgeAddress.parse(settings.edgeAddress.first())
+        if (address == null) {
+            recheckEdgeLater()
+            return
+        }
         val answers = try {
             val reply = autoEdgeClient.send("GET", address.healthUrl, body = null, token = null)
             ThrowApi.isEdgeHealth(reply.status, reply.body.decodeToString())
@@ -1294,7 +1299,7 @@ class MainViewModel(
     }
 
     /**
-     * Checks the edge PC again [EDGE_RECHECK_MS] after it stopped answering and every
+     * Checks the edge PC again [EDGE_RECHECK_MS] after it stopped answering, or wasn't found, and every
      * [EDGE_RECHECK_MS] after that, while the route is Auto, waiting for the screen to be started:
      * first the saved address, then a search, and the address the search finds.
      */

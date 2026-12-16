@@ -125,6 +125,16 @@ class CloudResultsTest(unittest.TestCase):
         listed = {row["throwId"]: (row["mode"], row["powerMode"]) for row in self.get("/v1/results").json()["results"]}
         self.assertEqual({"t-1": ("hole", "approach"), "t-2": ("hole", "realistic"), "t-3": ("range", "enhanced")}, listed)
 
+    def test_the_list_names_the_round_of_a_throw_on_a_hole_and_none_on_the_range(self) -> None:
+        self.put("t-1", encoded(hole_body("t-1", roundId="round-7", throwNumber=3, strokes=4, completed=False, hitTimeS=None)))
+        self.put("t-2", encoded(save_body("t-2")))
+
+        rows = {row["throwId"]: row for row in self.get("/v1/results").json()["results"]}
+        self.assertEqual({"roundId": "round-7", "throwNumber": 3, "strokes": 4, "par": 3, "completed": False}, rows["t-1"]["hole"])
+        self.assertEqual(
+            {"throwId", "sessionId", "mode", "powerMode", "tier", "distanceM", "flightTimeS", "createdAt"}, set(rows["t-2"])
+        )
+
     def test_a_bad_hole_object_is_a_bad_request(self) -> None:
         cases = {
             "a hole on the range": {**hole_body(), "mode": "range"},

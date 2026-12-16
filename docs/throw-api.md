@@ -221,7 +221,7 @@ token, and the owner is always the token's user.
 | Route | Answer |
 |---|---|
 | `PUT /v1/results/{throwId}` | Stores the save body below. 200 `{"apiVersion": 1, "throwId": …, "stored": true, "createdAt": …}` when it is stored or was stored already with the same bytes; 409 `conflict` when other bytes are stored under the throw ID; 400 `badRequest` for a malformed body or a `throwId` that isn't the path's; 413 above 256 000 bytes. |
-| `GET /v1/results?limit=N` | `{"apiVersion": 1, "results": [...]}`, the owner's newest N results (1 to 50, 20 without a limit), the newest first, each as `throwId`, `sessionId`, `mode`, `powerMode`, `tier`, `distanceM`, `flightTimeS` and `createdAt` (UTC, ISO 8601). 400 for another limit. |
+| `GET /v1/results?limit=N` | `{"apiVersion": 1, "results": [...]}`, the owner's newest N results (1 to 50, 20 without a limit), the newest first, each as `throwId`, `sessionId`, `mode`, `powerMode`, `tier`, `distanceM`, `flightTimeS` and `createdAt` (UTC, ISO 8601). A throw on a hole also has `hole` with its `roundId`, `throwNumber`, `strokes`, `par` and `completed`, as its save body holds them. 400 for another limit. |
 | `GET /v1/results/{throwId}` | The save body exactly as it was stored; 404 `notFound` for a result that doesn't exist or belongs to another player. |
 
 The save body, which the phone freezes as bytes and sends again unchanged until it is stored:

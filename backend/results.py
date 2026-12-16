@@ -29,6 +29,8 @@ MAX_SAVE_BYTES = 256_000
 # The number of results a list holds without a limit, and at most.
 DEFAULT_LIST_LIMIT = 20
 MAX_LIST_LIMIT = 50
+# The fields of a throw's hole object that the list answers.
+LISTED_HOLE_FIELDS = ("roundId", "throwNumber", "strokes", "par", "completed")
 # The OAuth scope of Firestore's REST API.
 DATASTORE_SCOPE = "https://www.googleapis.com/auth/datastore"
 # The time in s that a request to Firestore may take.
@@ -153,8 +155,12 @@ class StoredResult:
     summary: dict[str, Any]
 
     def summary_json(self, throw_id: str) -> dict[str, Any]:
-        """Returns the result's summary as the list answers it."""
-        return {"throwId": throw_id, **self.summary, "createdAt": self.created_at}
+        """Returns the result's summary as the list answers it, with the round of a throw on a hole from its body."""
+        listed = {"throwId": throw_id, **self.summary, "createdAt": self.created_at}
+        if self.summary.get("mode") == "hole":
+            hole = json.loads(self.body)["hole"]
+            listed["hole"] = {name: hole[name] for name in LISTED_HOLE_FIELDS}
+        return listed
 
 
 def stored_result(body: bytes, parsed: SaveBody, now: datetime.datetime) -> StoredResult:

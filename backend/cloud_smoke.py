@@ -167,6 +167,9 @@ def main(argv: list[str] | None = None) -> int:
     status, _, ms = call("PUT", hole_url, on_hole, token)
     stored_hole = call("GET", hole_url, token=token)[1]
     check("a throw on a hole", status == 200 and stored_hole == on_hole, status, ms)
+    status, listing, ms = call("GET", f"{base}/v1/results", token=token)
+    rounds = [row.get("hole", {}).get("roundId") for row in listing.get("results", []) if row["throwId"] == hole_id]
+    check("its round in the list", rounds == [hole["roundId"]], status, ms)
     status, refused, ms = call("PUT", hole_url, {**on_hole, "mode": "range"}, token)
     check("a hole on the range", status == 400, status, ms, (refused.get("error") or {}).get("kind", ""))
     status, second, _ = call("POST", SIGN_UP_URL.format(key=key), {"returnSecureToken": True})

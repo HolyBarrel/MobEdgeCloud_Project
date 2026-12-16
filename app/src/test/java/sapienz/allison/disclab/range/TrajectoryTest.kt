@@ -49,6 +49,8 @@ class TrajectoryTest {
 
         assertEquals(trajectory.until(0.03).samples, flownTrajectory(flight, hitTimeS = 0.03).samples)
         assertEquals(trajectory.samples, flownTrajectory(flight, hitTimeS = null).samples)
+        assertEquals(trajectory.until(0.03).distanceM, flownDistanceM(flight, hitTimeS = 0.03), 1e-12)
+        assertEquals(1.0, flownDistanceM(flight, hitTimeS = null), 0.0)
     }
 
     @Test

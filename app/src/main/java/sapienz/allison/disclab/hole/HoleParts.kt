@@ -7,8 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Button
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -49,39 +49,40 @@ import sapienz.allison.disclab.range.isDarkSurface
 import sapienz.allison.disclab.range.offset
 import sapienz.allison.disclab.range.powerModeName
 
-/**
- * Shows the choice between the driving range and the hole, which goes to [onPlayHole], and while the
- * hole is played its [state]: the map with the round's [throws], the distance to the basket, the
- * score, the throw sent last ([send]) with the button that calls [onPlay], the power of the next
- * throw, which goes to [onPowerChange], and the button that calls [onNewRound]. Once the hole is
- * complete, another button calls [onPlayRound]. All of it reacts only while [enabled].
- */
+/** Shows the choice between the driving range and the hole, which is [playing] or not, and passes it to [onPlayHole] while [enabled]. */
 @Composable
-internal fun Game(
-    state: HoleState,
-    throws: List<SendState.Computed>,
-    send: SendState?,
-    enabled: Boolean,
-    onPlayHole: (Boolean) -> Unit,
-    onPowerChange: (PowerMode) -> Unit,
-    onNewRound: () -> Unit,
-    onPlay: () -> Unit,
-    onPlayRound: () -> Unit,
-) {
+internal fun GameChoice(playing: Boolean, enabled: Boolean, onPlayHole: (Boolean) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(
-            selected = !state.playing,
+            selected = !playing,
             onClick = { onPlayHole(false) },
             label = { Text(text = stringResource(R.string.play_range)) },
             enabled = enabled,
         )
         FilterChip(
-            selected = state.playing,
+            selected = playing,
             onClick = { onPlayHole(true) },
             label = { Text(text = stringResource(R.string.play_hole)) },
             enabled = enabled,
         )
     }
+}
+
+/**
+ * Shows the round of [state] while the hole is played: the map with its [throws], the distance to the
+ * basket, the score, the button that calls [onNewRound], and the power of the next throw, which goes
+ * to [onPowerChange]. Once the hole is complete, a button calls [onPlayRound]. All of it reacts only
+ * while [enabled].
+ */
+@Composable
+internal fun HoleCard(
+    state: HoleState,
+    throws: List<SendState.Computed>,
+    enabled: Boolean,
+    onPowerChange: (PowerMode) -> Unit,
+    onNewRound: () -> Unit,
+    onPlayRound: () -> Unit,
+) {
     val round = state.round
     if (!state.playing || round == null) return
     val small = MaterialTheme.typography.bodySmall
@@ -103,13 +104,8 @@ internal fun Game(
             )
             if (last != null && !last.completed) Text(text = scoreText(last), style = small)
             if (last?.penalty == true) Text(text = stringResource(R.string.hole_penalty), style = small)
-            if (send is SendState.Computed && send.hole?.roundId == round.id) {
-                Button(onClick = onPlay, enabled = enabled) {
-                    Text(text = stringResource(R.string.send_play))
-                }
-            }
             if (round.completed) {
-                OutlinedButton(onClick = onPlayRound, enabled = enabled) {
+                FilledTonalButton(onClick = onPlayRound, enabled = enabled) {
                     Text(text = stringResource(R.string.round_play))
                 }
             }
@@ -117,16 +113,6 @@ internal fun Game(
                 Text(text = stringResource(R.string.hole_new_round))
             }
         }
-    }
-    when (send) {
-        is SendState.Sending -> Text(text = stringResource(R.string.hole_computing), style = small)
-        is SendState.Refused ->
-            Text(text = stringResource(R.string.hole_not_counted, send.reason), style = small, color = MaterialTheme.colorScheme.error)
-
-        is SendState.Failed ->
-            Text(text = stringResource(R.string.hole_not_counted, send.message), style = small, color = MaterialTheme.colorScheme.error)
-
-        else -> Unit
     }
     val suggested = state.suggestedPower
     if (round.completed || suggested == null) return

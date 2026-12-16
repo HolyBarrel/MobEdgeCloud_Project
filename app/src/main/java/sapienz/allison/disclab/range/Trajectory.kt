@@ -44,6 +44,10 @@ class Trajectory(val samples: List<FlightSample>) {
 fun flownTrajectory(flight: FlightResult, hitTimeS: Double?): Trajectory =
     Trajectory(flight.samples).let { if (hitTimeS != null) it.until(hitTimeS) else it }
 
+/** Returns the distance in m of [flight] from the release to its landing, or to the basket that it hit [hitTimeS] s after the release. */
+fun flownDistanceM(flight: FlightResult, hitTimeS: Double?): Double =
+    if (hitTimeS != null) flownTrajectory(flight, hitTimeS).distanceM else flight.distanceM
+
 /** Returns the path of [flight]'s throw without its wind as a trajectory along the ground, or null in calm air. */
 fun calmTrajectory(flight: FlightResult): Trajectory? = flight.calm?.pathM?.takeIf { it.isNotEmpty() }?.let { path ->
     Trajectory(path.mapIndexed { index, point -> FlightSample(index * flight.sampleIntervalMs / 1000.0, point.xM, point.yM, zM = 0.0) })

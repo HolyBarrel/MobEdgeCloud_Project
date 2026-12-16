@@ -148,6 +148,8 @@ data class MainUiState(
     val rangeSettings: RangeSettings = RangeSettings(),
     /** Whether the settings screen is open. */
     val settingsOpen: Boolean = false,
+    /** Whether the sensor readings are open on the settings. */
+    val readingsOpen: Boolean = false,
     /** The cloud's host; null when this build has no cloud. */
     val cloudHost: String? = null,
     /** The Firebase user of the player's sign-in; null before the first. */
@@ -164,7 +166,15 @@ data class MainUiState(
     val roundThrows: List<SendState.Computed> = emptyList(),
     /** The round on the playback screen, which plays throw by throw; null while none shows. */
     val roundPlayback: RoundPlayback? = null,
-)
+) {
+    /** The place of the navigation bar that is on screen. */
+    val place: Place
+        get() = when {
+            settingsOpen -> Place.SETTINGS
+            saved != null -> Place.SAVED
+            else -> Place.PLAY
+        }
+}
 
 /** Progress or result of a search for the edge PC on the local network. */
 sealed interface SearchState {
@@ -674,8 +684,31 @@ class MainViewModel(
         _uiState.update { it.copy(settingsOpen = true) }
     }
 
-    /** Closes the settings screen. */
-    fun onSettingsClose() = _uiState.update { it.copy(settingsOpen = false) }
+    /** Closes the settings screen and the sensor readings on it. */
+    fun onSettingsClose() = _uiState.update { it.copy(settingsOpen = false, readingsOpen = false) }
+
+    /** Opens the sensor readings on the settings; does nothing while the settings are closed. */
+    fun onReadingsOpen() = _uiState.update { it.copy(readingsOpen = it.settingsOpen) }
+
+    /** Closes the sensor readings, back to the settings. */
+    fun onReadingsClose() = _uiState.update { it.copy(readingsOpen = false) }
+
+    /**
+     * Goes to [place] of the navigation bar, or from the sensor readings back to the settings; does
+     * nothing while a throw is recorded or finalized.
+     */
+    fun onPlaceChange(place: Place) {
+        if (throwActive()) return
+        onReadingsClose()
+        if (place == _uiState.value.place) return
+        onSettingsClose()
+        onSavedClose()
+        when (place) {
+            Place.SETTINGS -> onSettingsOpen()
+            Place.PLAY -> Unit
+            Place.SAVED -> onSavedOpen()
+        }
+    }
 
     /**
      * Shows [changed] as the range's settings at once, so a quick next change builds on it, and saves

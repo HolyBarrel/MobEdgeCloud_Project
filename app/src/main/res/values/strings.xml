@@ -1,9 +1,11 @@
 <resources>
     <string name="app_name">DiscLab</string>
+    <string name="place_settings">Settings</string>
+    <string name="place_play">Play</string>
+    <string name="place_saved">Saved throws</string>
     <string name="tagline">A Motion-Based Disc Golf Training Simulator</string>
 
     <!-- Capture phases -->
-    <string name="phase_idle">Capture is off. The volume buttons work as usual.</string>
     <string name="phase_ready">Ready. Hold volume-down through the throw (at most %1$d s) and let go at the moment of release.</string>
     <string name="phase_recording">Recording. Let go of volume-down to release.</string>
     <string name="phase_finalizing">Released. Recording the tail.</string>
@@ -13,6 +15,7 @@
     <string name="calibration_none">Calibration: none</string>
     <string name="calibration_aim_only">Calibration: aim set, grip missing</string>
     <string name="calibration_done">Calibration: aim and grip set</string>
+    <string name="calibration_offer">Aim at a landmark, then hold your throwing grip.</string>
     <string name="calibration_lost">The calibration was cleared, because leaving the app restarts the sensors.</string>
     <string name="calibrate">Calibrate</string>
     <string name="calibrate_again">Calibrate again</string>
@@ -47,7 +50,6 @@
 
     <!-- Edge PC -->
     <string name="edge_title">Connection</string>
-    <string name="connection_route">Route: %1$s (change it in the settings)</string>
     <string name="connection_cloud">Cloud: %1$s, not signed in yet</string>
     <string name="connection_cloud_signed_in">Cloud: %1$s, signed in as %2$s</string>
     <string name="connection_no_cloud">This build has no cloud address.</string>
@@ -62,7 +64,7 @@
     <string name="settings_route_note">Where each throw is computed; a throw keeps its route, also when it is sent again.</string>
     <string name="settings_route_auto_detail">The edge PC while it answers, else Google Cloud; a throw falls back to the cloud once when the PC doesn\'t answer</string>
     <string name="settings_route_auto_no_cloud">The edge PC: this build has no cloud to fall back to</string>
-    <string name="settings_route_edge_detail">The PC on this network, found or typed below on the main screen</string>
+    <string name="settings_route_edge_detail">The PC on this network, found or typed below</string>
     <string name="settings_route_cloud_detail">Google Cloud, with an anonymous sign-in</string>
     <string name="settings_route_cloud_missing">Not in this build: it has no cloud address</string>
     <string name="sheet_tier">Computed on</string>
@@ -93,7 +95,6 @@
     <string name="save_waiting">waiting to be sent</string>
     <string name="save_failed">Save failed: %1$s</string>
     <string name="saves_retry">Retry saves</string>
-    <string name="saved_open">Saved throws</string>
     <string name="saved_title">Saved throws</string>
     <string name="saved_loading">Loading the saved throws…</string>
     <plurals name="saved_loaded">
@@ -127,8 +128,6 @@
     <string name="edge_address_label">Address (host:port)</string>
     <string name="edge_address_example">192.168.1.20:8000</string>
     <string name="edge_save">Save</string>
-    <string name="edge_none">Without an address, throws stay on the phone.</string>
-    <string name="edge_ready">Each captured throw goes to %1$s.</string>
     <string name="edge_find">Find PC</string>
     <string name="search_searching">Searching the local network…</string>
     <string name="search_found">Found the DiscLab PC at %1$s.</string>
@@ -137,7 +136,6 @@
     <string name="edge_local_network_denied">Finding and reaching the PC needs the permission to find and connect to devices on the local network.</string>
     <string name="edge_allow_local_network">Allow local network</string>
     <string name="edge_open_settings">Open settings</string>
-    <string name="send_sending">Throw %1$s: sending to %2$s…</string>
     <string name="send_computed">Throw %1$s, computed on the %2$s:</string>
     <string name="send_fell_back">The edge PC didn\'t answer, so the cloud computed it.</string>
     <string name="send_flight">%1$.1f m in %2$.2f s, highest %3$.1f m</string>
@@ -153,11 +151,17 @@
     <string name="send_round_trip_from_release">Round trip %1$.0f ms, release to result %2$.0f ms</string>
     <string name="send_server_times">Server: motion %1$.1f ms, flight %2$.1f ms, total %3$.1f ms</string>
     <string name="send_sizes">Bytes: request %1$d, answer %2$d</string>
-    <string name="send_refused">Throw %1$s refused (%2$s): %3$s</string>
-    <string name="send_failed">Throw %1$s not computed: %2$s</string>
-    <string name="send_failed_file">Nothing sent: %1$s</string>
     <string name="send_again">Send again</string>
     <string name="send_play">Play flight</string>
+
+    <!-- The last throw and the destination of the next one, on the place to play -->
+    <string name="throw_computing">Computing the throw…</string>
+    <string name="throw_flight">%1$.1f m in %2$.1f s</string>
+    <string name="throw_tier">Computed on the %1$s</string>
+    <string name="throw_not_counted">Throw not counted: %1$s</string>
+    <string name="destination_edge">Throws go to the edge PC (%1$s).</string>
+    <string name="destination_cloud">Throws go to Google Cloud.</string>
+    <string name="destination_none">Throws stay on the phone: set the connection in the settings.</string>
 
     <!-- Playback -->
     <string name="playback_back">Back</string>
@@ -212,7 +216,6 @@
     <string name="legend_top">%1$d+ m</string>
 
     <!-- Settings -->
-    <string name="settings_open">Settings</string>
     <string name="settings_title">Settings</string>
     <string name="settings_power_mode">Throw power</string>
     <string name="settings_power_note">For the driving range, from the next throw. On the hole you choose the power for each throw.</string>
@@ -223,6 +226,8 @@
     <string name="settings_kmh">km/h</string>
     <string name="settings_playback">Playback and feedback</string>
     <string name="settings_trail">Height-colored trail</string>
+    <string name="settings_developer">Developer</string>
+    <string name="settings_developer_note">The last throw\'s figures and sensors, the export of recordings and the measured comparison.</string>
     <string name="settings_haptics">Vibrate when the release is recorded and the result is ready</string>
 
     <!-- Last throw -->
@@ -240,6 +245,7 @@
     <string name="cancel_held_too_long">held too long</string>
 
     <!-- Sensors -->
+    <string name="readings_title">Sensor readings</string>
     <string name="stream_accelerometer">Accelerometer</string>
     <string name="stream_gyroscope">Gyroscope</string>
     <string name="stream_game_rotation_vector">Game rotation vector</string>
@@ -294,8 +300,6 @@
     <string name="hole_under_par">%1$s under par</string>
     <string name="hole_over_par">%1$s over par</string>
     <string name="hole_penalty">Out of bounds: 1 penalty stroke, same lie again.</string>
-    <string name="hole_computing">Computing the throw…</string>
-    <string name="hole_not_counted">Throw not counted: %1$s</string>
     <string name="hole_power">Power of the next throw: %1$s suggested</string>
     <string name="power_drive">Drive</string>
     <string name="power_approach">Approach</string>

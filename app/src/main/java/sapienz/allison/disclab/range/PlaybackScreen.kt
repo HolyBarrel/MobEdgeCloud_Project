@@ -105,8 +105,7 @@ fun PlaybackScreen(
     val flight = computed.result.flight
     val hole = computed.hole
     val trajectory = remember(flight, hole) { flownTrajectory(flight, hole?.hitTimeS) }
-    // The server's distance is that of the free flight, which a hit ends early.
-    val distanceM = if (hole?.hitTimeS != null) trajectory.distanceM else flight.distanceM
+    val distanceM = remember(flight, hole) { flownDistanceM(flight, hole?.hitTimeS) }
     val calm = remember(flight) { calmTrajectory(flight) }
     // The play ends once the disc and its flight without the wind have landed.
     val endS = maxOf(trajectory.endS, calm?.endS ?: 0.0)

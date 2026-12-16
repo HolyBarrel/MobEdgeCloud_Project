@@ -1583,6 +1583,53 @@ class MainViewModelTest {
     }
 
     @Test
+    fun theNavigationBarLeadsToItsPlacesAndVolumeDownIsAThrowOnPlayOnly() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = viewModel(recorderWithSamples(), settings = FakeSettings(edge), client = client, cloud = cloud, tokens = FakeTokens())
+        runCurrent()
+        assertEquals(Place.PLAY, viewModel.uiState.value.place)
+        viewModel.onArm()
+
+        viewModel.onPlaceChange(Place.SETTINGS)
+        assertEquals(Place.SETTINGS, viewModel.uiState.value.place)
+        assertFalse(viewModel.onThrowKey(ThrowKey.Down(MOCK_PRESS_MS, repeatCount = 0)))
+        viewModel.onPlaceChange(Place.SAVED)
+        runCurrent()
+        assertEquals(Place.SAVED, viewModel.uiState.value.place)
+        assertFalse(viewModel.uiState.value.settingsOpen)
+        assertEquals("http://10.0.2.2:8000/v1/results?limit=50", client.requests.single().url)
+        assertFalse(viewModel.onThrowKey(ThrowKey.Down(MOCK_PRESS_MS, repeatCount = 0)))
+        viewModel.onPlaceChange(Place.PLAY)
+        assertEquals(Place.PLAY, viewModel.uiState.value.place)
+        assertNull(viewModel.uiState.value.saved)
+
+        assertTrue(viewModel.onThrowKey(ThrowKey.Down(MOCK_PRESS_MS, repeatCount = 0)))
+        viewModel.onPlaceChange(Place.SETTINGS)
+        viewModel.onPlaceChange(Place.SAVED)
+        assertEquals(Place.PLAY, viewModel.uiState.value.place)
+        assertTrue(viewModel.capture.phase is CapturePhase.Recording)
+    }
+
+    @Test
+    fun theSensorReadingsOpenOnTheSettingsAndCloseWithThem() = runTest {
+        val viewModel = viewModel()
+        viewModel.onReadingsOpen()
+        assertFalse(viewModel.uiState.value.readingsOpen)
+
+        viewModel.onPlaceChange(Place.SETTINGS)
+        viewModel.onReadingsOpen()
+        assertTrue(viewModel.uiState.value.readingsOpen)
+        viewModel.onPlaceChange(Place.SETTINGS)
+        assertFalse(viewModel.uiState.value.readingsOpen)
+        assertEquals(Place.SETTINGS, viewModel.uiState.value.place)
+
+        viewModel.onReadingsOpen()
+        viewModel.onPlaceChange(Place.PLAY)
+        viewModel.onPlaceChange(Place.SETTINGS)
+        assertFalse(viewModel.uiState.value.readingsOpen)
+    }
+
+    @Test
     fun theSettingsDontOpenDuringAThrow() = runTest {
         val viewModel = viewModel()
         runCurrent()

@@ -18,7 +18,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -38,11 +37,15 @@ import java.time.ZoneId
 /**
  * Full-screen list of the player's saved throws in [state], the newest first. A tap on a throw calls
  * [onOpen] with its ID. The throws of a round on a hole are one row, whose tap calls [onOpenRound]
- * with the round's ID. "Load again" calls [onLoadAgain], and Back calls [onBack].
+ * with the round's ID, and "Load again" calls [onLoadAgain]. Above the list stand the [saves] that wait
+ * on the phone, with the button that calls [onRetrySaves], and the refused ones. The system back calls
+ * [onBack].
  */
 @Composable
 fun SavedThrowsScreen(
     state: SavedThrowsState,
+    saves: SaveSummary,
+    onRetrySaves: () -> Unit,
     onOpen: (String) -> Unit,
     onOpenRound: (String) -> Unit,
     onLoadAgain: () -> Unit,
@@ -53,16 +56,12 @@ fun SavedThrowsScreen(
     // Gives the screen's text the theme's color on its surface, light or dark.
     Surface(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onBack) {
-                    Text(text = stringResource(R.string.playback_back))
-                }
-                Text(text = stringResource(R.string.saved_title), style = MaterialTheme.typography.titleMedium)
-            }
             Column(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                Text(text = stringResource(R.string.saved_title), style = MaterialTheme.typography.titleLarge)
+                WaitingSaves(saves, onRetrySaves)
                 when (val list = state.list) {
                     SavedList.Loading -> Text(text = stringResource(R.string.saved_loading))
                     is SavedList.Failed -> {
@@ -93,6 +92,26 @@ fun SavedThrowsScreen(
                 }
             }
         }
+    }
+}
+
+/** Shows how many of [saves] wait on the phone, with the button that calls [onRetry], and how many were refused. */
+@Composable
+private fun WaitingSaves(saves: SaveSummary, onRetry: () -> Unit) {
+    if (saves.pending > 0) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(text = pluralStringResource(R.plurals.saves_pending, saves.pending, saves.pending), modifier = Modifier.weight(1f))
+            OutlinedButton(onClick = onRetry) {
+                Text(text = stringResource(R.string.saves_retry))
+            }
+        }
+    }
+    if (saves.failed > 0) {
+        Text(
+            text = pluralStringResource(R.plurals.saves_failed, saves.failed, saves.failed),
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }
 

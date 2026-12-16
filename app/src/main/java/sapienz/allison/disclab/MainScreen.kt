@@ -92,7 +92,7 @@ import kotlin.math.abs
  * [onEdgeAddressSave], and the measured comparison's label and after-idle switch to [onEvaluationLabelChange] and
  * [onEvaluationAfterIdleChange]. The local wind's switch goes to [onWindChange], and a refused location permission to
  * [onWindRefused]. The choice between the range and the hole goes to [onPlayHole], the hole's power to
- * [onHolePowerChange], and its "New round" to [onNewRound].
+ * [onHolePowerChange], its "New round" to [onNewRound] and its "Play round" to [onPlayRound].
  */
 @Composable
 fun MainScreen(
@@ -102,6 +102,7 @@ fun MainScreen(
     onPlayHole: (Boolean) -> Unit,
     onHolePowerChange: (PowerMode) -> Unit,
     onNewRound: () -> Unit,
+    onPlayRound: () -> Unit,
     onCalibrate: () -> Unit,
     onAimAgain: () -> Unit,
     onWindChange: (Boolean) -> Unit,
@@ -159,12 +160,14 @@ fun MainScreen(
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Game(
                 state = state.hole,
+                throws = state.roundThrows,
                 send = state.send,
                 enabled = canLeave,
                 onPlayHole = onPlayHole,
                 onPowerChange = onHolePowerChange,
                 onNewRound = onNewRound,
                 onPlay = onPlay,
+                onPlayRound = onPlayRound,
             )
         }
         Spacer(Modifier.height(16.dp))
@@ -1014,6 +1017,7 @@ private fun MainScreenPreview() {
             onPlayHole = {},
             onHolePowerChange = {},
             onNewRound = {},
+            onPlayRound = {},
             onCalibrate = {},
             onAimAgain = {},
             onWindChange = {},

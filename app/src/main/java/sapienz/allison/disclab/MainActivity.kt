@@ -42,6 +42,7 @@ import sapienz.allison.disclab.capture.SensorRecorder
 import sapienz.allison.disclab.capture.ThrowKey
 import sapienz.allison.disclab.evaluation.FileEvaluationLog
 import sapienz.allison.disclab.haptics.VibratorHaptics
+import sapienz.allison.disclab.hole.RoundPlaybackScreen
 import sapienz.allison.disclab.notices.AndroidNotifier
 import sapienz.allison.disclab.network.Authenticator
 import sapienz.allison.disclab.network.CloudConfig
@@ -60,8 +61,9 @@ import sapienz.allison.disclab.wind.OpenMeteoWindSource
 import java.io.File
 
 /**
- * Hosts [MainScreen], [AimScreen], [GripScreen], [PlaybackScreen] and [SettingsScreen] and forwards
- * key, lifecycle and focus events to [MainViewModel].
+ * Hosts [MainScreen], [AimScreen], [GripScreen], [PlaybackScreen], [RoundPlaybackScreen],
+ * [SavedThrowsScreen] and [SettingsScreen] and forwards key, lifecycle and focus events to
+ * [MainViewModel].
  */
 class MainActivity : ComponentActivity() {
     /**
@@ -131,6 +133,7 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(armed, step != null, calibrated) { holdWindow(armed, step != null, calibrated) }
                 if (step != null || state.aim != null) FrameTicks(onFrame = viewModel::onFrame)
                 val playback = state.playback
+                val roundPlayback = state.roundPlayback
                 if (step != null) {
                     when (step.kind) {
                         StepKind.AIM -> AimScreen(
@@ -146,6 +149,14 @@ class MainActivity : ComponentActivity() {
                             onCancel = viewModel::onStepCancel,
                         )
                     }
+                } else if (roundPlayback != null) {
+                    RoundPlaybackScreen(
+                        playback = roundPlayback,
+                        saves = state.saves.states,
+                        unit = state.rangeSettings.speedUnit,
+                        showTrail = state.rangeSettings.trail,
+                        onClose = viewModel::onRoundPlaybackClose,
+                    )
                 } else if (playback != null) {
                     PlaybackScreen(
                         computed = playback,
@@ -156,6 +167,7 @@ class MainActivity : ComponentActivity() {
                         showTrail = state.rangeSettings.trail,
                         onBack = viewModel::onPlaybackClose,
                         onNextThrow = viewModel::onNextThrow,
+                        onPlayRound = viewModel::onRoundPlay,
                         onFinish = viewModel::onFinish,
                     )
                 } else if (state.settingsOpen) {
@@ -169,6 +181,7 @@ class MainActivity : ComponentActivity() {
                     SavedThrowsScreen(
                         state = state.saved!!,
                         onOpen = viewModel::onSavedThrowOpen,
+                        onOpenRound = viewModel::onSavedRoundOpen,
                         onLoadAgain = viewModel::onSavedLoadAgain,
                         onBack = viewModel::onSavedClose,
                     )
@@ -181,6 +194,7 @@ class MainActivity : ComponentActivity() {
                             onPlayHole = viewModel::onPlayHole,
                             onHolePowerChange = viewModel::onHolePowerChange,
                             onNewRound = viewModel::onNewRound,
+                            onPlayRound = viewModel::onRoundPlay,
                             onCalibrate = viewModel::onCalibrate,
                             onAimAgain = viewModel::onAimAgain,
                             onWindChange = viewModel::onWindChange,

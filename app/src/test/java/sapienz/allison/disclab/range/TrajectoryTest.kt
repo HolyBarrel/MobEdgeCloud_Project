@@ -44,6 +44,14 @@ class TrajectoryTest {
     }
 
     @Test
+    fun aFlownFlightEndsAtTheBasketItHitOrAtItsLanding() {
+        val flight = FlightResult(distanceM = 1.0, flightTimeS = 0.05, maxHeightM = 1.1, samples = trajectory.samples)
+
+        assertEquals(trajectory.until(0.03).samples, flownTrajectory(flight, hitTimeS = 0.03).samples)
+        assertEquals(trajectory.samples, flownTrajectory(flight, hitTimeS = null).samples)
+    }
+
+    @Test
     fun atASampleThePositionIsThatSample() {
         assertSample(FlightSample(0.02, 0.4, 0.1, 1.05), trajectory.positionAt(0.02))
     }

@@ -59,7 +59,6 @@ class RoundTest {
         assertTrue(round.completed)
         assertFalse(played.tapIn || played.penalty)
         assertEquals(Hole.FLAT_55.basketM, round.lieM)
-        assertEquals(-2, played.toPar)
     }
 
     @Test
@@ -91,7 +90,7 @@ class RoundTest {
     }
 
     @Test
-    fun aRoundIsScoredThrowByThrowAgainstPar() {
+    fun aRoundIsScoredThrowByThrow() {
         val first = start.with("t-1", start.landingAt(40.0, 5.0))
         val second = first.with("t-2", first.landingAt(50.0, 31.0))
         val third = second.with("t-3", second.landingAt(51.0, 1.0))
@@ -100,7 +99,6 @@ class RoundTest {
         assertEquals(listOf(1, 2, 3, 4), fourth.throws.values.map { it.number })
         assertEquals(listOf(1, 3, 4, 5), fourth.throws.values.map { it.strokes })
         assertEquals(listOf("t-1", "t-2", "t-3", "t-4"), fourth.throws.keys.toList())
-        assertEquals(2, fourth.last!!.toPar)
         assertTrue(fourth.completed)
     }
 

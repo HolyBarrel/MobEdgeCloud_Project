@@ -85,9 +85,11 @@ import sapienz.allison.disclab.saves.SaveQueue
 import sapienz.allison.disclab.saves.SaveState
 import sapienz.allison.disclab.saves.SaveStore
 import sapienz.allison.disclab.saves.SaveSummary
+import sapienz.allison.disclab.saves.SavedEntry
 import sapienz.allison.disclab.saves.SavedFailure
 import sapienz.allison.disclab.saves.SavedList
 import sapienz.allison.disclab.saves.SavedThrowsState
+import sapienz.allison.disclab.saves.savedEntries
 import sapienz.allison.disclab.settings.RangeSettings
 import sapienz.allison.disclab.settings.SettingsStore
 import sapienz.allison.disclab.wind.NoWind
@@ -158,6 +160,10 @@ data class MainUiState(
     val wind: WindState = WindState(),
     /** The player's game on the hole, and whether the next throws play it. */
     val hole: HoleState = HoleState(),
+    /** The computed throws of the round on the hole, in the order they were thrown. */
+    val roundThrows: List<SendState.Computed> = emptyList(),
+    /** The round on the playback screen, which plays throw by throw; null while none shows. */
+    val roundPlayback: RoundPlayback? = null,
 )
 
 /** Progress or result of a search for the edge PC on the local network. */
@@ -222,6 +228,12 @@ sealed interface SendState {
      */
     data class Failed(val throwId: String?, val message: String, val canSendAgain: Boolean) : SendState
 }
+
+/**
+ * A round on the playback screen: its [throws] in the order they were thrown, and the round trips of
+ * their reads together in ms [readMs], null for the round of this run.
+ */
+data class RoundPlayback(val throws: List<SendState.Computed>, val readMs: Double? = null)
 
 /** A read of the saved throws: the server's [reply] with its [roundTripMs], or the [failure] of a request that wasn't answered with 200. */
 private class SavedRead(val reply: HttpReply? = null, val roundTripMs: Double = 0.0, val failure: SavedFailure? = null)
@@ -462,7 +474,7 @@ class MainViewModel(
     /** Applies [key]; returns true when the key is consumed. Ignores and doesn't consume it while the playback, the settings or the saved throws are open. */
     fun onThrowKey(key: ThrowKey): Boolean {
         val state = _uiState.value
-        if (state.playback != null || state.settingsOpen || state.saved != null) return false
+        if (state.playback != null || state.roundPlayback != null || state.settingsOpen || state.saved != null) return false
         val consumed = CaptureMachine.consumesThrowKey(_uiState.value.capture.phase)
         handle(key)
         return consumed
@@ -561,29 +573,50 @@ class MainViewModel(
      */
     fun onSavedThrowOpen(throwId: String) {
         if (_uiState.value.saved == null) return
+        readThrows(throwId, listOf(throwId)) { state, throws, readMs -> state.copy(playback = throws.single(), playbackReadMs = readMs) }
+    }
+
+    /**
+     * Reads the saved throws of the round [roundId] in the list, in the order they were thrown, and plays
+     * them throw by throw, which sends, saves and counts nothing; does nothing for a round that isn't in
+     * the list.
+     */
+    fun onSavedRoundOpen(roundId: String) {
+        val list = _uiState.value.saved?.list as? SavedList.Loaded ?: return
+        val round = savedEntries(list.throws).filterIsInstance<SavedEntry.Round>().firstOrNull { it.roundId == roundId } ?: return
+        readThrows(roundId, round.throws.map { it.throwId }) { state, throws, readMs -> state.copy(roundPlayback = RoundPlayback(throws, readMs)) }
+    }
+
+    /**
+     * Reads the saved throws [throwIds] one after the other in place of any pending read, shown as the
+     * read of [reading], and publishes them with the round trips of their reads together through [open],
+     * or why one of them couldn't be read.
+     */
+    private fun readThrows(reading: String, throwIds: List<String>, open: (MainUiState, List<SendState.Computed>, Double) -> MainUiState) {
         savedJob?.cancel()
-        _uiState.update { state -> state.copy(saved = state.saved?.copy(reading = throwId, readFailure = null)) }
+        _uiState.update { state -> state.copy(saved = state.saved?.copy(reading = reading, readFailure = null)) }
         savedJob = viewModelScope.launch {
-            val read = readSaved { ResultsApi.resultUrl(it, throwId) }
-            val saved = read.reply?.let { reply ->
-                if (reply.status == 200) ResultsApi.decodeSaved(reply.body.decodeToString(), throwId) else null
+            val throws = mutableListOf<SendState.Computed>()
+            var readMs = 0.0
+            for (throwId in throwIds) {
+                val read = readSaved { ResultsApi.resultUrl(it, throwId) }
+                val saved = read.reply?.let { ResultsApi.decodeSaved(it.body.decodeToString(), throwId) }
+                if (saved == null) {
+                    val failure = read.failure ?: SavedFailure(UNREADABLE_SAVED, canLoadAgain = false)
+                    _uiState.update { state -> state.copy(saved = state.saved?.copy(reading = null, readFailure = failure)) }
+                    return@launch
+                }
+                val client = saved.client
+                throws += SendState.Computed(
+                    throwId,
+                    saved.result,
+                    SendTimings(client.roundTripMs, client.releaseToResultMs, client.requestBytes, client.responseBytes),
+                    saved.mode,
+                    hole = saved.hole,
+                )
+                readMs += read.roundTripMs
             }
-            if (saved == null) {
-                val failure = read.failure ?: SavedFailure(UNREADABLE_SAVED, canLoadAgain = false)
-                _uiState.update { state -> state.copy(saved = state.saved?.copy(reading = null, readFailure = failure)) }
-                return@launch
-            }
-            val client = saved.client
-            val computed = SendState.Computed(
-                throwId,
-                saved.result,
-                SendTimings(client.roundTripMs, client.releaseToResultMs, client.requestBytes, client.responseBytes),
-                saved.mode,
-                hole = saved.hole,
-            )
-            _uiState.update { state ->
-                state.copy(saved = state.saved?.copy(reading = null), playback = computed, playbackReadMs = read.roundTripMs)
-            }
+            _uiState.update { state -> open(state.copy(saved = state.saved?.copy(reading = null)), throws, readMs) }
         }
     }
 
@@ -667,6 +700,19 @@ class MainViewModel(
         onPlaybackClose()
         onDisarm()
     }
+
+    /**
+     * Plays the complete round throw by throw in place of the playback and disarms a ready capture; does
+     * nothing before the hole is complete or while a throw is recorded or finalized.
+     */
+    fun onRoundPlay() {
+        if (throwActive() || _uiState.value.hole.round?.completed != true) return
+        onFinish()
+        _uiState.update { it.copy(roundPlayback = RoundPlayback(it.roundThrows)) }
+    }
+
+    /** Closes the round's playback, back to the saved throws when it was opened from them. */
+    fun onRoundPlaybackClose() = _uiState.update { it.copy(roundPlayback = null) }
 
     /**
      * Plays the hole with the next throws while [playing], in the round so far or a first one, and the
@@ -1062,7 +1108,7 @@ class MainViewModel(
     /** Starts a round on the bundled hole at its tee, with the suggested power. */
     private fun startRound() {
         val round = Round(newRoundId(), Hole.FLAT_55)
-        _uiState.update { it.copy(hole = it.hole.copy(round = round, chosenPower = null)) }
+        _uiState.update { it.copy(hole = it.hole.copy(round = round, chosenPower = null), roundThrows = emptyList()) }
     }
 
     /** Starts a new round when the hole is played and its round is complete. */
@@ -1249,7 +1295,13 @@ class MainViewModel(
             val state = (attempt.state as? SendState.Computed)
                 ?.let { it.copy(fellBack = fellBack, hole = play(request, it.result)) } ?: attempt.state
             // The range's statistics count the throws on the range only.
-            _uiState.update { it.copy(send = state, stats = if (request.roundId == null) it.stats.counting(state) else it.stats) }
+            _uiState.update {
+                it.copy(
+                    send = state,
+                    stats = if (request.roundId == null) it.stats.counting(state) else it.stats,
+                    roundThrows = if (state is SendState.Computed && state.hole != null) it.roundThrows + state else it.roundThrows,
+                )
+            }
             if (state is SendState.Computed && _uiState.value.rangeSettings.haptics) haptics.resultReady()
             if (state is SendState.Computed && request.route == Route.AUTO && route == Route.CLOUD) watchRoute(RouteEvent.CLOUD_COMPUTED)
             if (state is SendState.Computed) {

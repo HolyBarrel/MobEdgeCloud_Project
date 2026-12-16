@@ -36,13 +36,15 @@ import sapienz.allison.disclab.network.PowerMode
 import sapienz.allison.disclab.settings.SpeedUnit
 import sapienz.allison.disclab.wind.windText
 
+/** A button of the result sheet with its [label], which calls [onClick] while it is [enabled]. */
+internal class SheetAction(val label: String, val enabled: Boolean = true, val onClick: () -> Unit)
+
 /**
  * The sheet below the range. It shows [line], which is the hint before a play, the time and height
  * in flight, or the result after the landing, the throw's [save] state, and the [summary] of the
  * session or the round. While [landed], its handle shows or hides the details: a tap toggles [expanded], and a
- * swipe up or down on the sheet passes true or false to [onExpandedChange]. Its buttons call
- * [onPlay], labeled [playLabel] and enabled while [canPlay], and [onNext], labeled [nextLabel]. The
- * sheet's height is the same in every state.
+ * swipe up or down on the sheet passes true or false to [onExpandedChange]. Its buttons are
+ * [actions], the first one filled. The sheet's height is the same in every state with the same buttons.
  */
 @Composable
 internal fun ResultSheet(
@@ -52,11 +54,7 @@ internal fun ResultSheet(
     landed: Boolean,
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
-    playLabel: String,
-    canPlay: Boolean,
-    onPlay: () -> Unit,
-    nextLabel: String,
-    onNext: () -> Unit,
+    actions: List<SheetAction>,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -106,11 +104,14 @@ internal fun ResultSheet(
                 )
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Button(onClick = onPlay, enabled = canPlay) {
-                    Text(text = playLabel)
+                val main = actions.first()
+                Button(onClick = main.onClick, enabled = main.enabled) {
+                    Text(text = main.label)
                 }
-                OutlinedButton(onClick = onNext) {
-                    Text(text = nextLabel)
+                for (action in actions.drop(1)) {
+                    OutlinedButton(onClick = action.onClick, enabled = action.enabled) {
+                        Text(text = action.label)
+                    }
                 }
             }
         }

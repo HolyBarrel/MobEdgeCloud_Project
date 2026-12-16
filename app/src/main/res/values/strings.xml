@@ -106,7 +106,14 @@
     <string name="saved_item">%1$.1f m · %2$.1f s in flight</string>
     <string name="saved_item_detail">%1$s · %2$s · computed on %3$s</string>
     <string name="saved_item_hole">%1$s · Hole, %2$s · computed on %3$s</string>
+    <plurals name="saved_round">
+        <item quantity="one">Round on the hole: %1$d throw</item>
+        <item quantity="other">Round on the hole: %1$d throws</item>
+    </plurals>
+    <string name="saved_round_part">Round on the hole: %1$s of %2$s throws</string>
+    <string name="saved_round_detail">%1$s · %2$s</string>
     <string name="saved_reading">Reading the throw…</string>
+    <string name="saved_reading_round">Reading the round…</string>
     <string name="saved_read_failed">The throw couldn\'t be read: %1$s</string>
     <string name="saved_read">From the cloud, read in %1$.0f ms</string>
     <plurals name="saves_pending">
@@ -302,6 +309,11 @@
     <string name="hole_out">%1$.1f m, out of bounds: penalty, same lie again</string>
     <string name="hole_left">%1$.1f m, %2$.1f m left to the basket</string>
     <string name="hole_finish">Finish</string>
+    <string name="round_play">Play round</string>
+    <string name="round_playback_title">Hole, throw %1$d of %2$d</string>
+    <string name="round_replay">Replay round</string>
+    <string name="round_next">Next</string>
+    <string name="round_done">Done</string>
 
     <!-- Local wind -->
     <string name="wind_title">Local wind</string>

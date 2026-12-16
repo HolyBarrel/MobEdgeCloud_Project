@@ -52,6 +52,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import sapienz.allison.disclab.R
 import sapienz.allison.disclab.hole.HoleThrow
 import sapienz.allison.disclab.hole.basketColor
@@ -79,7 +80,12 @@ import sapienz.allison.disclab.wind.WindCard
  *
  * A throw on a hole flies from its lie over the hole's bounds, tee and basket, and stops where it hit
  * the basket. After the landing the sheet shows what it did there and the round's score, and for
- * a throw of this run that completed the hole, Finish calls [onFinish] in place of Next throw.
+ * a throw of this run that completed the hole, Play round calls [onPlayRound] and Finish [onFinish]
+ * in place of Next throw.
+ *
+ * As the [step] of a round that plays throw by throw, the throw starts by itself. A moment after its
+ * landing the round goes on to the next throw, unless the details are open, and the sheet's buttons
+ * start the round again or go on at once.
  */
 @Composable
 fun PlaybackScreen(
@@ -90,16 +96,15 @@ fun PlaybackScreen(
     unit: SpeedUnit,
     showTrail: Boolean,
     onBack: () -> Unit,
-    onNextThrow: () -> Unit,
-    onFinish: () -> Unit,
     modifier: Modifier = Modifier,
+    onNextThrow: () -> Unit = {},
+    onPlayRound: () -> Unit = {},
+    onFinish: () -> Unit = {},
+    step: RoundStep? = null,
 ) {
     val flight = computed.result.flight
     val hole = computed.hole
-    val trajectory = remember(flight, hole) {
-        val free = Trajectory(flight.samples)
-        hole?.hitTimeS?.let { free.until(it) } ?: free
-    }
+    val trajectory = remember(flight, hole) { flownTrajectory(flight, hole?.hitTimeS) }
     // The server's distance is that of the free flight, which a hit ends early.
     val distanceM = if (hole?.hitTimeS != null) trajectory.distanceM else flight.distanceM
     val calm = remember(flight) { calmTrajectory(flight) }
@@ -107,7 +112,7 @@ fun PlaybackScreen(
     val endS = maxOf(trajectory.endS, calm?.endS ?: 0.0)
     val figures = remember(computed.result) { ResultFigures.of(computed.result) }
     // Number of plays started; each one restarts the flight from the release.
-    var plays by remember { mutableIntStateOf(0) }
+    var plays by remember { mutableIntStateOf(if (step == null) 0 else 1) }
     var timeS by remember { mutableDoubleStateOf(0.0) }
     // Whether the result's details show above the sheet.
     var expanded by remember { mutableStateOf(false) }
@@ -119,6 +124,14 @@ fun PlaybackScreen(
         val startNs = withFrameNanos { it }
         while (timeS < endS) {
             timeS = withFrameNanos { (it - startNs) / 1e9 }.coerceAtMost(endS)
+        }
+    }
+    val ended = plays > 0 && timeS >= endS
+    if (step != null && !step.isLast) {
+        LaunchedEffect(ended, expanded) {
+            if (!ended || expanded) return@LaunchedEffect
+            delay(STEP_PAUSE_MS)
+            step.onNext()
         }
     }
     BackHandler(onBack = onBack)
@@ -150,10 +163,10 @@ fun PlaybackScreen(
                     Text(text = stringResource(R.string.playback_back))
                 }
                 Text(
-                    text = if (hole != null) {
-                        stringResource(R.string.hole_playback_title, hole.number)
-                    } else {
-                        stringResource(R.string.playback_title, computed.throwId.take(8))
+                    text = when {
+                        step != null -> stringResource(R.string.round_playback_title, step.number, step.count)
+                        hole != null -> stringResource(R.string.hole_playback_title, hole.number)
+                        else -> stringResource(R.string.playback_title, computed.throwId.take(8))
                     },
                     style = MaterialTheme.typography.titleMedium,
                 )
@@ -208,8 +221,8 @@ fun PlaybackScreen(
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
-            val finishes = hole?.completed == true && readMs == null
             val end = trajectory.samples.last()
+            val replay = SheetAction(stringResource(if (plays == 0) R.string.playback_play else R.string.playback_replay), enabled = !flying) { plays++ }
             ResultSheet(
                 line = when {
                     landed && hole != null -> endText(hole, distanceM, GroundPoint(end.xM, end.yM))
@@ -223,14 +236,33 @@ fun PlaybackScreen(
                 landed = landed,
                 expanded = expanded,
                 onExpandedChange = onExpandedChange,
-                playLabel = stringResource(if (plays == 0) R.string.playback_play else R.string.playback_replay),
-                canPlay = !flying,
-                onPlay = { plays++ },
-                nextLabel = stringResource(if (finishes) R.string.hole_finish else R.string.playback_next_throw),
-                onNext = if (finishes) onFinish else onNextThrow,
+                actions = when {
+                    step != null -> listOf(
+                        SheetAction(stringResource(R.string.round_replay), onClick = step.onRestart),
+                        SheetAction(stringResource(if (step.isLast) R.string.round_done else R.string.round_next), onClick = step.onNext),
+                    )
+
+                    hole?.completed == true && readMs == null -> listOf(
+                        replay,
+                        SheetAction(stringResource(R.string.round_play), onClick = onPlayRound),
+                        SheetAction(stringResource(R.string.hole_finish), onClick = onFinish),
+                    )
+
+                    else -> listOf(replay, SheetAction(stringResource(R.string.playback_next_throw), onClick = onNextThrow))
+                },
             )
         }
     }
+}
+
+/**
+ * The place of a throw in a round that plays throw by throw: the round's throw [number], of which the
+ * last is [count]. [onNext] goes on to the next throw, or ends the round after the last, and
+ * [onRestart] starts the round again.
+ */
+class RoundStep(val number: Int, val count: Int, val onNext: () -> Unit, val onRestart: () -> Unit) {
+    /** Whether this is the round's last throw. */
+    val isLast: Boolean get() = number == count
 }
 
 /** Shows the release overlay [overlay]: the speed in large figures above its caption, and a line for a clipped throw. */
@@ -417,6 +449,9 @@ private fun RangeCanvas(
 
 /** This point as an [Offset]. */
 internal val ScreenPoint.offset get() = Offset(x, y)
+
+/** Time in ms from the end of a throw's flight to the round's next throw. */
+private const val STEP_PAUSE_MS = 2_000L
 
 /** Largest distance in m from the forward line at which a landing counts as on it. */
 private const val ON_LINE_M = 0.05

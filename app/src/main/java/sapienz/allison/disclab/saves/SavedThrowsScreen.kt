@@ -28,6 +28,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import sapienz.allison.disclab.R
+import sapienz.allison.disclab.hole.scoreText
 import sapienz.allison.disclab.network.PowerMode
 import sapienz.allison.disclab.network.ResultsApi
 import sapienz.allison.disclab.network.SavedSummary
@@ -36,12 +37,14 @@ import java.time.ZoneId
 
 /**
  * Full-screen list of the player's saved throws in [state], the newest first. A tap on a throw calls
- * [onOpen] with its ID, "Load again" calls [onLoadAgain], and Back calls [onBack].
+ * [onOpen] with its ID. The throws of a round on a hole are one row, whose tap calls [onOpenRound]
+ * with the round's ID. "Load again" calls [onLoadAgain], and Back calls [onBack].
  */
 @Composable
 fun SavedThrowsScreen(
     state: SavedThrowsState,
     onOpen: (String) -> Unit,
+    onOpenRound: (String) -> Unit,
     onLoadAgain: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -79,9 +82,13 @@ fun SavedThrowsScreen(
                 state.readFailure?.let { Text(text = stringResource(R.string.saved_read_failed, it.message)) }
             }
             val throws = (state.list as? SavedList.Loaded)?.throws.orEmpty()
+            val entries = remember(throws) { savedEntries(throws) }
             LazyColumn(modifier = Modifier.fillMaxSize()) {
-                items(throws, key = { it.throwId }) { saved ->
-                    SavedRow(saved, reading = state.reading == saved.throwId, onOpen = onOpen)
+                items(entries, key = { if (it is SavedEntry.Round) it.roundId else (it as SavedEntry.Single).saved.throwId }) { entry ->
+                    when (entry) {
+                        is SavedEntry.Single -> SavedRow(entry.saved, reading = state.reading == entry.saved.throwId, onOpen = onOpen)
+                        is SavedEntry.Round -> RoundRow(entry, reading = state.reading == entry.roundId, onOpen = onOpenRound)
+                    }
                     HorizontalDivider()
                 }
             }
@@ -94,6 +101,40 @@ fun SavedThrowsScreen(
 private fun LoadAgain(onClick: () -> Unit) {
     OutlinedButton(onClick = onClick) {
         Text(text = stringResource(R.string.saved_load_again))
+    }
+}
+
+/**
+ * One row of the list for the [round] on a hole, with its number of throws, the time of its last one
+ * and its score, which calls [onOpen] with its ID on a tap and says when it is [reading].
+ */
+@Composable
+private fun RoundRow(round: SavedEntry.Round, reading: Boolean, onOpen: (String) -> Unit) {
+    val locale = LocalConfiguration.current.locales[0]
+    val last = round.last
+    val time = remember(last.createdAt, locale) { savedWhen(last.createdAt, ZoneId.systemDefault(), locale) }
+    val count = round.throws.size
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onOpen(round.roundId) }
+            .padding(horizontal = 24.dp, vertical = 12.dp),
+    ) {
+        Text(
+            text = if (count == round.thrown) {
+                pluralStringResource(R.plurals.saved_round, count, count)
+            } else {
+                stringResource(R.string.saved_round_part, "$count", "${round.thrown}")
+            },
+            style = MaterialTheme.typography.titleMedium,
+        )
+        last.hole?.let {
+            Text(
+                text = stringResource(R.string.saved_round_detail, time, scoreText(it.strokes, it.par, it.completed)),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        if (reading) Text(text = stringResource(R.string.saved_reading_round), style = MaterialTheme.typography.bodySmall)
     }
 }
 

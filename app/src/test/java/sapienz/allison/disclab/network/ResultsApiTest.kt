@@ -125,8 +125,8 @@ class ResultsApiTest {
     }
 
     @Test
-    fun theListUrlAsksForTheNewest20() {
-        assertEquals("https://a.run.app/v1/results?limit=20", ResultsApi.listUrl("https://a.run.app/"))
+    fun theListUrlAsksForTheNewest50() {
+        assertEquals("https://a.run.app/v1/results?limit=50", ResultsApi.listUrl("https://a.run.app/"))
         assertEquals("http://10.0.2.2:8000/v1/results?limit=5", ResultsApi.listUrl("http://10.0.2.2:8000", 5))
     }
 
@@ -139,6 +139,18 @@ class ResultsApiTest {
         assertEquals(listOf("t-2", "t-1"), list.map { it.throwId })
         assertEquals(SavedSummary("t-2", "range", "enhanced", "cloud", 54.5, 3.1, "2026-12-13T10:43:35.159Z"), list[0])
         assertEquals(emptyList<SavedSummary>(), ResultsApi.decodeList("""{"apiVersion":1,"results":[]}"""))
+    }
+
+    @Test
+    fun aListedThrowOnAHoleHasItsPlaceInTheRound() {
+        val row = summary("t-3", "cloud", 8.1).replace("\"mode\":\"range\"", "\"mode\":\"hole\"")
+            .replace("\"createdAt\"", "\"hole\":{\"roundId\":\"round-1\",\"throwNumber\":3,\"strokes\":4,\"par\":3,\"completed\":true},\"createdAt\"")
+
+        val list = ResultsApi.decodeList("""{"apiVersion":1,"results":[$row,${summary("t-1", "edge", 44.8)}]}""")!!
+
+        assertEquals(SavedHole("round-1", throwNumber = 3, strokes = 4, par = 3, completed = true), list[0].hole)
+        assertEquals("hole", list[0].mode)
+        assertNull(list[1].hole)
     }
 
     @Test

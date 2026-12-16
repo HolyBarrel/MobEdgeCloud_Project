@@ -17,7 +17,7 @@ object ResultsApi {
     const val PATH = "/v1/results"
 
     /** Number of saved throws that a list asks for. */
-    const val LIST_LIMIT = 20
+    const val LIST_LIMIT = 50
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -137,8 +137,8 @@ data class SaveClient(
 
 /**
  * One saved throw in the list of the results routes: its [throwId], its [mode], the [powerMode] and
- * the [tier] in lower case, the flight's [distanceM] and [flightTimeS], and the time [createdAt] it
- * was stored (ISO 8601, UTC).
+ * the [tier] in lower case, the flight's [distanceM] and [flightTimeS], the time [createdAt] it was
+ * stored (ISO 8601, UTC), and for a throw on a hole its place in the round ([hole]).
  */
 @Serializable
 data class SavedSummary(
@@ -149,7 +149,16 @@ data class SavedSummary(
     val distanceM: Double,
     val flightTimeS: Double,
     val createdAt: String,
+    val hole: SavedHole? = null,
 )
+
+/**
+ * The place of a saved throw in its round: the round's ID [roundId], the throw's number [throwNumber]
+ * in it, from 1, the round's [strokes] after the throw, the hole's [par], and whether the throw
+ * [completed] the hole.
+ */
+@Serializable
+data class SavedHole(val roundId: String, val throwNumber: Int, val strokes: Int, val par: Int, val completed: Boolean)
 
 /**
  * A saved throw read back: its computed [result], the phone's figures [client] when it was thrown,

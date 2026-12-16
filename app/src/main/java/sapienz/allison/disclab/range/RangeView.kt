@@ -1,6 +1,7 @@
 package sapienz.allison.disclab.range
 
 import sapienz.allison.disclab.network.GroundPoint
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -19,19 +20,18 @@ data class ViewArea(val nearM: Double, val farM: Double, val rightM: Double, val
          * [RangeView.MIN_SIDE_M] wide.
          */
         fun of(trajectory: Trajectory, calm: Trajectory? = null, basketM: GroundPoint? = null): ViewArea {
-            val flown = trajectory.samples + calm?.samples.orEmpty()
-            val near = flown.minOf { it.xM }
-            val far = flown.maxOf { it.xM }
-            val right = flown.minOf { it.yM }
-            val left = flown.maxOf { it.yM }
-            if (basketM == null) {
-                val side = maxOf(left, -right, RangeView.MIN_SIDE_M)
-                return ViewArea(min(near, 0.0), max(far, RangeView.MIN_AHEAD_M), -side, side)
-            }
-            val rightmost = min(right, basketM.yM)
-            val leftmost = max(left, basketM.yM)
-            val spare = max(0.0, RangeView.MIN_SIDE_M - (leftmost - rightmost) / 2)
-            return ViewArea(min(near, basketM.xM), max(far, basketM.xM), rightmost - spare, leftmost + spare)
+            val flown = (trajectory.samples + calm?.samples.orEmpty()).map { GroundPoint(it.xM, it.yM) }
+            if (basketM != null) return holding(flown + basketM)
+            val side = maxOf(flown.maxOf { abs(it.yM) }, RangeView.MIN_SIDE_M)
+            return ViewArea(min(flown.minOf { it.xM }, 0.0), max(flown.maxOf { it.xM }, RangeView.MIN_AHEAD_M), -side, side)
+        }
+
+        /** Returns the area that holds [points], at least twice [RangeView.MIN_SIDE_M] wide. */
+        fun holding(points: List<GroundPoint>): ViewArea {
+            val right = points.minOf { it.yM }
+            val left = points.maxOf { it.yM }
+            val spare = max(0.0, RangeView.MIN_SIDE_M - (left - right) / 2)
+            return ViewArea(points.minOf { it.xM }, points.maxOf { it.xM }, right - spare, left + spare)
         }
     }
 }

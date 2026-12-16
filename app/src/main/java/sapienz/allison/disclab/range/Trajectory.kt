@@ -40,6 +40,10 @@ class Trajectory(val samples: List<FlightSample>) {
     fun until(timeS: Double) = Trajectory(pathUntil(timeS))
 }
 
+/** Returns the way the disc flew in [flight], stopped where it hit the basket [hitTimeS] s after the release, or to the landing when that is null. */
+fun flownTrajectory(flight: FlightResult, hitTimeS: Double?): Trajectory =
+    Trajectory(flight.samples).let { if (hitTimeS != null) it.until(hitTimeS) else it }
+
 /** Returns the path of [flight]'s throw without its wind as a trajectory along the ground, or null in calm air. */
 fun calmTrajectory(flight: FlightResult): Trajectory? = flight.calm?.pathM?.takeIf { it.isNotEmpty() }?.let { path ->
     Trajectory(path.mapIndexed { index, point -> FlightSample(index * flight.sampleIntervalMs / 1000.0, point.xM, point.yM, zM = 0.0) })

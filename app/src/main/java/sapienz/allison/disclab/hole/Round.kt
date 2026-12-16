@@ -22,10 +22,7 @@ data class HoleThrow(
     val hitTimeS: Double?,
     val completed: Boolean,
     val strokes: Int,
-) {
-    /** The strokes above (positive) or below par. */
-    val toPar: Int get() = strokes - hole.par
-}
+)
 
 /** A round on [hole] with the ID [id]: its accepted [throws] by throw ID, in the order they were accepted. */
 data class Round(val id: String, val hole: Hole, val throws: Map<String, HoleThrow> = emptyMap()) {

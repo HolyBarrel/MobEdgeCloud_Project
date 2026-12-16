@@ -9,8 +9,10 @@ import org.junit.Test
 import sapienz.allison.disclab.network.FlightSample
 import sapienz.allison.disclab.network.GroundPoint
 import sapienz.allison.disclab.network.PowerMode
+import sapienz.allison.disclab.range.Trajectory
+import sapienz.allison.disclab.range.ViewArea
 
-/** Tests [Hole] on the bundled flat hole: its bounds, the way to the basket, the basket hit and the suggested power. */
+/** Tests [Hole] on the bundled flat hole: its bounds, the way to the basket, the basket hit, the suggested power and the map's area. */
 class HoleTest {
     private val hole = Hole.FLAT_55
 
@@ -78,6 +80,16 @@ class HoleTest {
         assertEquals(PowerMode.APPROACH, Hole.suggestedPower(6.01))
         assertEquals(PowerMode.REALISTIC, Hole.suggestedPower(6.0))
         assertEquals(PowerMode.REALISTIC, Hole.suggestedPower(2.1))
+    }
+
+    @Test
+    fun theMapHoldsTheTeeTheBasketAndEveryFlightAlsoOneOutOfBounds() {
+        val drive = Trajectory(listOf(FlightSample(0.0, 0.0, 0.0, 1.0), FlightSample(2.0, 63.0, 5.0, 0.0)))
+        val out = Trajectory(listOf(FlightSample(0.0, 0.0, 0.0, 1.0), FlightSample(1.5, 45.0, -50.0, 8.0), FlightSample(3.0, 41.0, -44.0, 0.0)))
+
+        // Without a flight the map ends at the circle of the tap-in, 2 m behind the basket.
+        assertEquals(ViewArea(0.0, 57.0, -5.0, 5.0), mapArea(hole, emptyList()))
+        assertEquals(ViewArea(0.0, 63.0, -50.0, 5.0), mapArea(hole, listOf(drive, out)))
     }
 
     @Test

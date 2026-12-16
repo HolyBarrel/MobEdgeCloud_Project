@@ -1743,7 +1743,7 @@ class MainViewModelTest {
         assertEquals(SavedList.Loading, viewModel.uiState.value.saved!!.list)
         val request = client.requests.single()
         assertEquals("GET", request.method)
-        assertEquals("http://10.0.2.2:8000/v1/results?limit=20", request.url)
+        assertEquals("http://10.0.2.2:8000/v1/results?limit=50", request.url)
         assertEquals("token-1", request.token)
         now = 125_000_000
         client.answer(0, 200, savedList("t-2", "t-1"))
@@ -1763,7 +1763,7 @@ class MainViewModelTest {
         runCurrent()
         viewModel.onSavedOpen()
         runCurrent()
-        assertEquals("https://disclab-api.example.run.app/v1/results?limit=20", client.requests[0].url)
+        assertEquals("https://disclab-api.example.run.app/v1/results?limit=50", client.requests[0].url)
 
         client.answer(0, 401, """{"error":{"kind":"unauthorized","reason":"expired"}}""")
         runCurrent()
@@ -2237,7 +2237,7 @@ class MainViewModelTest {
 
         viewModel.onSavedOpen()
         runCurrent()
-        assertEquals("http://10.0.2.2:8000/v1/results?limit=20", client.requests[1].url)
+        assertEquals("http://10.0.2.2:8000/v1/results?limit=50", client.requests[1].url)
     }
 
     @Test
@@ -2989,6 +2989,120 @@ class MainViewModelTest {
         advanceUntilIdle()
         assertEquals("round-3", viewModel.round.id)
         assertEquals(launch(0.0, 0.0, 0.0), client.requests[2].json["launch"])
+    }
+
+    @Test
+    fun aCompleteRoundPlaysThrowByThrowAndSendsSavesAndCountsNothing() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = holeViewModel(client)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        client.answer(0, 200, landedAnswer("t-1", 50.0, 31.0))
+        advanceUntilIdle()
+        viewModel.onRoundPlay()
+        assertNull(viewModel.uiState.value.roundPlayback)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        client.answer(1, 200, landedAnswer("t-2", 55.2, 0.0))
+        advanceUntilIdle()
+        val round = viewModel.round
+        viewModel.onPlaybackOpen()
+
+        viewModel.onRoundPlay()
+
+        val playback = viewModel.uiState.value.roundPlayback!!
+        assertEquals(listOf("t-1", "t-2"), playback.throws.map { it.throwId })
+        assertEquals(round.throws.values.toList(), playback.throws.map { it.hole })
+        assertEquals(listOf(true, false), playback.throws.map { it.hole!!.penalty })
+        assertNull(playback.readMs)
+        assertNull(viewModel.uiState.value.playback)
+        assertEquals(CapturePhase.Idle, viewModel.capture.phase)
+        assertFalse(viewModel.onThrowKey(ThrowKey.Down(5_000, repeatCount = 0)))
+
+        viewModel.onRoundPlaybackClose()
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.roundPlayback)
+        assertSame(round, viewModel.round)
+        assertEquals(2, client.requests.size)
+        viewModel.onNewRound()
+        assertEquals(emptyList<SendState.Computed>(), viewModel.uiState.value.roundThrows)
+        viewModel.onRoundPlay()
+        assertNull(viewModel.uiState.value.roundPlayback)
+    }
+
+    /** Returns the stored save of the mock throw [throwId], the throw [number] of the round "old-round". */
+    private fun savedOnHole(throwId: String, number: Int) = ResultsApi.saveBody(
+        throwId, "s", PowerMode.APPROACH, SaveClient("0.5.0", Route.CLOUD, 120.5, 900.0, 47000, 2100), computedAnswer(throwId),
+        HoleThrow(
+            "old-round", Hole.FLAT_55, number, GroundPoint(0.0, 0.0), GroundPoint(17.732, 2.492),
+            penalty = false, tapIn = false, hitTimeS = null, completed = false, strokes = number,
+        ),
+    )
+
+    /** Returns the list answer of the round "old-round" with the mock throws "old-2" and "old-1", the newest first. */
+    private val savedRoundList = listOf(2, 1).joinToString(",", """{"apiVersion":1,"results":[""", "]}") {
+        """{"throwId":"old-$it","sessionId":"s","mode":"hole","powerMode":"approach","tier":"edge","distanceM":17.9,"flightTimeS":1.06,""" +
+            """"createdAt":"2026-12-16T18:42:25.390Z","hole":{"roundId":"old-round","throwNumber":$it,"strokes":$it,"par":3,"completed":false}}"""
+    }
+
+    @Test
+    fun aSavedRoundIsReadThrowByThrowInItsOrderAndPlayed() = runTest {
+        var now = 0L
+        val client = FakeThrowClient()
+        val saves = FakeSaveStore()
+        val viewModel = viewModel(settings = FakeSettings(edge), client = client, clockNs = { now }, cloud = cloud, tokens = FakeTokens(), saveStore = saves)
+        runCurrent()
+        viewModel.onSavedOpen()
+        runCurrent()
+        client.answer(0, 200, savedRoundList)
+        runCurrent()
+
+        viewModel.onSavedRoundOpen("another-round")
+        runCurrent()
+        assertEquals(1, client.requests.size)
+        viewModel.onSavedRoundOpen("old-round")
+        for (number in 1..2) {
+            runCurrent()
+            assertEquals("old-round", viewModel.uiState.value.saved!!.reading)
+            assertEquals(number + 1, client.requests.size)
+            assertEquals("http://10.0.2.2:8000/v1/results/old-$number", client.requests[number].url)
+            now += 40_000_000
+            client.answer(number, 200, savedOnHole("old-$number", number))
+        }
+        advanceUntilIdle()
+
+        val playback = viewModel.uiState.value.roundPlayback!!
+        assertEquals(listOf("old-1", "old-2"), playback.throws.map { it.throwId })
+        assertEquals(listOf(1, 2), playback.throws.map { it.hole!!.number })
+        assertEquals(80.0, playback.readMs!!, 1e-9)
+        assertNull(viewModel.uiState.value.saved!!.reading)
+        assertNull(viewModel.uiState.value.hole.round)
+        assertTrue(saves.puts.isEmpty())
+        assertEquals(3, client.requests.size)
+
+        viewModel.onRoundPlaybackClose()
+        assertNotNull(viewModel.uiState.value.saved)
+    }
+
+    @Test
+    fun aSavedRoundWithAThrowThatCantBeReadShowsWhyAndOpensNothing() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = viewModel(settings = FakeSettings(edge), client = client, cloud = cloud, tokens = FakeTokens())
+        runCurrent()
+        viewModel.onSavedOpen()
+        runCurrent()
+        client.answer(0, 200, savedRoundList)
+        runCurrent()
+        viewModel.onSavedRoundOpen("old-round")
+        runCurrent()
+        client.answer(1, 200, savedOnHole("old-1", 1))
+        runCurrent()
+        client.fail(2, SocketTimeoutException("timeout"))
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.roundPlayback)
+        assertNull(viewModel.uiState.value.saved!!.reading)
+        assertEquals(SavedFailure("SocketTimeoutException: timeout", canLoadAgain = true), viewModel.uiState.value.saved!!.readFailure)
     }
 
     @Test

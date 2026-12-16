@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.DiscLab" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- Keeps the launch screen's navy behind the app's first frame. -->
+    <style name="Theme.DiscLab" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/splash_background</item>
+    </style>
 
     <!-- The launch screen: the app icon's disc on its navy, until the first frame is drawn. -->
     <style name="Theme.DiscLab.Starting" parent="Theme.SplashScreen">

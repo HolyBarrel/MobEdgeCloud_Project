@@ -370,7 +370,7 @@ private fun RangeCanvas(
     val basket = basketColor()
     Canvas(
         // Keeps a hole's bounds, which can lie outside the view, off the rest of the screen.
-        modifier = modifier.clipToBounds().background(if (hole == null) colors.surfaceContainerLow else colors.surfaceContainerHighest),
+        modifier = modifier.clipToBounds().background(if (hole == null) colors.surfaceContainerLow else colors.surfaceContainerHigh),
     ) {
         if (size.width <= 0f || size.height <= topInsetPx) return@Canvas
         val view = RangeView(size.width, size.height, trajectory, topInsetPx, calm, hole?.hole?.basketM)

@@ -182,7 +182,7 @@ private fun HoleMap(round: Round, throws: List<SendState.Computed>, modifier: Mo
     Canvas(
         modifier = modifier
             .clip(MaterialTheme.shapes.small)
-            .background(colors.surfaceContainerHighest)
+            .background(colors.surfaceContainerHigh)
             .border(1.dp, colors.outline, MaterialTheme.shapes.small)
             .semantics { contentDescription = description },
     ) {

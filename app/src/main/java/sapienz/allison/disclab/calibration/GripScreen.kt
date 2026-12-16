@@ -19,9 +19,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import sapienz.allison.disclab.R
+import sapienz.allison.disclab.ui.theme.NavyDeep
+import sapienz.allison.disclab.ui.theme.NavyTop
 
-/** Background of the grip step. */
-private val GripBackground = Brush.verticalGradient(listOf(Color(0xFF1B2330), Color(0xFF0B0E13)))
+/** Background of the grip step, the same as the app icon's. */
+private val GripBackground = Brush.verticalGradient(listOf(NavyTop, NavyDeep))
 
 /**
  * Full-screen grip step: a flat disc as a guide, and below it [step]'s status and a confirm

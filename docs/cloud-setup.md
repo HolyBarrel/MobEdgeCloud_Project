@@ -111,6 +111,10 @@ it is off by default. The service keeps its own address, which the app and the P
    gcloud logging read 'resource.type="http_load_balancer"' --limit 5 --project $project
    ```
 
+On 16 Dec 2026 the certificate was active within about 10 minutes. The detour adds about 5 ms: 30
+health requests each, sent from the PC in turns, took a median of 31.0 ms through the load balancer
+and 26.3 ms straight to the service.
+
 It only answers HTTPS, because the requests carry sign-in tokens. To remove it, set
 `load_balancer = false` and apply again. An app or a PC that was pointed at its address then needs the
 service's own one again.

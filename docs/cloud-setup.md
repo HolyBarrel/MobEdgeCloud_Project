@@ -85,6 +85,36 @@ routes passed through the PC: `cloud_smoke.py http://127.0.0.1:8000`.
 - Cloud Build's uploads stage their sources in `gs://$project-build-source`, which deletes them after
   a week; the build account reads that bucket and no other.
 
+## Load balancer, optional
+
+`infra/load_balancer.tf` puts an external HTTPS load balancer in front of the service: a reserved
+address, a serverless network endpoint group, a backend service, a URL map, an HTTPS proxy with a
+Google-managed certificate, and a forwarding rule. It costs about 0.60 USD a day while it exists, so
+it is off by default. The service keeps its own address, which the app and the PC go on using.
+
+1. Set `load_balancer = true` in `infra/terraform.tfvars` and apply. The plan adds 8 resources and
+   changes none:
+   ```powershell
+   terraform -chdir=infra apply
+   ```
+   The first apply also switches the Compute Engine API on. If it says that the API isn't ready yet,
+   run it again.
+2. Wait for the certificate, up to an hour, until this prints `ACTIVE`:
+   ```powershell
+   gcloud compute ssl-certificates describe disclab-api --global --project $project --format "value(managed.status)"
+   ```
+   The project has no domain, so the certificate is for a name of `sslip.io`, a public DNS service
+   that answers a name such as `34-120-1-2.sslip.io` with the address in it.
+3. Check the cloud through it:
+   ```powershell
+   tools/.venv/Scripts/python backend/cloud_smoke.py (terraform -chdir=infra output -raw load_balancer_url)
+   gcloud logging read 'resource.type="http_load_balancer"' --limit 5 --project $project
+   ```
+
+It only answers HTTPS, because the requests carry sign-in tokens. To remove it, set
+`load_balancer = false` and apply again. An app or a PC that was pointed at its address then needs the
+service's own one again.
+
 ## Logs and cost
 
 - Each request logs one JSON line (see `docs/throw-api.md`):

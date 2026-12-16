@@ -10,16 +10,21 @@ import kotlinx.coroutines.launch
 
 /**
  * The app session's wind: the [wind] found, null before, whether throws fly in it ([on]), whether it
- * is being looked up ([searching]), and why the last lookup found none ([reason]).
+ * is being looked up ([searching]), why the last lookup found none ([reason]), and the speed in m/s
+ * that the player raised it to ([raisedMps]), null for the measured one.
  */
 data class WindState(
     val on: Boolean = false,
     val wind: Wind? = null,
     val searching: Boolean = false,
     val reason: NoWind? = null,
+    val raisedMps: Double? = null,
 ) {
     /** The wind that a throw sent now flies in; null for calm air. */
-    val inForce: Wind? get() = wind.takeIf { on }
+    val inForce: Wind? get() = wind.takeIf { on }?.let { found -> raisedMps?.let(found::raisedTo) ?: found }
+
+    /** The speeds in m/s that the wind found can be raised to. */
+    val raises: List<Double> get() = wind?.let { found -> Wind.RAISED_MPS.filter { it > found.speedMps } }.orEmpty()
 }
 
 /**
@@ -52,6 +57,9 @@ class WindSession(private val source: WindSource, private val scope: CoroutineSc
             }
         }
     }
+
+    /** Raises the wind to [speedMps] m/s for the throws from now on, or puts it back to the measured speed for null. */
+    fun raiseTo(speedMps: Double?) = _state.update { it.copy(raisedMps = speedMps) }
 
     /** Turns the wind off for [reason], null when the player chose it, and drops a running lookup. */
     fun turnOff(reason: NoWind? = null) {

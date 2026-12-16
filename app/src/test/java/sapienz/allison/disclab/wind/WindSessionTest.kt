@@ -43,6 +43,27 @@ class WindSessionTest {
     }
 
     @Test
+    fun aRaisedWindKeepsItsDirectionAndItsMeasuredSpeedUntilItIsPutBack() = runTest {
+        val session = WindSession(source, backgroundScope)
+        session.turnOn()
+        runCurrent()
+        lookups.single().complete(WindResult.Found(breeze))
+        runCurrent()
+        assertEquals(listOf(5.0, 10.0), session.state.value.raises)
+
+        session.raiseTo(10.0)
+        assertEquals(Wind(10.0, 315.0, measuredMps = 4.2), session.state.value.inForce)
+        session.turnOff()
+        assertNull(session.state.value.inForce)
+        session.turnOn()
+        assertEquals(Wind(10.0, 315.0, measuredMps = 4.2), session.state.value.inForce)
+
+        session.raiseTo(null)
+        assertEquals(breeze, session.state.value.inForce)
+        assertEquals(1, lookups.size)
+    }
+
+    @Test
     fun aLookupThatFindsNoneSaysWhyAndTurningTheWindOnAgainLooksItUpAgain() = runTest {
         val session = WindSession(source, backgroundScope)
         session.turnOn()

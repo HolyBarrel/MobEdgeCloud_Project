@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -38,10 +39,17 @@ import sapienz.allison.disclab.settings.SpeedUnit
 
 /** Returns [wind] as text: its speed in [unit], and the direction it comes from as a compass point and in degrees. */
 @Composable
-internal fun windText(wind: Wind, unit: SpeedUnit): String {
-    val speed = stringResource(if (unit == SpeedUnit.KMH) R.string.value_speed_kmh else R.string.value_speed, unit.of(wind.speedMps))
-    return stringResource(R.string.wind_text, speed, stringArrayResource(R.array.compass_points)[wind.compassPoint], wind.fromDeg)
-}
+internal fun windText(wind: Wind, unit: SpeedUnit): String =
+    stringResource(R.string.wind_text, speedText(wind.speedMps, unit), stringArrayResource(R.array.compass_points)[wind.compassPoint], wind.fromDeg)
+
+/** Returns the speed [mps] in m/s as text in [unit]. */
+@Composable
+private fun speedText(mps: Double, unit: SpeedUnit): String =
+    stringResource(if (unit == SpeedUnit.KMH) R.string.value_speed_kmh else R.string.value_speed, unit.of(mps))
+
+/** Returns the text that says that a wind was raised from [measuredMps] m/s, in [unit]. */
+@Composable
+private fun raisedText(measuredMps: Double, unit: SpeedUnit): String = stringResource(R.string.wind_raised, speedText(measuredMps, unit))
 
 /** Shows an arrow in [color] that points where [wind] blows toward, on a view with north up. */
 @Composable
@@ -81,6 +89,7 @@ internal fun WindCard(wind: Wind, unit: SpeedUnit, calmColor: Color, modifier: M
         WindArrow(wind, colors.onSurface)
         Column {
             Text(text = windText(wind, unit), style = style)
+            wind.measuredMps?.let { Text(text = raisedText(it, unit), style = style, color = colors.tertiary) }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Canvas(modifier = Modifier.size(width = KEY_DP.dp, height = KEY_DP.dp / 2)) {
                     val y = size.height / 2f
@@ -96,10 +105,18 @@ internal fun WindCard(wind: Wind, unit: SpeedUnit, calmColor: Color, modifier: M
 /**
  * Shows the session's wind [state] with its speed in [unit], and the switch that turns it on and off
  * through [onChange] while [enabled]. Turning it on asks for the approximate location first when
- * the app may not read it, and calls [onRefused] when the player refuses.
+ * the app may not read it, and calls [onRefused] when the player refuses. While it is on, the player
+ * can raise its speed, which goes to [onRaise] in m/s, with null for the measured one.
  */
 @Composable
-internal fun LocalWind(state: WindState, unit: SpeedUnit, enabled: Boolean, onChange: (Boolean) -> Unit, onRefused: () -> Unit) {
+internal fun LocalWind(
+    state: WindState,
+    unit: SpeedUnit,
+    enabled: Boolean,
+    onChange: (Boolean) -> Unit,
+    onRefused: () -> Unit,
+    onRaise: (Double?) -> Unit,
+) {
     val context = LocalContext.current
     val small = MaterialTheme.typography.bodySmall
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -126,7 +143,26 @@ internal fun LocalWind(state: WindState, unit: SpeedUnit, enabled: Boolean, onCh
             WindArrow(wind, MaterialTheme.colorScheme.onSurface)
             Column {
                 Text(text = windText(wind, unit))
+                wind.measuredMps?.let { Text(text = raisedText(it, unit), style = small, color = MaterialTheme.colorScheme.tertiary) }
                 Text(text = stringResource(R.string.wind_credit), style = small)
+            }
+        }
+        if (state.raises.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = state.raisedMps == null,
+                    onClick = { onRaise(null) },
+                    label = { Text(text = stringResource(R.string.wind_as_measured)) },
+                    enabled = enabled,
+                )
+                for (speedMps in state.raises) {
+                    FilterChip(
+                        selected = state.raisedMps == speedMps,
+                        onClick = { onRaise(speedMps) },
+                        label = { Text(text = speedText(speedMps, unit)) },
+                        enabled = enabled,
+                    )
+                }
             }
         }
         return

@@ -199,6 +199,7 @@ class MainActivity : ComponentActivity() {
                             onAimAgain = viewModel::onAimAgain,
                             onWindChange = viewModel::onWindChange,
                             onWindRefused = viewModel::onWindRefused,
+                            onWindRaise = viewModel::onWindRaise,
                             onArm = viewModel::onArm,
                             onDisarm = viewModel::onDisarm,
                             onEdgeAddressSave = viewModel::onEdgeAddressSave,

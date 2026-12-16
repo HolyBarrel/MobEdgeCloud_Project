@@ -91,7 +91,7 @@ import kotlin.math.abs
  * [onTimeReads] and [onEvaluationStop], the export switch to [onExportEnabledChange], a saved edge address to
  * [onEdgeAddressSave], and the measured comparison's label and after-idle switch to [onEvaluationLabelChange] and
  * [onEvaluationAfterIdleChange]. The local wind's switch goes to [onWindChange], and a refused location permission to
- * [onWindRefused]. The choice between the range and the hole goes to [onPlayHole], the hole's power to
+ * [onWindRefused], and the speed it is raised to to [onWindRaise]. The choice between the range and the hole goes to [onPlayHole], the hole's power to
  * [onHolePowerChange], its "New round" to [onNewRound] and its "Play round" to [onPlayRound].
  */
 @Composable
@@ -107,6 +107,7 @@ fun MainScreen(
     onAimAgain: () -> Unit,
     onWindChange: (Boolean) -> Unit,
     onWindRefused: () -> Unit,
+    onWindRaise: (Double?) -> Unit,
     onArm: () -> Unit,
     onDisarm: () -> Unit,
     onEdgeAddressSave: (String) -> Unit,
@@ -186,6 +187,7 @@ fun MainScreen(
                 enabled = canLeave,
                 onChange = onWindChange,
                 onRefused = onWindRefused,
+                onRaise = onWindRaise,
             )
         }
         Spacer(Modifier.height(24.dp))
@@ -1022,6 +1024,7 @@ private fun MainScreenPreview() {
             onAimAgain = {},
             onWindChange = {},
             onWindRefused = {},
+            onWindRaise = {},
             onArm = {},
             onDisarm = {},
             onEdgeAddressSave = {},

@@ -885,6 +885,9 @@ class MainViewModel(
     /** Turns the local wind [on] or off for the throws sent from now on; the session's wind is looked up once. */
     fun onWindChange(on: Boolean) = if (on) wind.turnOn() else wind.turnOff()
 
+    /** Raises the local wind to [speedMps] m/s for the throws sent from now on, or puts it back to the measured speed for null. */
+    fun onWindRaise(speedMps: Double?) = wind.raiseTo(speedMps)
+
     /** Leaves the local wind off because the player refused the location permission. */
     fun onWindRefused() = wind.turnOff(NoWind.REFUSED)
 

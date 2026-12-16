@@ -257,6 +257,14 @@ class ThrowApiTest(unittest.TestCase):
         again = self.windy({"speedMps": 4.0, "fromDeg": 90.0})
         self.assertEqual(answer["flight"], again["flight"])
 
+    def test_a_raised_wind_is_answered_with_its_measured_speed_and_flies_the_same(self) -> None:
+        plain = self.windy({"speedMps": 10.0, "fromDeg": 60.0})["flight"]
+        raised = self.windy({"speedMps": 10.0, "fromDeg": 60.0, "measuredMps": 0.8})["flight"]
+
+        self.assertEqual({"speedMps": 10.0, "fromDeg": 60.0}, plain.pop("wind"))
+        self.assertEqual({"speedMps": 10.0, "fromDeg": 60.0, "measuredMps": 0.8}, raised.pop("wind"))
+        self.assertEqual(plain, raised)
+
     def test_calm_air_leaves_the_answer_without_a_wind(self) -> None:
         _, calm = self.post(request_for(recording()))
         still = self.windy({"speedMps": 0, "fromDeg": 45})["flight"]
@@ -283,6 +291,8 @@ class ThrowApiTest(unittest.TestCase):
             "a negative bearing": ({"speedMps": 4.0, "fromDeg": -1.0}, "wind.fromDeg"),
             "no bearing": ({"speedMps": 4.0}, "wind.fromDeg"),
             "an unknown field": ({"speedMps": 4.0, "fromDeg": 0.0, "gustMps": 9.0}, "wind.gustMps"),
+            "a negative measured speed": ({"speedMps": 4.0, "fromDeg": 0.0, "measuredMps": -0.1}, "wind.measuredMps"),
+            "a measured speed as text": ({"speedMps": 4.0, "fromDeg": 0.0, "measuredMps": "0.8"}, "wind.measuredMps"),
             "a number alone": (4.0, "wind"),
         }
         for name, (wind, reason) in cases.items():

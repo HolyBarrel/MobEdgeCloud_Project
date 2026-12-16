@@ -139,10 +139,15 @@ class LaunchConfig(_Strict):
 
 
 class WindConfig(_Strict):
-    """A steady wind: its speed in m/s and the direction it comes from in degrees clockwise from north."""
+    """A steady wind: its speed in m/s and the direction it comes from in degrees clockwise from north.
+
+    measuredMps is the speed in m/s before the player raised it, or None for a wind as it was measured.
+    The flight doesn't depend on it.
+    """
 
     speedMps: float = Field(ge=0.0, le=MAX_WIND_SPEED)
     fromDeg: float = Field(ge=0.0, le=360.0)
+    measuredMps: float | None = Field(default=None, ge=0.0, le=MAX_WIND_SPEED)
 
     @field_validator("fromDeg")
     @classmethod
@@ -197,7 +202,7 @@ def wind_fields(wind: WindConfig | None, calm: flight.Flight | None) -> dict:
     """
     fields = {}
     if wind is not None:
-        fields["wind"] = {"speedMps": wind.speedMps, "fromDeg": wind.fromDeg}
+        fields["wind"] = wind.model_dump(exclude_none=True)
     if calm is not None:
         fields["calm"] = {
             "distanceM": calm.distance_m,

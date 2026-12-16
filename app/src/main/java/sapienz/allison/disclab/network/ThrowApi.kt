@@ -95,7 +95,7 @@ object ThrowApi {
             append(",\"launch\":{\"teeM\":[").append(fromM.xM).append(',').append(fromM.yM)
             append("],\"forwardHeadingDeg\":").append(headingDeg)
             append(",\"releaseHeightM\":").append(RELEASE_HEIGHT_M).append('}')
-            if (wind != null) append(",\"wind\":{\"speedMps\":${wind.speedMps},\"fromDeg\":${wind.fromDeg}}")
+            if (wind != null) append(",\"wind\":").append(answerJson.encodeToString(Wind.serializer(), wind))
             append('}')
         }
     }

@@ -19,4 +19,16 @@ class WindTest {
 
         for ((fromDeg, point) in expected) assertEquals("$fromDeg", point, Wind(4.0, fromDeg).compassPoint)
     }
+
+    @Test
+    fun onlyAStrongerSpeedRaisesTheWindAndTheDirectionStays() {
+        val breeze = Wind(4.2, 315.0)
+
+        assertEquals(Wind(5.0, 315.0, measuredMps = 4.2), breeze.raisedTo(5.0))
+        assertEquals(breeze, breeze.raisedTo(4.2))
+        assertEquals(listOf(10.0), WindState(on = true, wind = Wind(5.0, 90.0)).raises)
+        assertEquals(emptyList<Double>(), WindState(on = true, wind = Wind(12.0, 90.0)).raises)
+        // A choice below the wind found leaves it as it was measured.
+        assertEquals(Wind(12.0, 90.0), WindState(on = true, wind = Wind(12.0, 90.0), raisedMps = 10.0).inForce)
+    }
 }

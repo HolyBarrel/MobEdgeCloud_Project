@@ -2773,6 +2773,15 @@ class MainViewModelTest {
         runCurrent()
         assertEquals(WindState(on = true, wind = Wind(4.2, 315.0)), viewModel.uiState.value.wind)
         assertEquals(1, windSource.lookups)
+
+        viewModel.onWindRaise(10.0)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        assertEquals(Json.parseToJsonElement("""{"speedMps":10.0,"fromDeg":315.0,"measuredMps":4.2}"""), client.requests[4].wind)
+        viewModel.onWindRaise(null)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        assertEquals(Json.parseToJsonElement("""{"speedMps":4.2,"fromDeg":315.0}"""), client.requests[5].wind)
     }
 
     @Test

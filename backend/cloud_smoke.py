@@ -128,7 +128,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     if status != 200:
         return 1
-    wind = {"speedMps": 4.0, "fromDeg": 90.0}
+    wind = {"speedMps": 4.0, "fromDeg": 90.0, "measuredMps": 0.5}
     status, windy, ms = call("POST", f"{base}/v1/throws", {**body, "wind": wind}, token)
     blown = windy.get("flight") or {}
     moved_m = math.dist(blown.get("landingM") or [0.0, 0.0], flight.get("landingM") or [0.0, 0.0])

@@ -76,6 +76,17 @@ class ThrowApiTest {
     }
 
     @Test
+    fun aRaisedWindIsSentAndReadBackWithItsMeasuredSpeed() {
+        val raised = Wind(10.0, 60.0, measuredMps = 0.8)
+        val wind = """{"speedMps":10.0,"fromDeg":60.0,"measuredMps":0.8}"""
+
+        val request = Json.parseToJsonElement(ThrowApi.requestBody("mock-id", recordingJson, PowerMode.ENHANCED, raised)).jsonObject
+        assertEquals(Json.parseToJsonElement(wind), request["wind"])
+        val answer = ThrowApi.decode(200, computed.replace("\"maxHeightM\":1.912}", "\"maxHeightM\":1.912,\"wind\":$wind}"), "mock-id")
+        assertEquals(raised, (answer as Answer.Computed).result.flight.wind)
+    }
+
+    @Test
     fun aWindyAnswerIsDecodedWithItsWindAndItsPathWithoutIt() {
         val windy = computed.replace(
             "\"maxHeightM\":1.912}",

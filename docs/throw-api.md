@@ -91,6 +91,7 @@ PC, reaches the PC at `10.0.2.2:8000`.
 | `wind` | object, optional | A steady wind. Without it, or with `null`, the air is calm. |
 | `wind.speedMps` | number in [0, 50] | The wind's speed in m/s. |
 | `wind.fromDeg` | number in [0, 360] | The direction the wind comes from, in degrees clockwise from north; 360 counts as 0. |
+| `wind.measuredMps` | number in [0, 50], optional | The speed that was measured, in m/s, when the player raised it to `speedMps`. It doesn't change the flight. |
 
 Unknown fields are refused, and a number must be a JSON number: a string or a boolean in its place is
 refused. `NaN` and `Infinity` are not JSON numbers and are refused anywhere in the body, the
@@ -162,7 +163,7 @@ Status 200, with a JSON body. The trajectory is shortened to three samples and t
 | `flight.samples` | The trajectory: `[t, x, y, z]` every `sampleIntervalMs` from the release, then the landing, which is at least 1 ms after the sample before it; a regular sample closer to the landing is left out. `t` is in s from the release, rounded to 0.1 ms, and the positions in m, rounded to 1 mm. |
 | `flight.landingM` | Where the disc first touches the ground, [x, y] in m. |
 | `flight.distanceM`, `flight.flightTimeS`, `flight.maxHeightM` | The horizontal distance from the release point to the landing, the time to it, and the largest height. |
-| `flight.wind` | The request's wind, `speedMps` and `fromDeg`; left out without one. |
+| `flight.wind` | The request's wind, `speedMps` and `fromDeg`, and `measuredMps` when it was sent; left out without one. |
 | `flight.calm` | Only in a wind above 0 m/s: the same throw without the wind. `distanceM` and `landingM` are its distance and landing, and `pathM` its path over the ground, `[x, y]` in m at the times of its samples, rounded to 1 mm. |
 | `timings` | The server's durations in ms, from its own monotonic clock: the motion analysis, the flight (with the second one of a windy throw), and the total from the arrival of the request's whole body to the end of the flight, which leaves out the upload's network time. |
 

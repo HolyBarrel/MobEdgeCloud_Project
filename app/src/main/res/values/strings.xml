@@ -323,6 +323,8 @@
     <string name="wind_text">%1$s from %2$s (%3$.0f°)</string>
     <string name="wind_arrow">The wind blows toward %1$s</string>
     <string name="wind_without">Without wind</string>
+    <string name="wind_as_measured">As measured</string>
+    <string name="wind_raised">Raised from %1$s</string>
     <string name="wind_credit">Wind: Open-Meteo</string>
     <string name="wind_none_refused">No wind: the location permission was refused.</string>
     <string name="wind_none_location_off">No wind: the phone\'s location is switched off.</string>

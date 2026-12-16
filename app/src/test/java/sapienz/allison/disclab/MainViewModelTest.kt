@@ -2033,6 +2033,30 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aThrowSentToAnEarlierEdgeAddressSaysNothingAboutTheSavedOne() = runTest {
+        for (newAnswers in listOf(true, false)) {
+            val quick = FakeThrowClient()
+            val viewModel = autoViewModel(FakeThrowClient(), quick)
+            viewModel.throwOnce()
+            advanceUntilIdle()
+            assertEquals("http://10.0.2.2:8000/v1/throws", quick.requests[1].url)
+            viewModel.onEdgeAddressSave("10.0.2.3:8000")
+            runCurrent()
+            assertEquals("http://10.0.2.3:8000/v1/health", quick.requests[2].url)
+            if (newAnswers) quick.answer(2, 200, edgeHealth) else quick.fail(2, ConnectException("Failed to connect"))
+            runCurrent()
+            val checked = viewModel.uiState.value.edge
+            assertEquals(if (newAnswers) EdgeStatus.Answering("10.0.2.3:8000", 0L) else EdgeStatus.NotAnswering("10.0.2.3:8000", 0L), checked)
+
+            // The earlier PC's outcome is the opposite of the saved one's check.
+            if (newAnswers) quick.fail(1, ConnectException("Failed to connect")) else quick.answer(1, 200, computedAnswer("mock-id"))
+            runCurrent()
+
+            assertEquals(checked, viewModel.uiState.value.edge)
+        }
+    }
+
+    @Test
     fun anAnswerOfTheEdgeEndsTheThrowWithoutAFallback() = runTest {
         val answers = listOf(
             400 to """{"apiVersion":1,"throwId":"mock-id","error":{"kind":"badRequest","reason":"bad"}}""",

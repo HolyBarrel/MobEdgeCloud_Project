@@ -1150,7 +1150,7 @@ class MainViewModel(
      * this build with its sign-in; null when the tier has none, and for [Route.AUTO], which isn't a tier.
      */
     private fun target(route: Route): Target? = when (route) {
-        Route.EDGE -> edgeAddress()?.let { Target(it.throwsUrl, it.toString()) }
+        Route.EDGE -> edgeAddress()?.let { Target(it.throwsUrl, it.toString(), edge = it) }
         Route.CLOUD -> cloud?.takeIf { tokens != null }?.let { Target(it.throwsUrl, it.host) }
         Route.AUTO -> null
     }
@@ -1222,9 +1222,10 @@ class MainViewModel(
 
     /**
      * Publishes whether the edge PC at [address] [answers], keeping the time it stopped answering,
-     * and checks it again later while it doesn't.
+     * and checks it again later while it doesn't; does nothing when [address] is no longer the saved one.
      */
     private fun edgeAnswered(address: EdgeAddress, answers: Boolean) {
+        if (address != edgeAddress()) return
         val now = wallClockMs()
         _uiState.update { state ->
             val before = state.edge
@@ -1366,7 +1367,7 @@ class MainViewModel(
             }
             Attempt(state, text, unreachable = false)
         }
-        if (route == Route.EDGE) edgeAddress()?.let { edgeAnswered(it, answers = !attempt.unreachable) }
+        target.edge?.let { edgeAnswered(it, answers = !attempt.unreachable) }
         if (request.releaseTimeNs != null && _uiState.value.exportEnabled) {
             val retryOf = lastLiveAttempt?.takeIf { it.first == request.throwId }?.second
             val releaseToResultMs = (attempt.state as? SendState.Computed)?.timings?.releaseToResultMs
@@ -1666,8 +1667,8 @@ class MainViewModel(
      */
     private class Attempt(val state: SendState, val answerJson: String?, val unreachable: Boolean)
 
-    /** Where a request goes: the throw endpoint's [url] and the [label] the screen shows for it. */
-    private class Target(val url: String, val label: String)
+    /** Where a request goes: the throw endpoint's [url], the [label] the screen shows for it, and the edge PC's address [edge], null for the cloud. */
+    private class Target(val url: String, val label: String, val edge: EdgeAddress? = null)
 
     /**
      * A request's [reply], or the [failure] that ended it without one, with the times in ns of the

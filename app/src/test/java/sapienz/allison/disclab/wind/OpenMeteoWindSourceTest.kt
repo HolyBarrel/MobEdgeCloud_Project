@@ -17,7 +17,7 @@ import java.net.UnknownHostException
 /** Tests [OpenMeteoWindSource] with a [FakeThrowClient], mock locations and virtual time. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class OpenMeteoWindSourceTest {
-    private val rome = Fix.At(Coordinates(41.8967, 12.4964))
+    private val rome = Fix.At(Coordinates(41.8967, 12.4964), fromGps = true)
 
     private val breeze = """{"current":{"wind_speed_10m":4.2,"wind_direction_10m":315}}"""
 
@@ -34,7 +34,7 @@ class OpenMeteoWindSourceTest {
         assertEquals(0, request.body.size)
         client.answer(0, 200, breeze)
 
-        assertEquals(WindResult.Found(Wind(4.2, 315.0)), wind.await())
+        assertEquals(WindResult.Found(Wind(4.2, 315.0), fromGps = true), wind.await())
         assertEquals(1, client.requests.size)
     }
 
@@ -49,16 +49,16 @@ class OpenMeteoWindSourceTest {
     }
 
     @Test
-    fun theLocationAndTheRequestHaveFiveSecondsTogether() = runTest {
+    fun theLocationAndTheRequestHaveFifteenSecondsTogether() = runTest {
         val never = FakeThrowClient()
         assertEquals(WindResult.None(NoWind.NO_FIX), OpenMeteoWindSource({ awaitCancellation() }, never).current())
-        assertEquals(5_000, currentTime)
+        assertEquals(15_000, currentTime)
         assertTrue(never.requests.isEmpty())
 
         val slow = FakeThrowClient()
-        val source = OpenMeteoWindSource({ delay(4_000); rome }, slow)
+        val source = OpenMeteoWindSource({ delay(GPS_LIMIT_MS); rome }, slow)
         assertEquals(WindResult.None(NoWind.TIMEOUT), source.current())
-        assertEquals(10_000, currentTime)
+        assertEquals(30_000, currentTime)
         assertEquals(1, slow.requests.size)
     }
 

@@ -325,15 +325,17 @@
 
     <!-- Local wind -->
     <string name="wind_title">Local wind</string>
-    <string name="wind_offer">Off: throws fly in calm air. Turning it on sends your approximate location (about 1 km) to Open-Meteo, for the current wind there.</string>
+    <string name="wind_offer">Off: throws fly in calm air. Turning it on finds you by GPS, or else by the network, and asks Open-Meteo for the wind there. Your location is sent rounded to about 1 km.</string>
     <string name="wind_off">Off: throws fly in calm air.</string>
-    <string name="wind_searching">Finding the wind…</string>
+    <string name="wind_searching">Finding your location and the wind…</string>
     <string name="wind_text">%1$s from %2$s (%3$.0f°)</string>
     <string name="wind_arrow">The wind blows toward %1$s</string>
     <string name="wind_without">Without wind</string>
     <string name="wind_as_measured">As measured</string>
     <string name="wind_raised">Raised from %1$s</string>
     <string name="wind_credit">Wind: Open-Meteo</string>
+    <string name="wind_credit_gps">Wind: Open-Meteo, located by GPS</string>
+    <string name="wind_credit_network">Wind: Open-Meteo, located by the network</string>
     <string name="wind_none_refused">No wind: the location permission was refused.</string>
     <string name="wind_none_location_off">No wind: the phone\'s location is switched off.</string>
     <string name="wind_none_no_fix">No wind: the phone found no location.</string>

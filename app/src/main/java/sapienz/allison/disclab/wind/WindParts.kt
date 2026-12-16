@@ -104,9 +104,10 @@ internal fun WindCard(wind: Wind, unit: SpeedUnit, calmColor: Color, modifier: M
 
 /**
  * Shows the session's wind [state] with its speed in [unit], and the switch that turns it on and off
- * through [onChange] while [enabled]. Turning it on asks for the approximate location first when
- * the app may not read it, and calls [onRefused] when the player refuses. While it is on, the player
- * can raise its speed, which goes to [onRaise] in m/s, with null for the measured one.
+ * through [onChange] while [enabled]. Before the session's wind is looked up, turning it on asks for
+ * the location permissions that the GPS receiver needs, and calls [onRefused] when the player grants
+ * neither the precise nor the approximate one. While it is on, the player can raise its speed, which
+ * goes to [onRaise] in m/s, with null for the measured one.
  */
 @Composable
 internal fun LocalWind(
@@ -119,11 +120,11 @@ internal fun LocalWind(
 ) {
     val context = LocalContext.current
     val small = MaterialTheme.typography.bodySmall
-    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) onChange(true) else onRefused()
+    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        if (granted.values.any { it }) onChange(true) else onRefused()
     }
     val change: (Boolean) -> Unit = { on ->
-        if (on && !context.mayLocate()) request.launch(Manifest.permission.ACCESS_COARSE_LOCATION) else onChange(on)
+        if (on && state.wind == null && !context.mayUseGps()) request.launch(LOCATION_PERMISSIONS) else onChange(on)
     }
     val checked = state.on || state.searching
     Row(
@@ -144,7 +145,7 @@ internal fun LocalWind(
             Column {
                 Text(text = windText(wind, unit))
                 wind.measuredMps?.let { Text(text = raisedText(it, unit), style = small, color = MaterialTheme.colorScheme.tertiary) }
-                Text(text = stringResource(R.string.wind_credit), style = small)
+                Text(text = stringResource(if (state.fromGps) R.string.wind_credit_gps else R.string.wind_credit_network), style = small)
             }
         }
         if (state.raises.isNotEmpty()) {
@@ -197,6 +198,9 @@ private fun reasonText(reason: NoWind) = when (reason) {
     NoWind.TIMEOUT -> R.string.wind_none_timeout
     NoWind.BAD_ANSWER -> R.string.wind_none_bad_answer
 }
+
+/** The location permissions, asked for together, of which the player can grant the approximate one alone from Android 12. */
+private val LOCATION_PERMISSIONS = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
 
 /** Width in dp of the line of a flight without its wind. */
 internal const val CALM_LINE_DP = 1.5f

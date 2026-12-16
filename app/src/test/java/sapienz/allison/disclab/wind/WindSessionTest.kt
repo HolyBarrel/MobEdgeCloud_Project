@@ -28,17 +28,17 @@ class WindSessionTest {
         runCurrent()
         assertEquals(WindState(searching = true), session.state.value)
         assertNull(session.state.value.inForce)
-        lookups.single().complete(WindResult.Found(breeze))
+        lookups.single().complete(WindResult.Found(breeze, fromGps = true))
         runCurrent()
         assertEquals(breeze, session.state.value.inForce)
 
         session.turnOff()
         assertNull(session.state.value.inForce)
-        assertEquals(WindState(wind = breeze), session.state.value)
+        assertEquals(WindState(wind = breeze, fromGps = true), session.state.value)
         session.turnOn()
         runCurrent()
 
-        assertEquals(WindState(on = true, wind = breeze), session.state.value)
+        assertEquals(WindState(on = true, wind = breeze, fromGps = true), session.state.value)
         assertEquals(1, lookups.size)
     }
 

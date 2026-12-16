@@ -1,5 +1,7 @@
 package sapienz.allison.disclab.wind
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
 import sapienz.allison.disclab.network.ThrowClient
 import java.io.IOException
@@ -28,25 +30,43 @@ enum class NoWind {
     BAD_ANSWER,
 }
 
-/** The phone's approximate location, or why there is none. */
+/** The phone's location, or why there is none. */
 sealed interface Fix {
-    /** The phone is at [place]. */
-    class At(val place: Coordinates) : Fix
+    /** The phone is at [place], found by the GPS receiver when [fromGps] and by the network otherwise. */
+    class At(val place: Coordinates, val fromGps: Boolean) : Fix
 
     /** There is no location for [reason]. */
     data class None(val reason: NoWind) : Fix
 }
 
-/** Finds the phone's approximate location. */
+/** Finds the phone's location. */
 fun interface Locator {
-    /** Returns the phone's approximate location, or the reason that there is none. */
-    suspend fun approximate(): Fix
+    /** Returns the phone's location, or the reason that there is none. */
+    suspend fun locate(): Fix
+}
+
+/** Longest time in ms that [gpsFirst] waits for the GPS receiver. */
+const val GPS_LIMIT_MS = 10_000L
+
+/**
+ * Returns the place that [gps] finds within [GPS_LIMIT_MS], or else the one that [network] finds,
+ * which is looked for at the same time. Each returns null when it finds none.
+ */
+suspend fun gpsFirst(gps: suspend () -> Coordinates?, network: suspend () -> Coordinates?): Fix = coroutineScope {
+    val fallback = async { network() }
+    val place = withTimeoutOrNull(GPS_LIMIT_MS) { gps() }
+    if (place != null) {
+        fallback.cancel()
+        Fix.At(place, fromGps = true)
+    } else {
+        fallback.await()?.let { Fix.At(it, fromGps = false) } ?: Fix.None(NoWind.NO_FIX)
+    }
 }
 
 /** The current wind where the phone is, or why there is none. */
 sealed interface WindResult {
-    /** The current wind is [wind]. */
-    data class Found(val wind: Wind) : WindResult
+    /** The current wind is [wind], at a place that the GPS receiver found when [fromGps]. */
+    data class Found(val wind: Wind, val fromGps: Boolean = false) : WindResult
 
     /** There is no wind for [reason]. */
     data class None(val reason: NoWind) : WindResult
@@ -66,26 +86,26 @@ class OpenMeteoWindSource(private val locator: Locator, private val client: Thro
     override suspend fun current(): WindResult {
         var late = NoWind.NO_FIX
         return withTimeoutOrNull(TIME_LIMIT_MS) {
-            when (val fix = locator.approximate()) {
+            when (val fix = locator.locate()) {
                 is Fix.None -> WindResult.None(fix.reason)
                 is Fix.At -> {
                     late = NoWind.TIMEOUT
-                    windAt(fix.place)
+                    windAt(fix)
                 }
             }
         } ?: WindResult.None(late)
     }
 
-    /** Asks for the current wind at [place]. */
-    private suspend fun windAt(place: Coordinates): WindResult = try {
-        val reply = client.send("GET", OpenMeteo.url(place), body = null, token = null)
-        OpenMeteo.wind(reply.status, reply.body.decodeToString())?.let { WindResult.Found(it) } ?: WindResult.None(NoWind.BAD_ANSWER)
+    /** Asks for the current wind at the place of [fix]. */
+    private suspend fun windAt(fix: Fix.At): WindResult = try {
+        val reply = client.send("GET", OpenMeteo.url(fix.place), body = null, token = null)
+        OpenMeteo.wind(reply.status, reply.body.decodeToString())?.let { WindResult.Found(it, fix.fromGps) } ?: WindResult.None(NoWind.BAD_ANSWER)
     } catch (_: IOException) {
         WindResult.None(NoWind.NO_NETWORK)
     }
 
     companion object {
         /** Time in ms that the location and the request have together. */
-        const val TIME_LIMIT_MS = 5_000L
+        const val TIME_LIMIT_MS = 15_000L
     }
 }

@@ -10,8 +10,9 @@ import kotlinx.coroutines.launch
 
 /**
  * The app session's wind: the [wind] found, null before, whether throws fly in it ([on]), whether it
- * is being looked up ([searching]), why the last lookup found none ([reason]), and the speed in m/s
- * that the player raised it to ([raisedMps]), null for the measured one.
+ * is being looked up ([searching]), why the last lookup found none ([reason]), the speed in m/s
+ * that the player raised it to ([raisedMps]), null for the measured one, and whether the GPS
+ * receiver found the wind's place ([fromGps]).
  */
 data class WindState(
     val on: Boolean = false,
@@ -19,6 +20,7 @@ data class WindState(
     val searching: Boolean = false,
     val reason: NoWind? = null,
     val raisedMps: Double? = null,
+    val fromGps: Boolean = false,
 ) {
     /** The wind that a throw sent now flies in; null for calm air. */
     val inForce: Wind? get() = wind.takeIf { on }?.let { found -> raisedMps?.let(found::raisedTo) ?: found }
@@ -52,7 +54,7 @@ class WindSession(private val source: WindSource, private val scope: CoroutineSc
         _state.value = WindState(searching = true)
         lookup = scope.launch {
             _state.value = when (val result = source.current()) {
-                is WindResult.Found -> WindState(on = true, wind = result.wind)
+                is WindResult.Found -> WindState(on = true, wind = result.wind, fromGps = result.fromGps)
                 is WindResult.None -> WindState(reason = result.reason)
             }
         }

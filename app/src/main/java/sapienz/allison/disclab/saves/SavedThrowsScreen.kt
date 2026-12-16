@@ -37,7 +37,7 @@ import java.time.ZoneId
 /**
  * Full-screen list of the player's saved throws in [state], the newest first. A tap on a throw calls
  * [onOpen] with its ID. The throws of a round on a hole are one row, whose tap calls [onOpenRound]
- * with the round's ID, and "Load again" calls [onLoadAgain]. Above the list stand the [saves] that wait
+ * with the round's ID, "Load more" below the entries shown calls [onShowMore], and "Load again" calls [onLoadAgain]. Above the list stand the [saves] that wait
  * on the phone, with the button that calls [onRetrySaves], and the refused ones. The system back calls
  * [onBack].
  */
@@ -48,6 +48,7 @@ fun SavedThrowsScreen(
     onRetrySaves: () -> Unit,
     onOpen: (String) -> Unit,
     onOpenRound: (String) -> Unit,
+    onShowMore: () -> Unit,
     onLoadAgain: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -83,12 +84,20 @@ fun SavedThrowsScreen(
             val throws = (state.list as? SavedList.Loaded)?.throws.orEmpty()
             val entries = remember(throws) { savedEntries(throws) }
             LazyColumn(modifier = Modifier.fillMaxSize()) {
-                items(entries, key = { if (it is SavedEntry.Round) it.roundId else (it as SavedEntry.Single).saved.throwId }) { entry ->
+                items(entries.take(state.shown), key = { if (it is SavedEntry.Round) it.roundId else (it as SavedEntry.Single).saved.throwId }) { entry ->
                     when (entry) {
                         is SavedEntry.Single -> SavedRow(entry.saved, reading = state.reading == entry.saved.throwId, onOpen = onOpen)
                         is SavedEntry.Round -> RoundRow(entry, reading = state.reading == entry.roundId, onOpen = onOpenRound)
                     }
                     HorizontalDivider()
+                }
+                val hidden = entries.size - state.shown
+                if (hidden > 0) {
+                    item {
+                        OutlinedButton(onClick = onShowMore, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp)) {
+                            Text(text = stringResource(R.string.saved_load_more, hidden))
+                        }
+                    }
                 }
             }
         }

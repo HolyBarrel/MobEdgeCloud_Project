@@ -71,12 +71,15 @@
     <string name="sheet_wind">Wind</string>
     <string name="sheet_calm_distance">Distance without wind</string>
     <string name="settings_notifications">Notifications</string>
-    <string name="settings_notifications_note">Two only: when the Auto route switches between the edge PC and the cloud, and when throws that waited on the phone are saved in the cloud.</string>
+    <string name="settings_notifications_note">Three: when the Auto route switches between the edge PC and the cloud, when throws that waited on the phone are saved in the cloud, and when you finish a hole.</string>
     <string name="settings_notifications_switch">Post notifications</string>
     <string name="notify_channel_route">Route</string>
     <string name="notify_channel_route_detail">When the Auto route switches between the edge PC and the cloud</string>
     <string name="notify_channel_saves">Saves</string>
     <string name="notify_channel_saves_detail">When throws that waited on the phone are saved in the cloud</string>
+    <string name="notify_channel_hole">Finished holes</string>
+    <string name="notify_channel_hole_detail">When you finish a hole, with your score</string>
+    <string name="notify_hole_text">Play the round again on the hole\'s card, or later from the saved throws.</string>
     <string name="notify_edge_lost_title">Throws go to Google Cloud</string>
     <string name="notify_edge_lost_text">The edge PC isn\'t answering, so the Auto route uses the cloud.</string>
     <string name="notify_edge_back_title">Throws go to the edge PC</string>
@@ -86,7 +89,7 @@
         <item quantity="other">%d waiting throws were saved in the cloud</item>
     </plurals>
     <string name="notify_saves_text">They had waited on the phone until the cloud could be reached.</string>
-    <string name="notify_off">Notifications are off for DiscLab, so the route changes and saved waiting throws show here only.</string>
+    <string name="notify_off">Notifications are off for DiscLab, so route changes, saved waiting throws and finished holes show in the app only.</string>
     <string name="notify_allow">Allow notifications</string>
     <string name="sheet_tier_fell_back">%1$s, after the edge PC didn\'t answer</string>
     <string name="save_saving">Saving the result…</string>
@@ -104,6 +107,7 @@
     <string name="saved_empty">No saved throws yet. Each throw computed on either route is saved in the cloud.</string>
     <string name="saved_failed">The saved throws couldn\'t be loaded: %1$s</string>
     <string name="saved_load_again">Load again</string>
+    <string name="saved_load_more">Load more (%1$d)</string>
     <string name="saved_item">%1$.1f m · %2$.1f s in flight</string>
     <string name="saved_item_detail">%1$s · %2$s · computed on %3$s</string>
     <string name="saved_item_hole">%1$s · Hole, %2$s · computed on %3$s</string>
@@ -168,9 +172,9 @@
     <string name="playback_title">Flight of throw %1$s</string>
     <string name="playback_hint">Tap the range or Play to fly the disc.</string>
     <string name="playback_flying">%1$.2f s, height %2$.1f m</string>
-    <string name="playback_landed_left">%1$.1f m in %2$.2f s, landed %3$.1f m left of the forward line</string>
-    <string name="playback_landed_right">%1$.1f m in %2$.2f s, landed %3$.1f m right of the forward line</string>
-    <string name="playback_landed_on_line">%1$.1f m in %2$.2f s, landed on the forward line</string>
+    <string name="playback_landed_left">%1$.1f m in %2$.2f s, landed %3$.1f m left</string>
+    <string name="playback_landed_right">%1$.1f m in %2$.2f s, landed %3$.1f m right</string>
+    <string name="playback_landed_on_line">%1$.1f m in %2$.2f s, landed straight ahead</string>
     <string name="playback_play">Play</string>
     <string name="playback_replay">Replay</string>
     <string name="playback_next_throw">Next throw</string>
@@ -182,13 +186,13 @@
     </plurals>
     <string name="sheet_show_details">Details · swipe up</string>
     <string name="sheet_hide_details">Hide details · swipe down</string>
-    <string name="sheet_measured">Measured by the phone</string>
-    <string name="sheet_simulated">Simulated disc</string>
-    <string name="sheet_peak_speed">Peak speed</string>
+    <string name="sheet_release">Release</string>
+    <string name="sheet_phone">Phone, measured</string>
+    <string name="sheet_disc">Disc, simulated</string>
+    <string name="sheet_speed">Speed</string>
     <string name="sheet_direction">Direction</string>
     <string name="sheet_bank">Bank</string>
     <string name="sheet_launch">Launch angle</string>
-    <string name="sheet_release_speed">Release speed</string>
     <string name="sheet_max_height">Highest point</string>
     <string name="sheet_power">Power</string>
     <string name="value_speed_precise">%1$.2f m/s</string>
@@ -196,9 +200,9 @@
     <string name="value_speed_kmh">%1$.1f km/h</string>
     <string name="value_height">%1$.1f m</string>
     <string name="value_angle">%1$+.1f°</string>
-    <string name="direction_left">%1$.1f° left of the aim</string>
-    <string name="direction_right">%1$.1f° right of the aim</string>
-    <string name="direction_straight">At the aim</string>
+    <string name="direction_left">%1$.1f° left</string>
+    <string name="direction_right">%1$.1f° right</string>
+    <string name="direction_straight">Straight</string>
     <string name="bank_hyzer">%1$.1f° hyzer</string>
     <string name="bank_anhyzer">%1$.1f° anhyzer</string>
     <string name="bank_flat">Flat</string>
@@ -207,7 +211,7 @@
     <string name="playback_release_speed">%1$.1f m/s</string>
     <string name="playback_release_speed_kmh">%1$.1f km/h</string>
     <string name="playback_release_caption">Release speed · %1$s</string>
-    <string name="playback_clipped">Hard throw: power from the turn rate</string>
+    <string name="playback_clipped">Hard throw</string>
     <string name="power_mode_enhanced">Enhanced</string>
     <string name="power_mode_realistic">Realistic</string>
     <string name="playback_grid">%1$d m</string>

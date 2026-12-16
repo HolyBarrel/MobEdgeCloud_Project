@@ -1,7 +1,6 @@
 package sapienz.allison.disclab.range
 
 import sapienz.allison.disclab.network.GroundPoint
-import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -14,32 +13,26 @@ data class ScreenPoint(val x: Float, val y: Float)
 data class ViewArea(val nearM: Double, val farM: Double, val rightM: Double, val leftM: Double) {
     companion object {
         /**
-         * Returns the area of the flight [trajectory] and of [calm], the same one without the wind. On the
-         * range it reaches from the tee to at least [RangeView.MIN_AHEAD_M] ahead and equally far to both
-         * sides of the forward line; on a hole it holds its basket [basketM]. It is at least twice
-         * [RangeView.MIN_SIDE_M] wide.
+         * Returns the area that holds the flight [trajectory] and [calm], the same one without the wind, with
+         * the range from the tee to [RangeView.MIN_AHEAD_M] ahead, or on a hole with its basket [basketM].
          */
         fun of(trajectory: Trajectory, calm: Trajectory? = null, basketM: GroundPoint? = null): ViewArea {
             val flown = (trajectory.samples + calm?.samples.orEmpty()).map { GroundPoint(it.xM, it.yM) }
-            if (basketM != null) return holding(flown + basketM)
-            val side = maxOf(flown.maxOf { abs(it.yM) }, RangeView.MIN_SIDE_M)
-            return ViewArea(min(flown.minOf { it.xM }, 0.0), max(flown.maxOf { it.xM }, RangeView.MIN_AHEAD_M), -side, side)
+            val range = listOf(GroundPoint(0.0, 0.0), GroundPoint(RangeView.MIN_AHEAD_M, 0.0))
+            return holding(flown + if (basketM != null) listOf(basketM) else range)
         }
 
-        /** Returns the area that holds [points], at least twice [RangeView.MIN_SIDE_M] wide. */
-        fun holding(points: List<GroundPoint>): ViewArea {
-            val right = points.minOf { it.yM }
-            val left = points.maxOf { it.yM }
-            val spare = max(0.0, RangeView.MIN_SIDE_M - (left - right) / 2)
-            return ViewArea(points.minOf { it.xM }, points.maxOf { it.xM }, right - spare, left + spare)
-        }
+        /** Returns the smallest area that holds [points]. */
+        fun holding(points: List<GroundPoint>) =
+            ViewArea(points.minOf { it.xM }, points.maxOf { it.xM }, points.minOf { it.yM }, points.maxOf { it.yM })
     }
 }
 
 /**
  * Maps the course's horizontal plane onto a canvas of [widthPx] by [heightPx] px, at [pxPerM] px per
- * m in both directions: x up the canvas and y to the left. The scale fits an area with a margin of
- * [MARGIN_M], below a top inset in px; the nearer end of that area lies on the canvas's bottom edge.
+ * m in both directions: x up the canvas and y to the left. The scale fits an area, at least twice
+ * [MIN_SIDE_M] wide, with a margin of [MARGIN_M], below a top inset in px; the nearer end of that area
+ * lies on the canvas's bottom edge.
  * The line y = 0 runs down the middle, or as near to it as the area allows.
  */
 class RangeView(
@@ -72,7 +65,8 @@ class RangeView(
         require(topInsetPx >= 0f && topInsetPx < heightPx) { "the inset leaves no canvas" }
         bottomM = area.nearM - MARGIN_M
         val aheadM = area.farM + MARGIN_M - bottomM
-        pxPerM = min(widthPx / (area.leftM - area.rightM + 2 * MARGIN_M), (heightPx - topInsetPx) / aheadM).toFloat()
+        val acrossM = max(area.leftM - area.rightM, 2 * MIN_SIDE_M) + 2 * MARGIN_M
+        pxPerM = min(widthPx / acrossM, (heightPx - topInsetPx) / aheadM).toFloat()
         // Between these the middle keeps both sides of the area on the canvas.
         val lowest = area.leftM + MARGIN_M - sideM
         val highest = area.rightM - MARGIN_M + sideM
@@ -108,7 +102,7 @@ class RangeView(
         /** Shortest distance in m ahead of the tee that the canvas shows. */
         const val MIN_AHEAD_M = 20.0
 
-        /** Smallest distance in m to each side of the forward line that the canvas shows. */
+        /** Half the smallest width in m that the canvas shows between its margins. */
         const val MIN_SIDE_M = 5.0
 
         /** Margin in m around the shown area. */

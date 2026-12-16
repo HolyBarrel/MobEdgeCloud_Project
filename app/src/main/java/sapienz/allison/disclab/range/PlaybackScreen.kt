@@ -3,7 +3,6 @@ package sapienz.allison.disclab.range
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -145,9 +144,8 @@ fun PlaybackScreen(
         unit,
         LocalConfiguration.current.locales[0],
     )
-    // Heights in px of the overlay and of the wind's card with the legend above it, with their padding, which the flight's area stays below.
-    var overlayHeightPx by remember { mutableIntStateOf(0) }
-    var windHeightPx by remember { mutableIntStateOf(0) }
+    // Height in px of the cards at the top with their padding, which the flight's area stays below.
+    var cardsHeightPx by remember { mutableIntStateOf(0) }
     val wind = flight.wind
     val calmColor = calmLineColor()
     // Gives the screen's text the theme's color on its surface, light or dark.
@@ -184,28 +182,27 @@ fun PlaybackScreen(
                     hole = hole,
                     calm = calm,
                     calmColor = calmColor,
-                    topInsetPx = maxOf(overlayHeightPx, windHeightPx).toFloat(),
+                    topInsetPx = cardsHeightPx.toFloat(),
                     modifier = Modifier
                         .fillMaxSize()
                         .pointerInput(Unit) { detectTapGestures { plays++ } },
                 )
+                // The legend and the release speed share a row with the wind's card below it, so no card covers another.
                 Column(
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .onSizeChanged { windHeightPx = if (wind != null) it.height else 0 }
+                        .fillMaxWidth()
+                        .onSizeChanged { cardsHeightPx = it.height }
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (showTrail) HeightLegend(stops = heightStops())
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (showTrail) HeightLegend(stops = heightStops())
+                        // Takes the rest of the row, with the card at its end.
+                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.TopEnd) { ReleaseSpeed(overlay) }
+                    }
                     if (wind != null) WindCard(wind, unit, calmColor)
                 }
-                ReleaseSpeed(
-                    overlay = overlay,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .onSizeChanged { overlayHeightPx = it.height }
-                        .padding(12.dp),
-                )
                 ResultDetails(
                     visible = landed && expanded,
                     figures = figures,
@@ -264,31 +261,25 @@ class RoundStep(val number: Int, val count: Int, val onNext: () -> Unit, val onR
     val isLast: Boolean get() = number == count
 }
 
-/** Shows the release overlay [overlay]: the speed in large figures above its caption, and a line for a clipped throw. */
+/** Shows the release overlay [overlay] on a card like the legend's: the speed above its caption, and a line for a clipped throw. */
 @Composable
 private fun ReleaseSpeed(overlay: ReleaseOverlay, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
-    val shape = MaterialTheme.shapes.medium
+    val small = MaterialTheme.typography.labelSmall
     Column(
         modifier = modifier
-            .background(colors.surface, shape)
-            .border(1.dp, colors.outlineVariant, shape)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .background(colors.surface, MaterialTheme.shapes.small)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.End,
     ) {
         Text(
             text = overlay.speed,
-            style = MaterialTheme.typography.headlineMedium,
+            style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
             color = colors.primary,
         )
-        Text(text = overlay.caption, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
-        if (overlay.clipped) {
-            Text(
-                text = stringResource(R.string.playback_clipped),
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.tertiary,
-            )
-        }
+        Text(text = overlay.caption, style = small, color = colors.onSurfaceVariant)
+        if (overlay.clipped) Text(text = stringResource(R.string.playback_clipped), style = small, color = colors.tertiary)
     }
 }
 

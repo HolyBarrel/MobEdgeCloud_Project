@@ -64,5 +64,8 @@ class AndroidNotifierTest {
         assertExpandsTo(id = 1, R.string.notify_edge_back_text)
         notifier.waitingSavesSaved(3)
         assertExpandsTo(id = 2, R.string.notify_saves_text)
+        notifier.holeFinished(strokes = 5, par = 3)
+        assertExpandsTo(id = 3, R.string.notify_hole_text)
+        assertEquals("Finished in 5 strokes: 2 over par", posted(3).extras.getCharSequence(Notification.EXTRA_TITLE).toString())
     }
 }

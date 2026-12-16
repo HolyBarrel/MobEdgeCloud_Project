@@ -25,12 +25,18 @@ sealed interface SavedList {
  */
 data class SavedFailure(val message: String, val canLoadAgain: Boolean)
 
-/** The saved throws screen: its [list], the ID [reading] of the throw or the round that is being read, and the failure [readFailure] of the last read. */
+/** The saved throws screen: its [list], the ID [reading] of the throw or the round that is being read, the failure [readFailure] of the last read, and the number of the list's entries [shown], from the newest. */
 data class SavedThrowsState(
     val list: SavedList,
     val reading: String? = null,
     val readFailure: SavedFailure? = null,
-)
+    val shown: Int = PAGE,
+) {
+    companion object {
+        /** Number of entries that the list shows at first, and adds each time more are asked for. */
+        const val PAGE = 5
+    }
+}
 
 /** An entry of the saved throws' list. */
 sealed interface SavedEntry {

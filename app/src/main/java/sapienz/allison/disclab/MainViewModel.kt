@@ -284,7 +284,8 @@ sealed interface ExportStatus {
  * [edgeFinder] at the start and on request, runs the calibration steps and the aim readout on
  * [recorder]'s orientation samples and publishes [uiState]. While the saved settings allow it,
  * [haptics] confirm each recorded release and each computed result, and [notifier] posts when the
- * tier that the Auto route can use changes and when saves that waited are saved in the cloud.
+ * tier that the Auto route can use changes, when saves that waited are saved in the cloud and when a
+ * hole is finished.
  *
  * With [evaluationLog], the measured comparison's tool replays the last computed throw on both
  * tiers and times reads of the saved throws, and while the developer export is on, each request of
@@ -570,6 +571,10 @@ class MainViewModel(
         _uiState.update { state -> state.copy(saved = state.saved?.copy(list = SavedList.Loading, reading = null, readFailure = null)) }
         loadSaved()
     }
+
+    /** Shows more entries of the saved throws' list; does nothing while they are closed. */
+    fun onSavedShowMore() =
+        _uiState.update { state -> state.copy(saved = state.saved?.let { it.copy(shown = it.shown + SavedThrowsState.PAGE) }) }
 
     /** Closes the saved throws and abandons a pending read. */
     fun onSavedClose() {
@@ -1340,6 +1345,8 @@ class MainViewModel(
                 )
             }
             if (state is SendState.Computed && _uiState.value.rangeSettings.haptics) haptics.resultReady()
+            val finishing = (state as? SendState.Computed)?.hole?.takeIf { it.completed }
+            if (finishing != null && _uiState.value.rangeSettings.notifications) notifier.holeFinished(finishing.strokes, finishing.hole.par)
             if (state is SendState.Computed && request.route == Route.AUTO && route == Route.CLOUD) watchRoute(RouteEvent.CLOUD_COMPUTED)
             if (state is SendState.Computed) {
                 comparable = request

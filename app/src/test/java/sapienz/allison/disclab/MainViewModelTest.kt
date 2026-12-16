@@ -1902,6 +1902,38 @@ class MainViewModelTest {
     }
 
     @Test
+    fun theSavedThrowsShowFiveEntriesAndFiveMorePerTapUntilThePageIsLeft() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = viewModel(settings = FakeSettings(edge), client = client, cloud = cloud, tokens = FakeTokens())
+        runCurrent()
+        viewModel.onSavedShowMore()
+        assertNull(viewModel.uiState.value.saved)
+        viewModel.onPlaceChange(Place.SAVED)
+        runCurrent()
+        client.answer(0, 200, savedList("t-1", "t-2", "t-3", "t-4", "t-5", "t-6"))
+        runCurrent()
+        assertEquals(5, viewModel.uiState.value.saved!!.shown)
+
+        viewModel.onSavedShowMore()
+        assertEquals(10, viewModel.uiState.value.saved!!.shown)
+        assertEquals(1, client.requests.size)
+        viewModel.onSavedThrowOpen("t-6")
+        runCurrent()
+        val figures = SaveClient("0.5.0", Route.EDGE, 120.5, 900.0, 47000, 2100)
+        client.answer(1, 200, ResultsApi.saveBody("t-6", "s", PowerMode.ENHANCED, figures, computedAnswer("t-6")))
+        runCurrent()
+        assertNotNull(viewModel.uiState.value.playback)
+        viewModel.onPlaybackClose()
+        viewModel.onSavedLoadAgain()
+        runCurrent()
+        assertEquals(10, viewModel.uiState.value.saved!!.shown)
+
+        viewModel.onPlaceChange(Place.PLAY)
+        viewModel.onPlaceChange(Place.SAVED)
+        assertEquals(5, viewModel.uiState.value.saved!!.shown)
+    }
+
+    @Test
     fun aSavedThrowThatCantBeReadShowsWhyAndOpensNothing() = runTest {
         val client = FakeThrowClient()
         val viewModel = viewModel(settings = FakeSettings(edge), client = client, cloud = cloud, tokens = FakeTokens())
@@ -2898,12 +2930,20 @@ class MainViewModelTest {
         Json.parseToJsonElement("""{"teeM":[$xM,$yM],"forwardHeadingDeg":$headingDeg,"releaseHeightM":1.0}""")
 
     /** Returns a view model that plays the hole on the forced edge route, whose throws are "t-1", "t-2", and so on, and whose rounds "round-1", and so on. */
-    private fun TestScope.holeViewModel(client: FakeThrowClient, tokens: FakeTokens? = null, saveStore: FakeSaveStore? = null, store: FakeStore = FakeStore()): MainViewModel {
+    private fun TestScope.holeViewModel(
+        client: FakeThrowClient,
+        tokens: FakeTokens? = null,
+        saveStore: FakeSaveStore? = null,
+        store: FakeStore = FakeStore(),
+        notifier: FakeNotifier = FakeNotifier(),
+        notifications: Boolean = true,
+    ): MainViewModel {
         var throws = 0
         var rounds = 0
         val viewModel = viewModel(
-            recorderWithSamples(), store = store, settings = FakeSettings(edge), client = client, newRecordingId = { "t-${++throws}" },
-            cloud = cloud, tokens = tokens, saveStore = saveStore, newRoundId = { "round-${++rounds}" },
+            recorderWithSamples(), store = store, settings = FakeSettings(edge, RangeSettings(route = Route.EDGE, notifications = notifications)),
+            client = client, newRecordingId = { "t-${++throws}" }, notifier = notifier, cloud = cloud, tokens = tokens, saveStore = saveStore,
+            newRoundId = { "round-${++rounds}" },
         )
         runCurrent()
         viewModel.onPlayHole(true)
@@ -3069,6 +3109,32 @@ class MainViewModelTest {
         advanceUntilIdle()
         assertEquals("round-3", viewModel.round.id)
         assertEquals(launch(0.0, 0.0, 0.0), client.requests[2].json["launch"])
+    }
+
+    @Test
+    fun aFinishedHoleIsNotifiedOnceWithItsScoreAndNotWithTheSwitchOff() = runTest {
+        for (notifications in listOf(true, false)) {
+            val client = FakeThrowClient()
+            val notifier = FakeNotifier()
+            val viewModel = holeViewModel(client, notifier = notifier, notifications = notifications)
+            viewModel.throwOnce()
+            advanceUntilIdle()
+            client.answer(0, 200, landedAnswer("t-1", 50.0, 31.0))
+            advanceUntilIdle()
+            assertEquals(emptyList<Pair<Int, Int>>(), notifier.finishedHoles)
+
+            // Dropping into the basket finishes the hole after the penalty with 3 strokes.
+            viewModel.throwOnce()
+            advanceUntilIdle()
+            client.answer(1, 200, landedAnswer("t-2", 55.2, 0.0))
+            advanceUntilIdle()
+            viewModel.onPlaybackOpen()
+            viewModel.onRoundPlay()
+            viewModel.onRoundPlaybackClose()
+            advanceUntilIdle()
+
+            assertEquals(if (notifications) listOf(3 to 3) else emptyList(), notifier.finishedHoles)
+        }
     }
 
     @Test

@@ -71,7 +71,7 @@ class RangeViewTest {
 
     @Test
     fun aFlightThatTheWidthLimitsKeepsItsScaleWithATopInset() {
-        val sideways = Trajectory(listOf(FlightSample(0.0, 0.0, 0.0, 1.0), FlightSample(1.5, 30.0, 20.0, 0.0)))
+        val sideways = Trajectory(listOf(FlightSample(0.0, 0.0, 0.0, 1.0), FlightSample(1.5, 30.0, 40.0, 0.0)))
 
         assertEquals(1000f / 44f, RangeView(1000f, 1600f, sideways).pxPerM, 1e-4f)
         assertEquals(1000f / 44f, RangeView(1000f, 1600f, sideways, topInsetPx = 200f).pxPerM, 1e-4f)
@@ -99,8 +99,18 @@ class RangeViewTest {
         for (point in (leftThrow.samples + calm.samples).map { both.toScreen(it.xM, it.yM) }) {
             assertTrue(point.x in 0f..1000f && point.y in 0f..1600f)
         }
-        assertEquals(1000f / 54f, both.pxPerM, 1e-4f)
+        assertEquals(1000f / 37f, both.pxPerM, 1e-4f)
         assertTrue(view.pxPerM > both.pxPerM)
+    }
+
+    @Test
+    fun aThrowFarToOneSideMovesTheForwardLineAndUsesTheWholeCanvas() {
+        val right = RangeView(1000f, 1600f, Trajectory(listOf(FlightSample(0.0, 0.0, 0.0, 1.0), FlightSample(2.0, 40.0, -44.0, 0.0))))
+
+        assertEquals(1000f / 48f, right.pxPerM, 1e-4f)
+        // The tee and the landing lie one margin from the canvas's sides.
+        assertEquals(RangeView.MARGIN_M * right.pxPerM, right.toScreen(0.0, 0.0).x.toDouble(), 1e-2)
+        assertEquals(1000f - RangeView.MARGIN_M.toFloat() * right.pxPerM, right.toScreen(40.0, -44.0).x, 1e-2f)
     }
 
     @Test

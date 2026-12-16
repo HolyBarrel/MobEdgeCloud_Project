@@ -1,5 +1,6 @@
 package sapienz.allison.disclab.hole
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -48,6 +49,7 @@ import sapienz.allison.disclab.range.flownTrajectory
 import sapienz.allison.disclab.range.isDarkSurface
 import sapienz.allison.disclab.range.offset
 import sapienz.allison.disclab.range.powerModeName
+import kotlin.math.abs
 
 /** Shows the choice between the driving range and the hole, which is [playing] or not, and passes it to [onPlayHole] while [enabled]. */
 @Composable
@@ -138,13 +140,16 @@ internal fun scoreText(played: HoleThrow): String = scoreText(played.strokes, pl
 @Composable
 internal fun scoreText(strokes: Int, par: Int, completed: Boolean): String {
     if (!completed) return pluralStringResource(R.plurals.hole_score, strokes, strokes, par)
-    val toPar = strokes - par
-    val against = when {
-        toPar < 0 -> stringResource(R.string.hole_under_par, "${-toPar}")
-        toPar > 0 -> stringResource(R.string.hole_over_par, "$toPar")
-        else -> stringResource(R.string.hole_even_par)
-    }
+    val against = stringResource(parText(strokes - par), "${abs(strokes - par)}")
     return pluralStringResource(R.plurals.hole_finished, strokes, strokes, against)
+}
+
+/** Returns the string resource of a score [toPar] strokes above (positive) or below par, which takes the number of those strokes. */
+@StringRes
+internal fun parText(toPar: Int): Int = when {
+    toPar < 0 -> R.string.hole_under_par
+    toPar > 0 -> R.string.hole_over_par
+    else -> R.string.hole_even_par
 }
 
 /** Returns where the throw [played] ended, [distanceM] m from its lie and [landingM] on the ground. */

@@ -88,7 +88,7 @@ class HoleTest {
         val out = Trajectory(listOf(FlightSample(0.0, 0.0, 0.0, 1.0), FlightSample(1.5, 45.0, -50.0, 8.0), FlightSample(3.0, 41.0, -44.0, 0.0)))
 
         // Without a flight the map ends at the circle of the tap-in, 2 m behind the basket.
-        assertEquals(ViewArea(0.0, 57.0, -5.0, 5.0), mapArea(hole, emptyList()))
+        assertEquals(ViewArea(0.0, 57.0, -2.0, 2.0), mapArea(hole, emptyList()))
         assertEquals(ViewArea(0.0, 63.0, -50.0, 5.0), mapArea(hole, listOf(drive, out)))
     }
 

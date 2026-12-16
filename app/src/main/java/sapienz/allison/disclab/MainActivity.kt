@@ -201,6 +201,7 @@ class MainActivity : ComponentActivity() {
                                     onRetrySaves = viewModel::onRetrySaves,
                                     onOpen = viewModel::onSavedThrowOpen,
                                     onOpenRound = viewModel::onSavedRoundOpen,
+                                    onShowMore = viewModel::onSavedShowMore,
                                     onLoadAgain = viewModel::onSavedLoadAgain,
                                     onBack = viewModel::onSavedClose,
                                     modifier = inside,

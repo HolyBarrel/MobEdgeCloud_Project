@@ -11,13 +11,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -29,6 +28,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import sapienz.allison.disclab.R
@@ -120,9 +120,9 @@ internal fun ResultSheet(
 
 /**
  * The details of a computed throw's [figures] in the power mode named [mode], computed on the
- * [tier], with speeds in [unit], while [visible]: the phone's measured figures, then the simulated
- * disc's, with its wind and its distance without it, and the tier. They slide in from the bottom,
- * and a swipe down passes false to [onExpandedChange].
+ * [tier], with speeds in [unit], while [visible]: the phone's measured release beside the simulated
+ * disc's, then the flight with its wind and its distance without it, the power and the tier. They
+ * slide in from the bottom, and a swipe down passes false to [onExpandedChange].
  */
 @Composable
 internal fun ResultDetails(
@@ -147,17 +147,33 @@ internal fun ResultDetails(
         tonalElevation = 3.dp,
         shadowElevation = 6.dp,
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(text = stringResource(R.string.sheet_measured), style = MaterialTheme.typography.titleSmall)
-            Figure(R.string.sheet_peak_speed, speedText(figures.peakSpeedMps, unit, precise = true))
-            Figure(R.string.sheet_direction, directionText(figures.direction))
-            Figure(R.string.sheet_bank, bankText(figures.phoneBank))
-            Figure(R.string.sheet_launch, stringResource(R.string.value_angle, figures.phoneLaunchDeg))
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(text = stringResource(R.string.sheet_simulated), style = MaterialTheme.typography.titleSmall)
-            Figure(R.string.sheet_release_speed, speedText(figures.discSpeedMps, unit))
-            Figure(R.string.sheet_bank, bankText(figures.discBank))
-            Figure(R.string.sheet_launch, stringResource(R.string.value_angle, figures.discLaunchDeg))
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = stringResource(R.string.sheet_release),
+                    modifier = Modifier.weight(LABEL_WEIGHT),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                for (column in listOf(R.string.sheet_phone, R.string.sheet_disc)) {
+                    Text(
+                        text = stringResource(column),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        textAlign = TextAlign.End,
+                    )
+                }
+            }
+            val direction = directionText(figures.direction)
+            Compared(R.string.sheet_speed, speedText(figures.peakSpeedMps, unit, precise = true), speedText(figures.discSpeedMps, unit))
+            Compared(R.string.sheet_direction, direction, direction)
+            Compared(R.string.sheet_bank, bankText(figures.phoneBank), bankText(figures.discBank))
+            Compared(
+                R.string.sheet_launch,
+                stringResource(R.string.value_angle, figures.phoneLaunchDeg),
+                stringResource(R.string.value_angle, figures.discLaunchDeg),
+            )
+            HorizontalDivider()
             Figure(R.string.sheet_max_height, stringResource(R.string.value_height, figures.maxHeightM))
             figures.wind?.let { Figure(R.string.sheet_wind, windText(it, unit)) }
             figures.calmDistanceM?.let { Figure(R.string.sheet_calm_distance, stringResource(R.string.value_height, it)) }
@@ -189,6 +205,22 @@ internal fun powerModeName(mode: PowerMode, onHole: Boolean = false): String = s
 private fun speedText(mps: Double, unit: SpeedUnit, precise: Boolean = false): String = when (unit) {
     SpeedUnit.MPS -> stringResource(if (precise) R.string.value_speed_precise else R.string.value_speed, mps)
     SpeedUnit.KMH -> stringResource(R.string.value_speed_kmh, unit.of(mps))
+}
+
+/** Shows one figure of the release: its [label], the [phone]'s measured value and the simulated [disc]'s. */
+@Composable
+private fun Compared(@StringRes label: Int, phone: String, disc: String) {
+    Row(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(label),
+            modifier = Modifier.weight(LABEL_WEIGHT),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        for (value in listOf(phone, disc)) {
+            Text(text = value, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.End)
+        }
+    }
 }
 
 /** Shows one figure: its [label] and its [value]. */
@@ -239,6 +271,9 @@ private fun Modifier.verticalSwipe(enabled: Boolean, onExpandedChange: (Boolean)
             onVerticalDrag = { _, dragPx -> draggedPx += dragPx },
         )
     }
+
+/** Width of the labels of the release's figures as a multiple of a value's column. */
+private const val LABEL_WEIGHT = 1.1f
 
 /** Shortest vertical drag in dp that counts as a swipe. */
 private const val SWIPE_DP = 24

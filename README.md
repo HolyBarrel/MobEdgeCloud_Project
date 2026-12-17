@@ -8,22 +8,23 @@
 
 Your phone is the disc. Aim at a real landmark, hold volume-down, throw without letting go of the phone, and let go of the button at the moment the disc would leave your hand. DiscLab analyzes the motion, simulates the flight and plays it back on a virtual hole.
 
-## Envisioned architecture
+## Architecture
 
 ```mermaid
 flowchart LR
     phone["📱 Android phone<br/>motion controller<br/>capture · playback · score"]
     edge["💻 Edge PC<br/>motion analysis<br/>flight physics"]
-    cloud["☁️ Cloud<br/>same engine<br/>auth · saved throws"]
+    lb["🚪 HTTPS load balancer"]
+    cloud["☁️ Google Cloud<br/>the same engine on Cloud Run<br/>sign-in · saved throws"]
 
     phone -->|"recorded throw"| edge
     edge -->|"trajectory"| phone
-    edge -->|"save result"| cloud
-    phone -.->|"two-tier or fallback"| cloud
-    cloud -.->|"trajectory"| phone
+    edge -->|"saves · reads"| lb
+    phone -.->|"two-tier, or the fallback"| lb
+    lb --> cloud
 ```
 
-Solid arrows are the three-tier path. Dotted arrows are the two-tier path, which is also the automatic fallback when the edge PC can't be reached.
+Solid arrows are the three-tier path: the phone sends each throw to the edge PC on the same Wi-Fi, and the PC passes the saves on to the cloud. Dotted arrows are the two-tier path, which is also the Auto route's fallback when the edge PC doesn't answer; the cloud's answer comes back the same way. Every call to the cloud goes through the load balancer and carries the player's anonymous sign-in.
 
 ## Diagrams
 

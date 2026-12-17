@@ -228,17 +228,18 @@ class SaveQueue(
         _summary.update { it.copy(states = it.states + (throwId to state)) }
 
     /**
-     * Publishes the counts of the kept [saves], and a state for each kept save that has none, which
-     * was kept from an earlier run and waits.
+     * Publishes the counts of the kept [saves], without the one being sent among the pending ones,
+     * and a state for each kept save that has none, which was kept from an earlier run and waits.
      */
     private fun count(saves: List<StoredSave>) = _summary.update { summary ->
         val known = saves.filter { it.throwId !in summary.states }.associate { save ->
             if (save.error == null) waited += save.throwId
             save.throwId to (save.error?.let { SaveState.Failed(it) } ?: SaveState.Pending(null))
         }
+        val states = summary.states + known
         summary.copy(
-            states = summary.states + known,
-            pending = saves.count { it.error == null },
+            states = states,
+            pending = saves.count { it.error == null && states[it.throwId] != SaveState.Saving },
             failed = saves.count { it.error != null },
         )
     }

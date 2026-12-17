@@ -67,6 +67,7 @@ class SaveQueueTest {
         assertArrayEquals("{\"throwId\":\"t1\"}".encodeToByteArray(), request.body)
         assertEquals(listOf("t1"), store.saves.keys.toList())
         assertEquals(SaveState.Saving, queue.states["t1"])
+        assertEquals(0, queue.summary.value.pending)
 
         nowNs += 245_000_000
         client.answer(0, 200, "{\"apiVersion\":1,\"throwId\":\"t1\",\"stored\":true}")

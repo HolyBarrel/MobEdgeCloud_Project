@@ -114,6 +114,7 @@ class MainViewModelTest {
         evaluationLog: FakeEvaluationLog? = null,
         windSource: FakeWindSource = FakeWindSource(),
         newRoundId: () -> String = { "round-1" },
+        wallClockMs: () -> Long = { 0L },
     ) = MainViewModel(
         recorder = recorder,
         store = store,
@@ -130,7 +131,7 @@ class MainViewModelTest {
         saveStore = saveStore,
         sessionId = "session-1",
         newRecordingId = newRecordingId,
-        wallClockMs = { 0L },
+        wallClockMs = wallClockMs,
         ioDispatcher = UnconfinedTestDispatcher(),
         autoEdgeClient = autoEdgeClient,
         evaluationLog = evaluationLog,
@@ -2410,6 +2411,65 @@ class MainViewModelTest {
     }
 
     @Test
+    fun anAutoThrowThatWentToTheCloudFirstIsNeverSentThereTwice() = runTest {
+        val client = FakeThrowClient()
+        val quick = FakeThrowClient()
+        val viewModel = viewModel(
+            recorderWithSamples(), settings = autoSettings(), client = client, cloud = cloud, tokens = FakeTokens(), autoEdgeClient = quick,
+        )
+        runCurrent()
+        quick.fail(0, ConnectException("Failed to connect"))
+        runCurrent()
+
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        client.fail(0, SocketTimeoutException("timeout"))
+        advanceUntilIdle()
+
+        assertEquals("https://disclab-api.example.run.app/v1/throws", client.requests.single().url)
+        assertEquals(1, quick.requests.size)
+        assertTrue((viewModel.send as SendState.Failed).canSendAgain)
+    }
+
+    @Test
+    fun anEdgeThatStaysSilentKeepsTheTimeItStoppedAnswering() = runTest {
+        var nowMs = 1_000L
+        val quick = FakeThrowClient()
+        val viewModel = viewModel(settings = autoSettings(), cloud = cloud, tokens = FakeTokens(), autoEdgeClient = quick, wallClockMs = { nowMs })
+        viewModel.onScreenStarted()
+        runCurrent()
+        quick.fail(0, ConnectException("Failed to connect"))
+        runCurrent()
+        assertEquals(EdgeStatus.NotAnswering("10.0.2.2:8000", 1_000L), viewModel.uiState.value.edge)
+
+        nowMs = 62_000L
+        advanceTimeBy(61_000)
+        runCurrent()
+        quick.fail(1, ConnectException("Failed to connect"))
+        runCurrent()
+
+        assertEquals(2, quick.requests.size)
+        assertEquals(EdgeStatus.NotAnswering("10.0.2.2:8000", 1_000L), viewModel.uiState.value.edge)
+    }
+
+    @Test
+    fun aNewRoundLeavesARangeThrowThatIsStillComputingAlone() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = holeViewModel(client)
+        viewModel.onPlayHole(false)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        viewModel.onPlayHole(true)
+
+        viewModel.onNewRound()
+        client.answer(0, 200, computedAnswer("t-1"))
+        advanceUntilIdle()
+
+        assertNull((viewModel.send as SendState.Computed).hole)
+        assertEquals(1, viewModel.uiState.value.stats.of(PowerMode.ENHANCED).attempts)
+    }
+
+    @Test
     fun onAutoTheSavesAndReadsGoThroughTheEdgeWhileItAnswers() = runTest {
         val client = FakeThrowClient()
         val quick = FakeThrowClient()
@@ -3382,6 +3442,7 @@ class MainViewModelTest {
         assertNull((viewModel.send as SendState.Computed).hole)
         assertEquals(1, viewModel.uiState.value.stats.of(PowerMode.ENHANCED).attempts)
         assertSame(round, viewModel.round)
+        assertEquals(listOf("t-1"), viewModel.uiState.value.roundThrows.map { it.throwId })
 
         viewModel.onPlayHole(true)
         viewModel.throwOnce()

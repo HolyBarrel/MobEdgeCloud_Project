@@ -1,0 +1,53 @@
+@startuml architecture
+!pragma layout smetana
+title DiscLab: architecture
+
+skinparam shadowing false
+skinparam defaultFontSize 13
+skinparam ArrowFontSize 12
+skinparam ArrowThickness 1.6
+left to right direction
+
+node "Android phone" <<device>> as phone {
+  component "DiscLab app" as app
+}
+
+cloud "Google Cloud\n(built with Terraform)" as gcp {
+  node "Load balancer" <<HTTPS>> as lb
+  node "Cloud Run" <<container>> as run {
+    artifact "disclab-api\n(same API and engine)" as cloudApi
+  }
+  database "Firestore" as firestore
+  component "Firebase Auth" as auth
+  component "Cloud Logging" as logging
+}
+
+node "Edge PC" <<device>> as pc {
+  component "Throw API" as edgeApi
+  component "Engine:\nmotion and flight" as engine
+}
+
+cloud "Open-Meteo" <<external>> as meteo
+
+app -[#e8590c,bold]-> lb : <color:#e8590c>if the PC is off:</color>\n<color:#e8590c>throw, save, read</color>
+app -[#2b8a3e,bold]-> auth : <color:#2b8a3e>sign in</color>
+lb -[#495057]-> cloudApi : forward
+cloudApi -[#495057]-> firestore : store
+cloudApi .[#495057].> logging : log
+auth <.[#2b8a3e]. cloudApi : <color:#2b8a3e>check token</color>
+app -[#1c7ed6,bold]-> edgeApi : <color:#1c7ed6>1. throw</color>
+edgeApi -[#1c7ed6,bold]-> engine : <color:#1c7ed6>2. compute</color>
+edgeApi -[#e8590c,bold]-> lb : <color:#e8590c>3. save, read</color>
+app -[#7048e8]-> meteo : <color:#7048e8>wind</color>
+meteo -[hidden]-> lb
+engine -[hidden]-> lb
+engine -[hidden]-> auth
+
+legend right
+  <color:#1c7ed6><b>——</b></color> a throw computed on the edge PC
+  <color:#e8590c><b>——</b></color> saves and reads, and throws when the PC is off
+  <color:#2b8a3e><b>——</b></color> the anonymous sign-in
+  <color:#7048e8><b>——</b></color> the local wind
+  Each answer comes back the same way.
+endlegend
+@enduml

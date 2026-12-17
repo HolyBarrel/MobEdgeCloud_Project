@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How DiscLab's parts talk to each other</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#16191c);--ink:light-dark(#0d0f11,#eef1f3);--panel:light-dark(#d9dee3,#22272c);--card:light-dark(#ffffff,#2a3035);--mute:light-dark(#4a535b,#a7b0b8);--line:light-dark(#b9c1c8,#39414a);--zone:light-dark(#e9edf0,#1f2428);--head:#0c2c3a;--help:#5f6b76;--blue:#1c7ed6;--orange:#e8590c;--green:#2b8a3e;--purple:#7048e8;--z1:light-dark(#f3f0ff,#231f33);--z2:light-dark(#e3fafc,#142a2d);--z3:light-dark(#eceff3,#1b1f24);--z4:light-dark(#e7f1fd,#18242f);--z5:light-dark(#e6f6ee,#172a22);--zb:light-dark(#c9d0d6,#3a424a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}.wide{max-width:1680px}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;font-weight:600;line-height:1.1;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,4.4vw,46px)}h2{font-size:24px;margin:0 0 16px}h3{font-size:18px;margin:10px 0 6px}
+p{max-width:72ch;margin:0}.lede{font-size:17px;color:var(--mute);margin-top:12px}
+.panel{background:var(--panel)}
+figure{margin:0}figure svg{display:block;width:100%;height:auto;color:var(--ink)}
+.big{overflow-x:auto;border-radius:10px}.big svg{min-width:1320px}
+.legend{display:flex;flex-wrap:wrap;gap:10px 24px;margin-top:16px;font-size:14px;align-items:center;justify-content:center}
+.legend span{display:inline-flex;align-items:center;gap:8px}
+.sw{width:30px;height:0;border-top:2.5px solid currentColor;display:inline-block}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px 22px}
+.num{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;color:#fff;font:600 14px Inter,sans-serif}
+.flows{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:18px}
+.flow{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px 22px 18px}
+.flow h3{margin:0;font-size:19px}.who{display:inline-block;margin:6px 0 14px;font-size:13px;color:var(--mute)}
+.flow ol{list-style:none;margin:0;padding:0;counter-reset:st}
+.flow li{position:relative;padding:0 0 14px 36px;font-size:15px;line-height:1.5}.flow li:last-child{padding-bottom:0}
+.flow li::before{counter-increment:st;content:counter(st);position:absolute;left:0;top:0;width:24px;height:24px;border-radius:50%;background:var(--ink);color:var(--bg);font:600 12px/24px Inter,sans-serif;text-align:center}
+.flow li:not(:last-child)::after{content:"";position:absolute;left:11.5px;top:28px;bottom:4px;width:1px;background:var(--line)}
+code{font:14px ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}small{color:var(--mute);font-size:13px}
+</style><script>const theme=new URLSearchParams(location.search).get("theme");if(theme)document.documentElement.dataset.theme=theme</script></head><body>
+
+<header class="band"><div class="wrap">
+<h1>How DiscLab’s parts talk to each other</h1>
+<p class="lede">The phone is the controller. It sends each throw to the PC on the same Wi-Fi, or to the cloud through one HTTPS front door. Every result is kept in the cloud, and every call to the cloud carries the player’s sign-in.</p>
+</div></header>
+
+<section class="band" style="padding:0 max(2vw,12px) 32px"><div class="wrap wide">
+<h2>Communication map</h2>
+<figure class="big">
+<svg viewBox="0 0 1480 780" role="img" aria-label="Communication map. The DiscLab app on the phone sends throws to the edge PC on the same Wi-Fi, which it finds by mDNS and checks by its health route. When the PC doesn't answer, the same throw goes once to the cloud's HTTPS load balancer, which forwards to Cloud Run in Milan. Saves and reads go to the load balancer, from the phone or passed on by the PC. Cloud Run stores results in Firestore, checks each sign-in token against Firebase Auth and logs each request. The phone signs in at Firebase Auth and asks Open-Meteo for the wind." font-family="Inter,system-ui,sans-serif"><defs>
+<marker id="k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+<marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1c7ed6"/></marker>
+<marker id="o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#e8590c"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#2b8a3e"/></marker>
+<marker id="p" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#7048e8"/></marker>
+</defs>
+
+<!-- zones -->
+<rect x="6" y="6" width="196" height="768" rx="10" fill="var(--z1)" stroke="var(--zb)"/>
+<text x="104" y="34" font-size="14" fill="currentColor" text-anchor="middle" font-weight="600" opacity=".8">Player</text>
+<rect x="212" y="6" width="258" height="768" rx="10" fill="var(--z2)" stroke="var(--zb)"/>
+<text x="341" y="34" font-size="14" fill="currentColor" text-anchor="middle" font-weight="600" opacity=".8">Same Wi-Fi as the phone</text>
+<rect x="480" y="6" width="226" height="768" rx="10" fill="var(--z3)" stroke="var(--zb)"/>
+<text x="593" y="34" font-size="14" fill="currentColor" text-anchor="middle" font-weight="600" opacity=".8">Google Cloud’s front door</text>
+<rect x="716" y="6" width="430" height="768" rx="10" fill="var(--z4)" stroke="var(--zb)"/>
+<text x="931" y="34" font-size="14" fill="currentColor" text-anchor="middle" font-weight="600" opacity=".8">Google Cloud · Milan</text>
+<rect x="1156" y="6" width="318" height="768" rx="10" fill="var(--z5)" stroke="var(--zb)"/>
+<text x="1315" y="34" font-size="14" fill="currentColor" text-anchor="middle" font-weight="600" opacity=".8">Sign-in and weather</text>
+
+<!-- lines: the wind, the PC, the front door -->
+<path d="M40 300V60H1316V96" fill="none" stroke="#7048e8" stroke-width="2.4" stroke-dasharray="8 5" marker-end="url(#p)"/>
+<text x="1060" y="52" font-size="12.5" fill="#7048e8" text-anchor="middle" font-weight="600">asks for the wind</text>
+<path d="M70 300V168H232" fill="none" stroke="#1c7ed6" stroke-width="2.6" marker-end="url(#b)"/>
+<text x="151" y="160" font-size="12.5" fill="#1c7ed6" text-anchor="middle" font-weight="600" font-family="ui-monospace,Menlo,Consolas,monospace">POST /v1/throws</text>
+<path d="M138 300V236H232" fill="none" stroke="currentColor" stroke-width="1.9" stroke-dasharray="2 3" marker-end="url(#k)"/>
+<text x="186" y="253" font-size="11.5" fill="currentColor" text-anchor="middle">finds · checks</text>
+<path d="M186 350H496" fill="none" stroke="#1c7ed6" stroke-width="2.6" marker-end="url(#b)"/>
+<text x="341" y="342" font-size="12.5" fill="#1c7ed6" text-anchor="middle" font-weight="600">throws, if the PC doesn’t answer</text>
+<text x="341" y="368" font-size="11.5" fill="currentColor" text-anchor="middle" opacity=".8">once per throw, the same bytes</text>
+<path d="M186 420H496" fill="none" stroke="#e8590c" stroke-width="2.6" marker-end="url(#o)"/>
+<text x="341" y="412" font-size="12.5" fill="#e8590c" text-anchor="middle" font-weight="600">saves and reads</text>
+<text x="341" y="438" font-size="11.5" fill="currentColor" text-anchor="middle" opacity=".8" font-family="ui-monospace,Menlo,Consolas,monospace">PUT · GET /v1/results</text>
+<path d="M450 230H540V300" fill="none" stroke="#e8590c" stroke-width="2.6" marker-end="url(#o)"/>
+<text x="495" y="222" font-size="12" fill="#e8590c" text-anchor="middle" font-weight="600">passes on</text>
+<text x="548" y="268" font-size="11.5" fill="currentColor" opacity=".8">with your token</text>
+<path d="M640 300V190H736" fill="none" stroke="currentColor" stroke-width="2.2" marker-end="url(#k)"/>
+<text x="688" y="182" font-size="12.5" fill="currentColor" text-anchor="middle" font-weight="600">forwards</text>
+
+<!-- lines: inside the cloud, and the sign-in -->
+<path d="M886 292V372" fill="none" stroke="#e8590c" stroke-width="2.6" marker-end="url(#o)"/>
+<text x="896" y="337" font-size="12" fill="#e8590c" font-weight="600">stores · reads</text>
+<path d="M1090 292V572" fill="none" stroke="currentColor" stroke-width="1.9" stroke-dasharray="2 3" marker-end="url(#k)"/>
+<text x="1100" y="520" font-size="12" fill="currentColor">logs</text>
+<path d="M1126 250H1260V572" fill="none" stroke="#2b8a3e" stroke-width="2" stroke-dasharray="2 3" marker-end="url(#g)"/>
+<text x="1193" y="242" font-size="12" fill="#2b8a3e" text-anchor="middle" font-weight="600">checks the token</text>
+<path d="M104 472V740H1316V684" fill="none" stroke="#2b8a3e" stroke-width="2.6" marker-end="url(#g)"/>
+<text x="700" y="732" font-size="12.5" fill="#2b8a3e" text-anchor="middle" font-weight="600">signs in, renews the token</text>
+
+<!-- the phone -->
+<rect x="22" y="300" width="164" height="172" rx="8" fill="var(--card)"/>
+<path d="M22 332V308a8 8 0 0 1 8-8H178a8 8 0 0 1 8 8V332z" fill="var(--head)"/>
+<text x="36" y="321" font-size="15.5" fill="#fff" font-weight="600">DiscLab app</text>
+<rect x="22" y="300" width="164" height="172" rx="8" fill="none" stroke="currentColor" stroke-width="1.4"/>
+<text x="36" y="356" font-size="13.5" fill="currentColor">your phone, the</text>
+<text x="36" y="374" font-size="13.5" fill="currentColor">motion controller</text>
+<text x="36" y="400" font-size="12.5" fill="currentColor" font-family="ui-monospace,Menlo,Consolas,monospace">Route: Auto ·</text>
+<text x="36" y="417" font-size="12.5" fill="currentColor" font-family="ui-monospace,Menlo,Consolas,monospace">Edge PC · Cloud</text>
+<text x="36" y="443" font-size="12" fill="currentColor" opacity=".8">waiting saves stay</text>
+<text x="36" y="459" font-size="12" fill="currentColor" opacity=".8">in files on the phone</text>
+
+<!-- the edge PC -->
+<rect x="232" y="96" width="218" height="176" rx="8" fill="var(--card)"/>
+<path d="M232 128V104a8 8 0 0 1 8-8H442a8 8 0 0 1 8 8V128z" fill="var(--head)"/>
+<text x="246" y="117" font-size="15.5" fill="#fff" font-weight="600">Edge PC</text>
+<text x="438" y="117" font-size="11" fill="#fff" text-anchor="end" opacity=".85">your laptop</text>
+<rect x="232" y="96" width="218" height="176" rx="8" fill="none" stroke="currentColor" stroke-width="1.4"/>
+<text x="246" y="152" font-size="13.5" fill="currentColor">computes the throw:</text>
+<text x="246" y="170" font-size="13.5" fill="currentColor">motion and flight</text>
+<text x="246" y="194" font-size="12.5" fill="currentColor" font-family="ui-monospace,Menlo,Consolas,monospace">server.py · tier edge</text>
+<text x="246" y="218" font-size="12" fill="currentColor" opacity=".8">passes saves and reads</text>
+<text x="246" y="234" font-size="12" fill="currentColor" opacity=".8">on to the cloud</text>
+<text x="246" y="258" font-size="12.5" fill="currentColor" font-family="ui-monospace,Menlo,Consolas,monospace">:8000 · mDNS</text>
+
+<!-- the load balancer -->
+<rect x="496" y="300" width="194" height="172" rx="8" fill="var(--card)"/>
+<path d="M496 332V308a8 8 0 0 1 8-8H682a8 8 0 0 1 8 8V332z" fill="var(--head)"/>
+<text x="510" y="321" font-size="15.5" fill="#fff" font-weight="600">Load balancer</text>
+<rect x="496" y="300" width="194" height="172" rx="8" fill="none" stroke="currentColor" stroke-width="1.4"/>
+<text x="510" y="356" font-size="13.5" fill="currentColor">one HTTPS address</text>
+<text x="510" y="374" font-size="13.5" fill="currentColor">for the cloud</text>
+<text x="510" y="400" font-size="12.5" fill="currentColor" font-family="ui-monospace,Menlo,Consolas,monospace">:443 only</text>
+<text x="510" y="424" font-size="12" fill="currentColor" opacity=".8">Google-managed</text>
+<text x="510" y="440" font-size="12" fill="currentColor" opacity=".8">certificate</text>
+<text x="510" y="460" font-size="12" fill="currentColor" opacity=".8">adds about 5 ms</text>
+
+<!-- Cloud Run -->
+<rect x="736" y="96" width="390" height="196" rx="8" fill="var(--card)"/>
+<path d="M736 128V104a8 8 0 0 1 8-8H1118a8 8 0 0 1 8 8V128z" fill="var(--head)"/>
+<text x="750" y="117" font-size="15.5" fill="#fff" font-weight="600">Cloud Run · disclab-api</text>
+<text x="1114" y="117" font-size="11" fill="#fff" text-anchor="end" opacity=".85">0–2 instances</text>
+<rect x="736" y="96" width="390" height="196" rx="8" fill="none" stroke="currentColor" stroke-width="1.4"/>
+<text x="750" y="152" font-size="13.5" fill="currentColor">the same server image as on the PC</text>
+<text x="750" y="172" font-size="12.5" fill="currentColor" font-family="ui-monospace,Menlo,Consolas,monospace">tier cloud · europe-west8</text>
+<text x="750" y="198" font-size="13.5" fill="currentColor">checks the sign-in token on every call</text>
+<text x="750" y="218" font-size="13.5" fill="currentColor">computes throws, stores and reads results</text>
+<text x="750" y="244" font-size="12.5" fill="currentColor" font-family="ui-monospace,Menlo,Consolas,monospace">/v1/throws · /v1/results</text>
+<text x="750" y="270" font-size="12" fill="currentColor" opacity=".8">scales to zero; a cold start took 5.8 s</text>
+
+<!-- Firestore -->
+<rect x="736" y="372" width="300" height="112" rx="8" fill="var(--card)"/>
+<path d="M736 404V380a8 8 0 0 1 8-8H1028a8 8 0 0 1 8 8V404z" fill="var(--head)"/>
+<text x="750" y="393" font-size="15.5" fill="#fff" font-weight="600">Firestore</text>
+<g transform="translate(1004 381)" fill="none" stroke="#fff" stroke-width="1.1"><path d="M0 3v11c0 2.2 4 3.6 8 3.6s8-1.4 8-3.6V3"/><ellipse cx="8" cy="3" rx="8" ry="3"/></g>
+<rect x="736" y="372" width="300" height="112" rx="8" fill="none" stroke="currentColor" stroke-width="1.4"/>
+<text x="750" y="428" font-size="12.5" fill="currentColor" font-family="ui-monospace,Menlo,Consolas,monospace">users/{uid}/results/{throwId}</text>
+<text x="750" y="452" font-size="13" fill="currentColor">one result per throw, never</text>
+<text x="750" y="470" font-size="13" fill="currentColor">overwritten; only Cloud Run writes</text>
+
+<!-- Cloud Logging -->
+<rect x="736" y="572" width="390" height="92" rx="8" fill="var(--card)"/>
+<path d="M736 604V580a8 8 0 0 1 8-8H1118a8 8 0 0 1 8 8V604z" fill="var(--help)"/>
+<text x="750" y="593" font-size="15.5" fill="#fff" font-weight="600">Cloud Logging</text>
+<rect x="736" y="572" width="390" height="92" rx="8" fill="none" stroke="currentColor" stroke-width="1.4"/>
+<text x="750" y="628" font-size="13" fill="currentColor">one JSON line per request:</text>
+<text x="750" y="648" font-size="13" fill="currentColor">tier, times, sizes and throw ID</text>
+
+<!-- Open-Meteo -->
+<rect x="1176" y="96" width="280" height="112" rx="8" fill="var(--card)"/>
+<path d="M1176 128V104a8 8 0 0 1 8-8H1448a8 8 0 0 1 8 8V128z" fill="var(--help)"/>
+<text x="1190" y="117" font-size="15.5" fill="#fff" font-weight="600">Open-Meteo</text>
+<text x="1444" y="117" font-size="11" fill="#fff" text-anchor="end" opacity=".85">weather API</text>
+<rect x="1176" y="96" width="280" height="112" rx="8" fill="none" stroke="currentColor" stroke-width="1.4"/>
+<text x="1190" y="152" font-size="13" fill="currentColor">the current wind at your place,</text>
+<text x="1190" y="170" font-size="13" fill="currentColor">rounded to about 1 km</text>
+<text x="1190" y="194" font-size="12" fill="currentColor" opacity=".8">once per app session</text>
+
+<!-- Firebase Auth -->
+<rect x="1176" y="572" width="280" height="112" rx="8" fill="var(--card)"/>
+<path d="M1176 604V580a8 8 0 0 1 8-8H1448a8 8 0 0 1 8 8V604z" fill="var(--head)"/>
+<text x="1190" y="593" font-size="15.5" fill="#fff" font-weight="600">Firebase Auth</text>
+<rect x="1176" y="572" width="280" height="112" rx="8" fill="none" stroke="currentColor" stroke-width="1.4"/>
+<text x="1190" y="628" font-size="13" fill="currentColor">anonymous sign-in, no account</text>
+<text x="1190" y="648" font-size="13" fill="currentColor">an ID token, renewed in time</text>
+<text x="1190" y="670" font-size="12.5" fill="currentColor" font-family="ui-monospace,Menlo,Consolas,monospace">REST · no Android SDK</text>
+</svg>
+</figure>
+<div class="legend">
+<span><i class="sw" style="color:var(--blue)"></i>A throw to compute</span>
+<span><i class="sw" style="color:var(--orange)"></i>Saving and reading results</span>
+<span><i class="sw" style="color:var(--green)"></i>Sign-in and its token</span>
+<span><i class="sw" style="color:var(--purple);border-top-style:dashed"></i>The local wind</span>
+<span><i class="sw"></i>The load balancer forwards</span>
+<span><i class="sw" style="border-top:2px dotted"></i>Finding the PC, checks and logs</span>
+</div>
+<p style="margin:12px auto 0;text-align:center"><small>Arrows start at the caller; each answer comes back the same way.</small></p>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+<h2>Four ways DiscLab talks</h2>
+<div class="grid">
+<div class="card"><span class="num" style="background:var(--blue)">1</span><h3>A throw goes where it’s fastest</h3><p>On Auto the phone sends the throw’s recording, 48–62 KB of sensor data, to the PC. If the PC doesn’t connect within 1 s or answer within 3 s, the same bytes go once to the cloud. A forced route never switches. The answer, 5–6 KB, is the flight every 20 ms.</p></div>
+<div class="card"><span class="num" style="background:var(--orange)">2</span><h3>Results are kept once, in the cloud</h3><p>Every save and read goes through the cloud’s API: straight from the phone, or through the PC with your sign-in passed on. A save waits in a file on the phone until the cloud has it, and a throw is never stored twice.</p></div>
+<div class="card"><span class="num" style="background:var(--green)">3</span><h3>The sign-in proves who you are</h3><p>The phone signs in anonymously at Firebase and sends its token with every call to the cloud. Cloud Run checks it before anything runs, and each result belongs to its signed-in player.</p></div>
+<div class="card"><span class="num" style="background:var(--purple)">4</span><h3>The wind comes from outside</h3><p>Open-Meteo gets your place, rounded to about 1 km, once per session. The wind then travels inside each throw’s request, so the PC and the cloud fly the same throw.</p></div>
+</div>
+</div></section>
+
+<section class="band panel"><div class="wrap">
+<h2>Step by step</h2>
+<div class="flows">
+<div class="flow"><h3>A throw on Auto</h3><span class="who">The PC is on the same Wi-Fi</span><ol><li><b>app</b> finds the PC by mDNS and checks <code>/v1/health</code></li><li><b>you</b> hold volume-down, throw and let go</li><li><b>PC</b> gets <code>POST /v1/throws</code> and answers in about 65 ms</li><li><b>app</b> plays the flight and saves it through the PC, the load balancer and Cloud Run into Firestore</li></ol></div>
+<div class="flow"><h3>The PC is off</h3><span class="who">Automatic</span><ol><li><b>app</b> can’t reach the PC within 1 s</li><li><b>app</b> sends the same bytes to the load balancer, with your token</li><li><b>Cloud Run</b> computes the throw: about 151 ms, or 5.8 s after an idle period</li><li><b>app</b> says the PC is lost, checks for it once a minute, and says when it’s back</li></ol></div>
+<div class="flow"><h3>No internet for a moment</h3><span class="who">Automatic</span><ol><li><b>app</b> keeps the save in a file; Saved throws shows a badge</li><li><b>app</b> sends it again with the next save, at the next start, or on “Retry saves”</li><li><b>app</b> says when the waiting saves are in the cloud</li></ol></div>
+<div class="flow"><h3>Saved throws</h3><span class="who">You, any time</span><ol><li><b>app</b> asks for <code>GET /v1/results</code> and shows five at a time</li><li><b>app</b> reads the one you tap: <code>GET /v1/results/{throwId}</code></li><li><b>app</b> flies the cloud’s copy; nothing is sent, saved or counted again</li></ol></div>
+</div>
+<p style="margin-top:16px"><small>Times are medians measured on the phone; <code>docs/evaluation.md</code> has the method and every figure.</small></p>
+</div></section>
+</body></html>

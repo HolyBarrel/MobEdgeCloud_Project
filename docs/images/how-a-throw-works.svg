@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 260" width="1000" height="260" font-family="Segoe UI, Helvetica, Arial, sans-serif" role="img" aria-labelledby="title desc">
+<title id="title">How a throw works</title>
+<desc id="desc">Four steps. Aim at a landmark, then show your throwing grip. Hold volume-down, throw and let go at the release. The PC or the cloud turns the motion into a flight with the same engine. The phone plays the flight from above and scores it.</desc>
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8c959f"/></marker>
+<linearGradient id="trail" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#4dabf7"/><stop offset="0.55" stop-color="#be4bdb"/><stop offset="1" stop-color="#ff922b"/></linearGradient>
+</defs>
+
+<g fill="none" stroke="#8c959f" stroke-width="3" marker-end="url(#arrow)">
+<path d="M234 130H254"/><path d="M484 130H504"/><path d="M734 130H754"/>
+</g>
+
+<!-- 1: aim and grip -->
+<g transform="translate(10 10)">
+<rect width="220" height="240" rx="14" fill="#ffffff" stroke="#d0d7de" stroke-width="1.5"/>
+<path d="M0 44V14A14 14 0 0 1 14 0H206A14 14 0 0 1 220 14V44Z" fill="#0c2c3a"/>
+<circle cx="26" cy="22" r="12" fill="#7ee6ea"/>
+<text x="26" y="27" font-size="13" font-weight="700" text-anchor="middle" fill="#0c2c3a">1</text>
+<text x="46" y="28" font-size="16.5" font-weight="600" fill="#ffffff">Aim and grip</text>
+<rect x="38" y="64" width="54" height="100" rx="10" fill="#0c2c3a"/>
+<rect x="44" y="74" width="42" height="80" rx="4" fill="#e3fafc"/>
+<circle cx="65" cy="114" r="13" fill="none" stroke="#7048e8" stroke-width="2.2"/>
+<path d="M65 96V132M47 114H83" stroke="#7048e8" stroke-width="1.6"/>
+<path d="M92 110L148 99" stroke="#8c959f" stroke-width="2" stroke-dasharray="5 4"/>
+<path d="M140 132H202" stroke="#c9d0d6" stroke-width="2"/>
+<rect x="167" y="108" width="7" height="24" rx="2" fill="#8d6e63"/>
+<circle cx="170" cy="96" r="20" fill="#2f9e44"/>
+<circle cx="163" cy="89" r="7" fill="#69db7c" opacity=".55"/>
+<text x="171" y="152" font-size="11.5" text-anchor="middle" fill="#57606a">a landmark</text>
+<text x="110" y="206" font-size="13.5" text-anchor="middle" fill="#1f2328">Aim at a landmark, then</text>
+<text x="110" y="225" font-size="13.5" text-anchor="middle" fill="#1f2328">show your throwing grip</text>
+</g>
+
+<!-- 2: throw -->
+<g transform="translate(260 10)">
+<rect width="220" height="240" rx="14" fill="#ffffff" stroke="#d0d7de" stroke-width="1.5"/>
+<path d="M0 44V14A14 14 0 0 1 14 0H206A14 14 0 0 1 220 14V44Z" fill="#0c2c3a"/>
+<circle cx="26" cy="22" r="12" fill="#7ee6ea"/>
+<text x="26" y="27" font-size="13" font-weight="700" text-anchor="middle" fill="#0c2c3a">2</text>
+<text x="46" y="28" font-size="16.5" font-weight="600" fill="#ffffff">Throw</text>
+<g fill="none" stroke="#7048e8" stroke-width="4" stroke-linecap="round">
+<path d="M26 152Q46 92 124 78" opacity=".2"/>
+<path d="M32 164Q56 104 124 92" opacity=".45"/>
+<path d="M40 176Q66 118 124 106" opacity=".8"/>
+</g>
+<rect x="130" y="58" width="40" height="72" rx="8" fill="#0c2c3a"/>
+<rect x="135" y="65" width="30" height="58" rx="3" fill="#e3fafc"/>
+<rect x="170" y="84" width="6" height="18" rx="2" fill="#e8590c"/>
+<text x="150" y="150" font-size="11.5" text-anchor="middle" fill="#e8590c" font-weight="600">volume-down</text>
+<text x="110" y="206" font-size="13.5" text-anchor="middle" fill="#1f2328">Hold volume-down, throw,</text>
+<text x="110" y="225" font-size="13.5" text-anchor="middle" fill="#1f2328">let go at the release</text>
+</g>
+
+<!-- 3: compute -->
+<g transform="translate(510 10)">
+<rect width="220" height="240" rx="14" fill="#ffffff" stroke="#d0d7de" stroke-width="1.5"/>
+<path d="M0 44V14A14 14 0 0 1 14 0H206A14 14 0 0 1 220 14V44Z" fill="#0c2c3a"/>
+<circle cx="26" cy="22" r="12" fill="#7ee6ea"/>
+<text x="26" y="27" font-size="13" font-weight="700" text-anchor="middle" fill="#0c2c3a">3</text>
+<text x="46" y="28" font-size="16.5" font-weight="600" fill="#ffffff">Compute</text>
+<rect x="22" y="80" width="78" height="52" rx="5" fill="#0c2c3a"/>
+<rect x="27" y="85" width="68" height="42" rx="2" fill="#e3fafc"/>
+<path d="M14 136H108L100 144H22Z" fill="#0c2c3a"/>
+<path d="M33 120Q58 86 89 112" stroke="#7048e8" stroke-width="2.2" fill="none"/>
+<text x="122" y="114" font-size="13" text-anchor="middle" fill="#57606a">or</text>
+<path d="M146 132a17 17 0 0 1 1-34a24 24 0 0 1 45-7a18 18 0 0 1 5 41z" fill="#e7f1fd" stroke="#1c7ed6" stroke-width="2.5"/>
+<path d="M156 122Q172 102 190 118" stroke="#7048e8" stroke-width="2.2" fill="none"/>
+<text x="110" y="168" font-size="11.5" text-anchor="middle" fill="#57606a">the same engine on both</text>
+<text x="110" y="206" font-size="13.5" text-anchor="middle" fill="#1f2328">The PC or the cloud turns</text>
+<text x="110" y="225" font-size="13.5" text-anchor="middle" fill="#1f2328">the motion into a flight</text>
+</g>
+
+<!-- 4: watch -->
+<g transform="translate(760 10)">
+<rect width="220" height="240" rx="14" fill="#ffffff" stroke="#d0d7de" stroke-width="1.5"/>
+<path d="M0 44V14A14 14 0 0 1 14 0H206A14 14 0 0 1 220 14V44Z" fill="#0c2c3a"/>
+<circle cx="26" cy="22" r="12" fill="#7ee6ea"/>
+<text x="26" y="27" font-size="13" font-weight="700" text-anchor="middle" fill="#0c2c3a">4</text>
+<text x="46" y="28" font-size="16.5" font-weight="600" fill="#ffffff">Watch</text>
+<rect x="72" y="52" width="76" height="132" rx="11" fill="#0c2c3a"/>
+<rect x="78" y="60" width="64" height="116" rx="5" fill="#143746"/>
+<path d="M78 80H142M78 100H142M78 120H142M78 140H142M78 160H142" stroke="#ffffff" stroke-opacity=".14"/>
+<circle cx="110" cy="72" r="6" fill="none" stroke="#7ee6ea" stroke-width="2"/>
+<circle cx="110" cy="166" r="3" fill="#ffffff"/>
+<path d="M110 166C96 136 132 116 118 84" stroke="url(#trail)" stroke-width="4.5" stroke-linecap="round" fill="none"/>
+<circle cx="118" cy="84" r="5.5" fill="#d0bcff" stroke="#ffffff" stroke-width="1.5"/>
+<text x="82" y="114" font-size="10.5" fill="#ffffff">52 m</text>
+<text x="110" y="206" font-size="13.5" text-anchor="middle" fill="#1f2328">The phone plays the flight</text>
+<text x="110" y="225" font-size="13.5" text-anchor="middle" fill="#1f2328">from above and scores it</text>
+</g>
+</svg>

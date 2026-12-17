@@ -28,7 +28,8 @@ An edge PC or a cloud backend analyzes the recorded motion, simulates the flight
 - **Stage 3 (Driving range)** is done and released as **v0.3.0** (7 Dec 2026), through #56–#58, #60–#65 and #68–#71 of the "Stage 3: Driving range" milestone and pull request #59, in three batches that each ended in a phone session. The closed issues hold the per-issue verification details; "Stage 3 results" below keeps what an agent needs.
 - **v0.3.1** adds the app icon (`docs/images/disclab-icon.svg`, the developer's design, shown in the README), as the adaptive launcher icon and a short launch screen.
 - **Stage 4 (Cloud)** is done and released as **v0.4.0** (13 Dec 2026), through #74, #75, #77–#79, #82 and #83 of the "Stage 4: Cloud" milestone and pull request #76, in two batches that each ended in a phone session. The closed issues hold the per-issue verification details; "Stage 4 results" below keeps what an agent needs.
-- **Stage 5 (final stage)** is under way on `feature/stage5-final-stage`, planned in `brainstorming/brainstorm-v6.md` for the delivery on 18 Dec 2026, as the milestone "Stage 5: Final stage" tagged v0.5.0. Batch 1, #86 (the Auto route), #87 (the two notifications) and #88 (the measured comparison), and batch 2, #89 (the wind in the throw API and the flight model) and #90 (the phone's regional wind), are done and confirmed on the phone (15 Dec 2026). In batch 3, #91 (the flat hole) is done and confirmed on the phone on both routes (16 Dec 2026); the developer's follow-ups of that day, #95 (rounds replayed throw by throw), #96 (the hole's map with the flights and the meters left), #97 (the Play screen with a navigation bar), #98 (a stronger wind for the demo), #99 (a notification when a hole is finished) and #100 (the newest five saved entries, then "Load more"), are confirmed on the phone too, and so is #67 (the playback's design and the app's colors). #94, a load balancer in front of Cloud Run in Terraform, is applied and checked (16 Dec 2026). The developer decided that the app's cloud route goes through it, so it stays on while a build with its address is in use. #101 (the GPS receiver first for the local wind, then the network) is confirmed on the phone (17 Dec 2026). The after-stage review (one agent and Codex, 17 Dec 2026) found one small bug and four test gaps, fixed in #102. #92 is the submission.
+- **Stage 5 (Final stage)** is done and released as **v0.5.0** (17 Dec 2026), through #86–#91, #94–#101, #67 and #102 of the "Stage 5: Final stage" milestone and pull request #93, in three batches that each ended in a phone session. The developer published the same commit and APK as **v1.0.0**, the delivered version. The closed issues hold the per-issue verification details; "Stage 5 results" below keeps what an agent needs.
+- **The submission** (#92, 18 Dec 2026) is open. Its documentation pass is pull request #103 on `docs/final-documentation`: the README is rewritten and this file is updated. The architecture (`docs/diagrams/architecture.puml`), the communication page (`communication.html`) and the MVVM page (`mvvm.html`) are in, after the developer's review. The short report and the demo script follow.
 - **Later, in no stage yet:**
   - #66, a live view of the disc's tilt and spin in the playback's upper right, beside the release speed. The throw API has to send the disc's normal and spin first.
 - Don't start a later stage unless asked. Implement one issue at a time, and only when asked.
@@ -494,6 +495,17 @@ On the developer's phone, in the sessions of 9 Dec 2026 (batch 1) and 13 Dec 202
 - **The cloud image:** the first builds lacked `packaging` and `requests`, which google-auth needs on Cloud Run, so every result route answered 503. CI now runs the cloud tier's tests with only the image's requirements.
 - **The anonymous user:** uninstalling the app drops it and with it the saved throws; installing over the app keeps them.
 
+### Stage 5 results
+
+On the developer's phone, 15–17 Dec 2026.
+
+- **Edge or cloud** (`docs/evaluation.md`): a warm throw took 65 ms on the PC and 151 ms in the cloud (medians of 30), and the cloud was slower in every pair, by 86 ms (median). The first cloud request after an idle period took 5.8 s. Both tiers computed the same flight, every number within 1e-9. The phone spends 300–400 ms on the tail and the recording before a request leaves, so the player barely notices the difference.
+- **Auto:** with the PC stopped, each throw fell back to the cloud once, and the route's notices came when the PC was lost and back.
+- **The hole:** rounds were finished through the cloud and through the PC, each with a throw out of bounds, and the finished hole's notification came.
+- **The wind:** a windy throw flew the same on both tiers, and the GPS receiver found the wind's place at a window.
+- **The load balancer** adds about 5 ms to a request (30 pairs of health requests from the PC), and the phone's throws and saves go through it.
+- **The review:** one agent found one small bug and four test gaps, fixed in #102, and Codex's comments on the pull request were fixed too.
+
 ### Flight physics
 
 - One engine, with versioned models and configurable disc profiles.
@@ -542,13 +554,13 @@ Work one stage at a time, or a smaller slice of one. Keep the app buildable and 
 | **2 — Controller feasibility** (done, v0.2.0) | Pure backend functions over exported recordings, with a plot or report; the feasibility gate on a labeled pilot and a held-out set; CameraX aim, neutral grip, the calibration in a new recording format version, a live heading readout and a timed re-aim prompt | Done |
 | **3 — Driving range** (done, v0.3.0) | A REST API on the PC around the pure functions, with the release moment and the Enhanced knots sent as values; the flight engine, ballistic and then with lift, drag, bank curvature and turn and fade; the range screen with playback, height-colored trail, release-speed overlay, result sheet and session statistics; settings: Realistic Mode, km/h, trail switch and haptics | Done |
 | **4 — Cloud** (done, v0.4.0) | Cloud computation on Cloud Run with a forced route setting, anonymous sign-in, results saved and read back through the cloud API, directly and through the PC, pending saves that survive restarts, Terraform and logging | Done |
-| 5 — Final stage (v0.5.0) | Three batches: (1) the Auto route with one fallback per throw, the two notifications (a change of the available route, and a waiting save saved later) and the measured comparison of edge and cloud with `docs/evaluation.md`; (2) the GPS wind: coarse location, the current regional wind frozen per session, sent in each request and applied in the flight model; (3) one flat hole (55 m, par 3) with score, out of bounds, tap-in and the next lie, and a power mode for the short game | A throw falls back at most once and is never counted or saved twice, forced routes never switch, the measured comparison is documented, a windy throw flies the same on both tiers and the calm baseline is unchanged, and the hole is finished on the phone on either route |
+| **5 — Final stage** (done, v0.5.0, delivered as v1.0.0) | Three batches: (1) the Auto route with one fallback per throw, the two notifications (a change of the available route, and a waiting save saved later) and the measured comparison of edge and cloud with `docs/evaluation.md`; (2) the GPS wind: coarse location, the current regional wind frozen per session, sent in each request and applied in the flight model; (3) one flat hole (55 m, par 3) with score, out of bounds, tap-in and the next lie, and a power mode for the short game | Done |
 | 6 — Refinements (optional) | A chosen few: disc profiles, a second hole with obstacles, more techniques, putting practice, a third hole with terrain, the coarse location with saved rounds, presentation extras | Each feature gets its own check first |
 
 The completion levels are:
 
 1. **The course's requirements covered:** Stage 5's first batch.
-2. **Academic baseline:** Stage 5 with its hole. This is the complete stopping point.
+2. **Academic baseline:** Stage 5 with its hole. This is the complete stopping point, reached with v0.5.0 (17 Dec 2026).
 3. Virtual refinements: Stage 6.
 4. Later extensions such as AR, ML and coaching.
 
@@ -599,7 +611,7 @@ The completion levels are:
   - Goal issues stay open during a stage. A stage's own issues are GitHub sub-issues of the goal issues they serve, and those are the ones closed within the stage. The delivered goal issues are closed in the after-stage steps; one that a stage delivers only in part stays open.
   - Attach a sub-issue with `gh api repos/HolyBarrel/MobEdgeCloud_Project/issues/<goal>/sub_issues -X POST -F sub_issue_id=<id>`, where `<id>` is the stage issue's `id` from the API, not its number.
   - When a stage plans, delivers or drops an entry, update the goal issue's status line and label.
-  - After Stage 4, #21, #28, #29, #33–#36 and #39–#41 are closed as delivered. #37 is closed as delivered too: Cloud Run's automatic scaling between 0 and 2 instances, set in Terraform. #42 is partly done: the measured comparison comes in Stage 5. #19 covers the three notifications of Stage 5.
+  - After Stage 5 every goal issue is closed (17 Dec 2026): the 24 delivered entries and #42 as completed, and #23, #24 and #25 as not planned.
   - Where a status differs from the lists above, the issue is newer.
 
 ## Decision history
@@ -654,7 +666,7 @@ As the developer described it (30 Nov 2026, updated 2 and 4 Dec 2026). The diagr
    - Two exceptions, at the developer's request: `docs/images/example-recording-plot.png`, the plot of a real throw, is shown in the README, and `docs/images/evaluation-pairs.png`, the measured comparison's plot, in `docs/evaluation.md`.
 6. Get approval before provisioning billable cloud infrastructure.
 7. Mark versions with annotated git tags once an iteration delivers useful, working functionality, such as a finished stage or a completion level. Stage 0 is deliberately untagged.
-   - The scheme, agreed with the developer on 2 Dec 2026: `v0.<stage>.<fix>`, so Stage 1 is `v0.1.0` and a fix release would be `v0.1.1`. Version numbers stay below 1.0.
+   - The scheme, agreed with the developer on 2 Dec 2026: `v0.<stage>.<fix>`, so Stage 1 is `v0.1.0` and a fix release would be `v0.1.1`. On 17 Dec 2026 the developer published `v1.0.0`, the delivered version, on the same commit as `v0.5.0` and with the same APK, which reports 0.5.0. Ask the developer how a later version is numbered.
    - `versionName` in `app/build.gradle.kts` is the tag without the `v`, and `versionCode` goes up by one with each version tag (1 for `v0.1.0`).
    - A stage is tagged at the end of its after-stage steps, on the merge commit on `main` after the developer merges the stage's pull request. Each version tag gets a GitHub release with the debug APK built from the tagged commit.
    - Confirm the tag name and target commit before pushing a tag.
@@ -664,6 +676,11 @@ As the developer described it (30 Nov 2026, updated 2 and 4 Dec 2026). The diagr
    - Implement the stage's issues on its branch one at a time. After each commit, push the branch to `origin` and check that it arrived.
    - Then update the issue. Tick only the "Done when" items that were actually verified, and comment with the commit, the changes, any deviations from the plan, what was verified (and where), and what's still open.
 10. Diagrams are PlantUML sources in `docs/diagrams/*.puml`, each with an exported SVG of the same name committed beside it, which GitHub shows.
-    - Diagram only the core app flows. `dev-workflow` and the sensor-to-formula diagram are the exceptions, because the developer asked for them.
+    - Diagram only the core app flows. `dev-workflow`, the sensor-to-formula diagram, the architecture and the communication page are the exceptions, because the developer asked for them.
+    - `architecture.puml` is a UML deployment diagram in PlantUML's own layout (`!pragma layout smetana`), so it needs no Graphviz. Invisible links (`-[hidden]->`) and a reversed arrow (`auth <.. cloudApi`) place the cloud to the right of the edge PC and a little above it, as the developer asked.
+    - `communication.html` is a page in the style of the developer's example: a zoned map with a legend, cards and step-by-step flows; `?theme=light` or `dark` picks its theme. `communication.png` is its export for the README, made with Edge headless (`msedge --headless=new --screenshot`, 1600 px wide).
+    - `mvvm.html` is a page in the same style: the View, the ViewModel and the Model, with one throw numbered through them. The developer keeps it out of the README.
+    - The README's `docs/images/how-a-throw-works.svg` is a hand-written SVG of a throw's four steps in the app's colors, on white cards, so that GitHub's light and dark themes both show it.
+    - The README's `docs/images/what-a-capture-measures.svg` is a hand-written SVG in the same style: the disc in the middle, the three sensors and the volume-down, aim and grip around it, and in purple on the disc the speed and direction, the launch angle, the bank and the spin.
     - The sensor-to-formula diagram is a plot, not PlantUML: `tools/make_sensor_diagram.py` draws `docs/diagrams/sensor-to-formula.svg` from one mock throw (`synthetic.py`, alpha 0), with each step's curves on the left and its formulas on the right, and stops when its figures at the release differ from `throw.release_of`'s. The SVG's description holds the throw's figures as text, and a rebuild with the same matplotlib gives the same file.
     - Export the SVG again whenever its source changes, with (PowerShell, from the repo root) `& "$env:JAVA_HOME\bin\java.exe" -jar "$env:USERPROFILE\plantuml.jar" -tsvg -nometadata docs\diagrams`. The PlantUML jar is in the developer's home folder, not in the repo. Graphviz isn't installed, and sequence and activity diagrams don't need it.

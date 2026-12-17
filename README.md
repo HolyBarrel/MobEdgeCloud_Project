@@ -35,6 +35,10 @@ flowchart LR
 3. **Compute.** The PC or the cloud estimates the release from the motion and simulates the flight: lift, drag, turn and fade, and the wind.
 4. **Watch.** The phone flies the disc from above, colored by its height, with the release speed and the distance. On the hole it also scores the throw.
 
+What the phone measures during a capture, and what DiscLab works out from it:
+
+<p align="center"><img src="docs/images/what-a-capture-measures.svg" width="800" alt="The disc in the middle. On the left, the three sensors: the accelerometer and the gyroscope, 250 times a second, and the rotation vector, 100 times a second. On the right, volume-down's press and release, the camera aim and the grip. On the disc, in purple, what DiscLab works out: the speed and direction, the launch angle, the bank and the spin."></p>
+
 ## What you can do
 
 | Feature | What it does |

@@ -521,14 +521,15 @@ class MainViewModel(
     }
 
     /**
-     * Saves the edge PC's address in [text], or clears it when [text] is blank, and checks a saved
-     * address on the Auto route; does nothing when [text] is no address.
+     * Saves the edge PC's address in [text], or clears it when [text] is blank, and on the Auto route
+     * checks the saved address, or has the edge PC searched for again when none is saved; does
+     * nothing when [text] is no address.
      */
     fun onEdgeAddressSave(text: String) {
         val address = if (text.isBlank()) "" else EdgeAddress.parse(text)?.toString() ?: return
         viewModelScope.launch {
             saving { settings.setEdgeAddress(address) }
-            if (address.isNotEmpty() && autoRoute()) checkEdge()
+            if (autoRoute()) checkEdge()
         }
     }
 

@@ -2387,6 +2387,29 @@ class MainViewModelTest {
     }
 
     @Test
+    fun clearingTheSavedAddressOnAutoSearchesForThePcAgain() = runTest {
+        val quick = FakeThrowClient()
+        val finder = FakeEdgeFinder()
+        val viewModel = viewModel(settings = autoSettings(), finder = finder, cloud = cloud, tokens = FakeTokens(), autoEdgeClient = quick)
+        viewModel.onScreenStarted()
+        runCurrent()
+        quick.answer(0, 200, edgeHealth)
+        runCurrent()
+        assertEquals(EdgeStatus.Answering("10.0.2.2:8000", 0L), viewModel.uiState.value.edge)
+
+        viewModel.onEdgeAddressSave("")
+        finder.found = EdgeAddress("192.168.1.53", 8000)
+        advanceTimeBy(61_000)
+        runCurrent()
+
+        assertEquals(2, finder.searches)
+        assertEquals("http://192.168.1.53:8000/v1/health", quick.requests.last().url)
+        quick.answer(quick.requests.lastIndex, 200, edgeHealth)
+        runCurrent()
+        assertEquals(EdgeStatus.Answering("192.168.1.53:8000", 0L), viewModel.uiState.value.edge)
+    }
+
+    @Test
     fun onAutoTheSavesAndReadsGoThroughTheEdgeWhileItAnswers() = runTest {
         val client = FakeThrowClient()
         val quick = FakeThrowClient()

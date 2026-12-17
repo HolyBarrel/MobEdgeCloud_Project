@@ -121,12 +121,14 @@ The PC answers about twice as fast as the cloud, but the player barely notices. 
 
 ## Diagrams
 
+- [The architecture](docs/diagrams/architecture.svg): the three tiers as a UML deployment diagram, with the path of one throw and the cloud's services.
+- [How the parts talk to each other](docs/diagrams/communication.png): who calls whom, through the load balancer and with the sign-in, and the main flows step by step. Its source is the page [communication.html](docs/diagrams/communication.html).
 - [Capturing one throw](docs/diagrams/capture-flow.svg): from arming capture, through the press, the release and the tail, to the finished recording.
 - [One throw, end to end](docs/diagrams/throw-flow.svg): from the press, through the capture and the computation on the edge PC or in the cloud, to the result, its save and its top-down playback.
 - [How the project is developed](docs/diagrams/dev-workflow.svg): from the first ideas, through the development loop, to the review after each stage.
 - [From the sensor samples to the flight](docs/diagrams/sensor-to-formula.svg): one mock throw followed through the backend's steps, with each step's formulas beside its curves: the three sensor streams, gravity, the velocity and its peak, the direction, the launch angle, the bank and the spin, the power knots and the flight.
 
-The PlantUML sources of the first three are beside them in [docs/diagrams](docs/diagrams). The last one is drawn by [tools/make_sensor_diagram.py](tools/make_sensor_diagram.py).
+The PlantUML sources of the architecture, the two flows and the workflow are beside them in [docs/diagrams](docs/diagrams). The sensor diagram is drawn by [tools/make_sensor_diagram.py](tools/make_sensor_diagram.py).
 
 ### An example recording
 

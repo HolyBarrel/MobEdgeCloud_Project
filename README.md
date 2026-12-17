@@ -186,7 +186,7 @@ Open the project in Android Studio, or use Gradle and Python from the repo's roo
 - **Estimated physics:** the flight model's coefficients are worked out from first principles, not measured on real discs.
 - **One flat hole** without obstacles, and GPS gives only the wind.
 - **The sign-in belongs to the installed app:** uninstalling it loses the saved throws. Installing a newer build over it keeps them.
-- **The load balancer's certificate** is for an `sslip.io` name, which some networks block.
+- **The load balancer's name:** its address is an `sslip.io` name, which some networks' DNS doesn't know, a mobile operator's for one. Setting the phone's Private DNS to `dns.google`, and the PC's DNS server to 8.8.8.8, fixes it.
 - **The developer's cloud:** it runs in the developer's Google Cloud project, and its address and keys aren't in the repository.
 
 ## History

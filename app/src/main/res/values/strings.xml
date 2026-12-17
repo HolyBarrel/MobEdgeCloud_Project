@@ -1,9 +1,11 @@
 <resources>
     <string name="app_name">DiscLab</string>
+    <string name="place_settings">Settings</string>
+    <string name="place_play">Play</string>
+    <string name="place_saved">Saved throws</string>
     <string name="tagline">A Motion-Based Disc Golf Training Simulator</string>
 
     <!-- Capture phases -->
-    <string name="phase_idle">Capture is off. The volume buttons work as usual.</string>
     <string name="phase_ready">Ready. Hold volume-down through the throw (at most %1$d s) and let go at the moment of release.</string>
     <string name="phase_recording">Recording. Let go of volume-down to release.</string>
     <string name="phase_finalizing">Released. Recording the tail.</string>
@@ -13,6 +15,7 @@
     <string name="calibration_none">Calibration: none</string>
     <string name="calibration_aim_only">Calibration: aim set, grip missing</string>
     <string name="calibration_done">Calibration: aim and grip set</string>
+    <string name="calibration_offer">Aim at a landmark, then hold your throwing grip.</string>
     <string name="calibration_lost">The calibration was cleared, because leaving the app restarts the sensors.</string>
     <string name="calibrate">Calibrate</string>
     <string name="calibrate_again">Calibrate again</string>
@@ -47,25 +50,54 @@
 
     <!-- Edge PC -->
     <string name="edge_title">Connection</string>
-    <string name="connection_route">Route: %1$s (change it in the settings)</string>
     <string name="connection_cloud">Cloud: %1$s, not signed in yet</string>
     <string name="connection_cloud_signed_in">Cloud: %1$s, signed in as %2$s</string>
     <string name="connection_no_cloud">This build has no cloud address.</string>
+    <string name="connection_auto_edge">Auto: the edge PC answered at %1$s, so throws go to it.</string>
+    <string name="connection_auto_lost">Auto: the edge PC hasn\'t answered since %1$s, so throws go to the cloud.</string>
+    <string name="connection_auto_unchecked">Auto: the edge PC isn\'t confirmed, so throws go to the cloud.</string>
+    <string name="connection_auto_edge_only">Auto: this build has no cloud, so throws go to the edge PC.</string>
+    <string name="route_auto">Auto</string>
     <string name="route_edge">Edge PC</string>
     <string name="route_cloud">Cloud</string>
     <string name="settings_route">Route</string>
     <string name="settings_route_note">Where each throw is computed; a throw keeps its route, also when it is sent again.</string>
-    <string name="settings_route_edge_detail">The PC on this network, found or typed below on the main screen</string>
+    <string name="settings_route_auto_detail">The edge PC while it answers, else Google Cloud; a throw falls back to the cloud once when the PC doesn\'t answer</string>
+    <string name="settings_route_auto_no_cloud">The edge PC: this build has no cloud to fall back to</string>
+    <string name="settings_route_edge_detail">The PC on this network, found or typed below</string>
     <string name="settings_route_cloud_detail">Google Cloud, with an anonymous sign-in</string>
     <string name="settings_route_cloud_missing">Not in this build: it has no cloud address</string>
     <string name="sheet_tier">Computed on</string>
+    <string name="sheet_wind">Wind</string>
+    <string name="sheet_calm_distance">Distance without wind</string>
+    <string name="settings_notifications">Notifications</string>
+    <string name="settings_notifications_note">Three: when the Auto route switches between the edge PC and the cloud, when throws that waited on the phone are saved in the cloud, and when you finish a hole.</string>
+    <string name="settings_notifications_switch">Post notifications</string>
+    <string name="notify_channel_route">Route</string>
+    <string name="notify_channel_route_detail">When the Auto route switches between the edge PC and the cloud</string>
+    <string name="notify_channel_saves">Saves</string>
+    <string name="notify_channel_saves_detail">When throws that waited on the phone are saved in the cloud</string>
+    <string name="notify_channel_hole">Finished holes</string>
+    <string name="notify_channel_hole_detail">When you finish a hole, with your score</string>
+    <string name="notify_hole_text">Play the round again on the hole\'s card, or later from the saved throws.</string>
+    <string name="notify_edge_lost_title">Throws go to Google Cloud</string>
+    <string name="notify_edge_lost_text">The edge PC isn\'t answering, so the Auto route uses the cloud.</string>
+    <string name="notify_edge_back_title">Throws go to the edge PC</string>
+    <string name="notify_edge_back_text">The edge PC is back, so the Auto route uses it again.</string>
+    <plurals name="notify_saves_title">
+        <item quantity="one">%d waiting throw was saved in the cloud</item>
+        <item quantity="other">%d waiting throws were saved in the cloud</item>
+    </plurals>
+    <string name="notify_saves_text">They had waited on the phone until the cloud could be reached.</string>
+    <string name="notify_off">Notifications are off for DiscLab, so route changes, saved waiting throws and finished holes show in the app only.</string>
+    <string name="notify_allow">Allow notifications</string>
+    <string name="sheet_tier_fell_back">%1$s, after the edge PC didn\'t answer</string>
     <string name="save_saving">Saving the result…</string>
     <string name="save_saved">Saved in the cloud in %1$.0f ms</string>
     <string name="save_pending">Save pending: %1$s</string>
     <string name="save_waiting">waiting to be sent</string>
     <string name="save_failed">Save failed: %1$s</string>
     <string name="saves_retry">Retry saves</string>
-    <string name="saved_open">Saved throws</string>
     <string name="saved_title">Saved throws</string>
     <string name="saved_loading">Loading the saved throws…</string>
     <plurals name="saved_loaded">
@@ -75,9 +107,18 @@
     <string name="saved_empty">No saved throws yet. Each throw computed on either route is saved in the cloud.</string>
     <string name="saved_failed">The saved throws couldn\'t be loaded: %1$s</string>
     <string name="saved_load_again">Load again</string>
+    <string name="saved_load_more">Load more (%1$d)</string>
     <string name="saved_item">%1$.1f m · %2$.1f s in flight</string>
     <string name="saved_item_detail">%1$s · %2$s · computed on %3$s</string>
+    <string name="saved_item_hole">%1$s · Hole, %2$s · computed on %3$s</string>
+    <plurals name="saved_round">
+        <item quantity="one">Round on the hole: %1$d throw</item>
+        <item quantity="other">Round on the hole: %1$d throws</item>
+    </plurals>
+    <string name="saved_round_part">Round on the hole: %1$s of %2$s throws</string>
+    <string name="saved_round_detail">%1$s · %2$s</string>
     <string name="saved_reading">Reading the throw…</string>
+    <string name="saved_reading_round">Reading the round…</string>
     <string name="saved_read_failed">The throw couldn\'t be read: %1$s</string>
     <string name="saved_read">From the cloud, read in %1$.0f ms</string>
     <plurals name="saves_pending">
@@ -91,8 +132,6 @@
     <string name="edge_address_label">Address (host:port)</string>
     <string name="edge_address_example">192.168.1.20:8000</string>
     <string name="edge_save">Save</string>
-    <string name="edge_none">Without an address, throws stay on the phone.</string>
-    <string name="edge_ready">Each captured throw goes to %1$s.</string>
     <string name="edge_find">Find PC</string>
     <string name="search_searching">Searching the local network…</string>
     <string name="search_found">Found the DiscLab PC at %1$s.</string>
@@ -101,8 +140,8 @@
     <string name="edge_local_network_denied">Finding and reaching the PC needs the permission to find and connect to devices on the local network.</string>
     <string name="edge_allow_local_network">Allow local network</string>
     <string name="edge_open_settings">Open settings</string>
-    <string name="send_sending">Throw %1$s: sending to %2$s…</string>
     <string name="send_computed">Throw %1$s, computed on the %2$s:</string>
+    <string name="send_fell_back">The edge PC didn\'t answer, so the cloud computed it.</string>
     <string name="send_flight">%1$.1f m in %2$.2f s, highest %3$.1f m</string>
     <string name="send_speeds">Disc %1$.1f m/s from a phone peak of %2$.2f m/s, alpha %3$.2f</string>
     <string name="send_clipped">Too hard for the accelerometer (samples at its limit: %1$d): power from the turn rate of %2$.1f rad/s</string>
@@ -116,20 +155,26 @@
     <string name="send_round_trip_from_release">Round trip %1$.0f ms, release to result %2$.0f ms</string>
     <string name="send_server_times">Server: motion %1$.1f ms, flight %2$.1f ms, total %3$.1f ms</string>
     <string name="send_sizes">Bytes: request %1$d, answer %2$d</string>
-    <string name="send_refused">Throw %1$s refused (%2$s): %3$s</string>
-    <string name="send_failed">Throw %1$s not computed: %2$s</string>
-    <string name="send_failed_file">Nothing sent: %1$s</string>
     <string name="send_again">Send again</string>
     <string name="send_play">Play flight</string>
+
+    <!-- The last throw and the destination of the next one, on the place to play -->
+    <string name="throw_computing">Computing the throw…</string>
+    <string name="throw_flight">%1$.1f m in %2$.1f s</string>
+    <string name="throw_tier">Computed on the %1$s</string>
+    <string name="throw_not_counted">Throw not counted: %1$s</string>
+    <string name="destination_edge">Throws go to the edge PC (%1$s).</string>
+    <string name="destination_cloud">Throws go to Google Cloud.</string>
+    <string name="destination_none">Throws stay on the phone: set the connection in the settings.</string>
 
     <!-- Playback -->
     <string name="playback_back">Back</string>
     <string name="playback_title">Flight of throw %1$s</string>
     <string name="playback_hint">Tap the range or Play to fly the disc.</string>
     <string name="playback_flying">%1$.2f s, height %2$.1f m</string>
-    <string name="playback_landed_left">%1$.1f m in %2$.2f s, landed %3$.1f m left of the forward line</string>
-    <string name="playback_landed_right">%1$.1f m in %2$.2f s, landed %3$.1f m right of the forward line</string>
-    <string name="playback_landed_on_line">%1$.1f m in %2$.2f s, landed on the forward line</string>
+    <string name="playback_landed_left">%1$.1f m in %2$.2f s, landed %3$.1f m left</string>
+    <string name="playback_landed_right">%1$.1f m in %2$.2f s, landed %3$.1f m right</string>
+    <string name="playback_landed_on_line">%1$.1f m in %2$.2f s, landed straight ahead</string>
     <string name="playback_play">Play</string>
     <string name="playback_replay">Replay</string>
     <string name="playback_next_throw">Next throw</string>
@@ -141,13 +186,13 @@
     </plurals>
     <string name="sheet_show_details">Details · swipe up</string>
     <string name="sheet_hide_details">Hide details · swipe down</string>
-    <string name="sheet_measured">Measured by the phone</string>
-    <string name="sheet_simulated">Simulated disc</string>
-    <string name="sheet_peak_speed">Peak speed</string>
+    <string name="sheet_release">Release</string>
+    <string name="sheet_phone">Phone, measured</string>
+    <string name="sheet_disc">Disc, simulated</string>
+    <string name="sheet_speed">Speed</string>
     <string name="sheet_direction">Direction</string>
     <string name="sheet_bank">Bank</string>
     <string name="sheet_launch">Launch angle</string>
-    <string name="sheet_release_speed">Release speed</string>
     <string name="sheet_max_height">Highest point</string>
     <string name="sheet_power">Power</string>
     <string name="value_speed_precise">%1$.2f m/s</string>
@@ -155,9 +200,9 @@
     <string name="value_speed_kmh">%1$.1f km/h</string>
     <string name="value_height">%1$.1f m</string>
     <string name="value_angle">%1$+.1f°</string>
-    <string name="direction_left">%1$.1f° left of the aim</string>
-    <string name="direction_right">%1$.1f° right of the aim</string>
-    <string name="direction_straight">At the aim</string>
+    <string name="direction_left">%1$.1f° left</string>
+    <string name="direction_right">%1$.1f° right</string>
+    <string name="direction_straight">Straight</string>
     <string name="bank_hyzer">%1$.1f° hyzer</string>
     <string name="bank_anhyzer">%1$.1f° anhyzer</string>
     <string name="bank_flat">Flat</string>
@@ -166,7 +211,7 @@
     <string name="playback_release_speed">%1$.1f m/s</string>
     <string name="playback_release_speed_kmh">%1$.1f km/h</string>
     <string name="playback_release_caption">Release speed · %1$s</string>
-    <string name="playback_clipped">Hard throw: power from the turn rate</string>
+    <string name="playback_clipped">Hard throw</string>
     <string name="power_mode_enhanced">Enhanced</string>
     <string name="power_mode_realistic">Realistic</string>
     <string name="playback_grid">%1$d m</string>
@@ -175,10 +220,9 @@
     <string name="legend_top">%1$d+ m</string>
 
     <!-- Settings -->
-    <string name="settings_open">Settings</string>
     <string name="settings_title">Settings</string>
     <string name="settings_power_mode">Throw power</string>
-    <string name="settings_power_note">A change applies from the next throw.</string>
+    <string name="settings_power_note">For the driving range, from the next throw. On the hole you choose the power for each throw.</string>
     <string name="settings_enhanced_detail">A controlled gesture becomes a full disc speed, up to 24 m/s.</string>
     <string name="settings_realistic_detail">The phone\'s own peak speed, unamplified: flights of about 3–6 m.</string>
     <string name="settings_speed_unit">Release speed in</string>
@@ -186,6 +230,8 @@
     <string name="settings_kmh">km/h</string>
     <string name="settings_playback">Playback and feedback</string>
     <string name="settings_trail">Height-colored trail</string>
+    <string name="settings_developer">Developer</string>
+    <string name="settings_developer_note">The last throw\'s figures and sensors, the export of recordings and the measured comparison.</string>
     <string name="settings_haptics">Vibrate when the release is recorded and the result is ready</string>
 
     <!-- Last throw -->
@@ -203,6 +249,7 @@
     <string name="cancel_held_too_long">held too long</string>
 
     <!-- Sensors -->
+    <string name="readings_title">Sensor readings</string>
     <string name="stream_accelerometer">Accelerometer</string>
     <string name="stream_gyroscope">Gyroscope</string>
     <string name="stream_game_rotation_vector">Game rotation vector</string>
@@ -239,4 +286,105 @@
     <string name="export_saved">Exported to %1$s</string>
     <string name="export_failed">Export failed: %1$s</string>
     <string name="send_newest_export">Send newest export</string>
+
+    <!-- Hole -->
+    <string name="play_range">Driving range</string>
+    <string name="play_hole">Hole</string>
+    <string name="hole_title">%1$.0f m hole, par %2$d</string>
+    <string name="hole_next">Throw %1$d: %2$.1f m to the basket</string>
+    <plurals name="hole_score">
+        <item quantity="one">%1$d stroke so far, par %2$d</item>
+        <item quantity="other">%1$d strokes so far, par %2$d</item>
+    </plurals>
+    <plurals name="hole_finished">
+        <item quantity="one">Finished in %1$d stroke: %2$s</item>
+        <item quantity="other">Finished in %1$d strokes: %2$s</item>
+    </plurals>
+    <string name="hole_even_par">par</string>
+    <string name="hole_under_par">%1$s under par</string>
+    <string name="hole_over_par">%1$s over par</string>
+    <string name="hole_penalty">Out of bounds: 1 penalty stroke, same lie again.</string>
+    <string name="hole_power">Power of the next throw: %1$s suggested</string>
+    <string name="power_drive">Drive</string>
+    <string name="power_approach">Approach</string>
+    <string name="power_putt">Putt</string>
+    <string name="hole_aim_note">Your landmark stands for the line to the basket, from every lie.</string>
+    <string name="hole_new_round">New round</string>
+    <string name="hole_map">Map of the hole: the disc lies %1$.1f m from the basket</string>
+    <string name="hole_playback_title">Hole, throw %1$d</string>
+    <string name="hole_hit">%1$.1f m, in the basket after %2$.2f s!</string>
+    <string name="hole_tap_in">%1$.1f m, %2$.1f m from the basket: tapped in</string>
+    <string name="hole_out">%1$.1f m, out of bounds: penalty, same lie again</string>
+    <string name="hole_left">%1$.1f m, %2$.1f m left to the basket</string>
+    <string name="hole_finish">Finish</string>
+    <string name="round_play">Play round</string>
+    <string name="round_playback_title">Hole, throw %1$d of %2$d</string>
+    <string name="round_replay">Replay round</string>
+    <string name="round_next">Next</string>
+    <string name="round_done">Done</string>
+
+    <!-- Local wind -->
+    <string name="wind_title">Local wind</string>
+    <string name="wind_offer">Off: throws fly in calm air. Turning it on finds you by GPS, or else by the network, and asks Open-Meteo for the wind there. Your location is sent rounded to about 1 km.</string>
+    <string name="wind_off">Off: throws fly in calm air.</string>
+    <string name="wind_searching">Finding your location and the wind…</string>
+    <string name="wind_text">%1$s from %2$s (%3$.0f°)</string>
+    <string name="wind_arrow">The wind blows toward %1$s</string>
+    <string name="wind_without">Without wind</string>
+    <string name="wind_as_measured">As measured</string>
+    <string name="wind_raised">Raised from %1$s</string>
+    <string name="wind_credit">Wind: Open-Meteo</string>
+    <string name="wind_credit_gps">Wind: Open-Meteo, located by GPS</string>
+    <string name="wind_credit_network">Wind: Open-Meteo, located by the network</string>
+    <string name="wind_none_refused">No wind: the location permission was refused.</string>
+    <string name="wind_none_location_off">No wind: the phone\'s location is switched off.</string>
+    <string name="wind_none_no_fix">No wind: the phone found no location.</string>
+    <string name="wind_none_no_network">No wind: Open-Meteo can\'t be reached.</string>
+    <string name="wind_none_timeout">No wind: Open-Meteo didn\'t answer in time.</string>
+    <string name="wind_none_bad_answer">No wind: Open-Meteo\'s answer holds no usable wind.</string>
+    <string-array name="compass_points">
+        <item>N</item>
+        <item>NNE</item>
+        <item>NE</item>
+        <item>ENE</item>
+        <item>E</item>
+        <item>ESE</item>
+        <item>SE</item>
+        <item>SSE</item>
+        <item>S</item>
+        <item>SSW</item>
+        <item>SW</item>
+        <item>WSW</item>
+        <item>W</item>
+        <item>WNW</item>
+        <item>NW</item>
+        <item>NNW</item>
+    </string-array>
+
+    <!-- Measured comparison -->
+    <string name="evaluation_title">Measured comparison</string>
+    <string name="evaluation_note">While the developer export is on, each request of a throw, a save or a timed read adds a row to the evaluation file.</string>
+    <string name="evaluation_label">Label of the last throw</string>
+    <string name="evaluation_label_gentle">Gentle</string>
+    <string name="evaluation_label_neutral">Neutral</string>
+    <string name="evaluation_label_hard">Hard</string>
+    <string name="evaluation_after_idle">The first cloud request follows an idle period</string>
+    <string name="evaluation_compare">Compare last throw</string>
+    <string name="evaluation_reads">Time reads</string>
+    <string name="evaluation_stop">Stop</string>
+    <string name="evaluation_comparable">Last computed throw: %1$s</string>
+    <string name="evaluation_no_throw">No computed throw to compare yet: throw once.</string>
+    <string name="evaluation_compare_progress">Run %1$d, %2$s throw %3$s: requests %4$d of %5$d</string>
+    <string name="evaluation_reads_progress">Run %1$d, reads of the saved throws: requests %2$d of %3$d</string>
+    <string name="evaluation_stopped">The run was stopped.</string>
+    <string name="evaluation_edge">Edge PC</string>
+    <string name="evaluation_cloud">Cloud</string>
+    <string name="evaluation_route_figures">%1$s: answered %2$d of %3$d, median %4$s ms</string>
+    <string name="evaluation_flights_same">Every flight is the same as the run\'s first.</string>
+    <plurals name="evaluation_flights_differ">
+        <item quantity="one">%1$d flight differs from the run\'s first, by up to %2$.3f m at the landing.</item>
+        <item quantity="other">%1$d flights differ from the run\'s first, by up to %2$.3f m at the landing.</item>
+    </plurals>
+    <string name="evaluation_file">Rows are added to %1$s</string>
+    <string name="evaluation_file_failed">The rows can\'t be written: %1$s</string>
 </resources>

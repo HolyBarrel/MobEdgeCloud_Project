@@ -3,3 +3,5 @@ project_id = "your-project-id"
 # The deployed image's tag, the commit's short hash: set it with the first deploy and keep it, or
 # an apply removes the service.
 # image_tag = "abc1234"
+# An HTTPS load balancer in front of the service, about 0.60 USD a day while it exists.
+# load_balancer = true

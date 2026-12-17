@@ -48,8 +48,17 @@ import sapienz.allison.disclab.capture.ThrowOutcome
 import sapienz.allison.disclab.capture.mockRecording
 import sapienz.allison.disclab.capture.mockSamples
 import sapienz.allison.disclab.capture.mockSensors
+import sapienz.allison.disclab.evaluation.Operation
+import sapienz.allison.disclab.evaluation.Outcome
+import sapienz.allison.disclab.evaluation.RouteFigures
+import sapienz.allison.disclab.evaluation.RunKind
+import sapienz.allison.disclab.evaluation.RunState
+import sapienz.allison.disclab.evaluation.ThrowLabel
 import sapienz.allison.disclab.network.CloudConfig
+import sapienz.allison.disclab.hole.Hole
+import sapienz.allison.disclab.hole.HoleThrow
 import sapienz.allison.disclab.network.EdgeAddress
+import sapienz.allison.disclab.network.GroundPoint
 import sapienz.allison.disclab.network.PowerMode
 import sapienz.allison.disclab.network.ResultsApi
 import sapienz.allison.disclab.network.Route
@@ -57,6 +66,7 @@ import sapienz.allison.disclab.network.SaveClient
 import sapienz.allison.disclab.network.SignInRefused
 import sapienz.allison.disclab.network.SignInUnavailable
 import sapienz.allison.disclab.network.ThrowApi
+import sapienz.allison.disclab.notices.RouteNotice
 import sapienz.allison.disclab.range.ModeStats
 import sapienz.allison.disclab.saves.SaveState
 import sapienz.allison.disclab.saves.SavedFailure
@@ -64,8 +74,14 @@ import sapienz.allison.disclab.saves.SavedList
 import sapienz.allison.disclab.saves.StoredSave
 import sapienz.allison.disclab.settings.RangeSettings
 import sapienz.allison.disclab.settings.SpeedUnit
+import sapienz.allison.disclab.wind.NoWind
+import sapienz.allison.disclab.wind.Wind
+import sapienz.allison.disclab.wind.WindResult
+import sapienz.allison.disclab.wind.WindState
 import java.io.IOException
+import java.net.ConnectException
 import java.net.SocketTimeoutException
+import java.util.Locale
 
 /** Tests [MainViewModel] with a [FakeRecorder]; key times are arbitrary ms values. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -90,9 +106,15 @@ class MainViewModelTest {
         newRecordingId: () -> String = { "mock-id" },
         finder: FakeEdgeFinder = FakeEdgeFinder(),
         haptics: FakeHaptics = FakeHaptics(),
+        notifier: FakeNotifier = FakeNotifier(),
         cloud: CloudConfig? = null,
         tokens: FakeTokens? = null,
         saveStore: FakeSaveStore? = null,
+        autoEdgeClient: FakeThrowClient = client,
+        evaluationLog: FakeEvaluationLog? = null,
+        windSource: FakeWindSource = FakeWindSource(),
+        newRoundId: () -> String = { "round-1" },
+        wallClockMs: () -> Long = { 0L },
     ) = MainViewModel(
         recorder = recorder,
         store = store,
@@ -100,6 +122,7 @@ class MainViewModelTest {
         throwClient = client,
         edgeFinder = finder,
         haptics = haptics,
+        notifier = notifier,
         app = app,
         device = device,
         elapsedRealtimeNs = clockNs,
@@ -108,8 +131,12 @@ class MainViewModelTest {
         saveStore = saveStore,
         sessionId = "session-1",
         newRecordingId = newRecordingId,
-        wallClockMs = { 0L },
+        wallClockMs = wallClockMs,
         ioDispatcher = UnconfinedTestDispatcher(),
+        autoEdgeClient = autoEdgeClient,
+        evaluationLog = evaluationLog,
+        windSource = windSource,
+        newRoundId = newRoundId,
     )
 
     /** Address of the mock edge PC. */
@@ -926,7 +953,7 @@ class MainViewModelTest {
         assertEquals(SendState.Failed("mock-id", "SocketTimeoutException: timeout", canSendAgain = true), viewModel.send)
 
         // The power mode and the address change before the resend.
-        settings.range.value = RangeSettings(powerMode = PowerMode.REALISTIC)
+        settings.range.value = RangeSettings(powerMode = PowerMode.REALISTIC, route = Route.EDGE)
         settings.address.value = "10.0.2.3:8000"
         runCurrent()
         viewModel.onSendAgain()
@@ -1444,13 +1471,13 @@ class MainViewModelTest {
     @Test
     fun theSavedPowerModeIsFrozenInTheRequestAndCountedUnderItsMode() = runTest {
         val client = FakeThrowClient()
-        val settings = FakeSettings(edge, RangeSettings(powerMode = PowerMode.REALISTIC))
+        val settings = FakeSettings(edge, RangeSettings(powerMode = PowerMode.REALISTIC, route = Route.EDGE))
         val viewModel = viewModel(recorderWithSamples(), settings = settings, client = client)
         runCurrent()
 
         viewModel.throwOnce()
         advanceUntilIdle()
-        settings.range.value = RangeSettings(powerMode = PowerMode.ENHANCED)
+        settings.range.value = RangeSettings(powerMode = PowerMode.ENHANCED, route = Route.EDGE)
         runCurrent()
         client.answer(0, 200, computedAnswer("mock-id"))
         advanceUntilIdle()
@@ -1506,7 +1533,7 @@ class MainViewModelTest {
     fun theHapticsSwitchTurnsBothVibrationsOff() = runTest {
         val client = FakeThrowClient()
         val haptics = FakeHaptics()
-        val settings = FakeSettings(edge, RangeSettings(haptics = false))
+        val settings = FakeSettings(edge, RangeSettings(haptics = false, route = Route.EDGE))
         val viewModel = viewModel(recorderWithSamples(), settings = settings, client = client, haptics = haptics)
         runCurrent()
 
@@ -1529,7 +1556,7 @@ class MainViewModelTest {
 
         viewModel.onSettingsOpen()
         val consumed = viewModel.onThrowKey(ThrowKey.Down(5_000, repeatCount = 0))
-        val changed = RangeSettings(PowerMode.REALISTIC, SpeedUnit.KMH, trail = false, haptics = false)
+        val changed = RangeSettings(PowerMode.REALISTIC, SpeedUnit.KMH, trail = false, haptics = false, route = Route.EDGE)
         viewModel.onRangeSettingsChange(changed)
         advanceUntilIdle()
 
@@ -1553,7 +1580,54 @@ class MainViewModelTest {
         viewModel.onRangeSettingsChange(viewModel.uiState.value.rangeSettings.copy(trail = false))
         advanceUntilIdle()
 
-        assertEquals(RangeSettings(speedUnit = SpeedUnit.KMH, trail = false), settings.writes.last())
+        assertEquals(RangeSettings(speedUnit = SpeedUnit.KMH, trail = false, route = Route.EDGE), settings.writes.last())
+    }
+
+    @Test
+    fun theNavigationBarLeadsToItsPlacesAndVolumeDownIsAThrowOnPlayOnly() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = viewModel(recorderWithSamples(), settings = FakeSettings(edge), client = client, cloud = cloud, tokens = FakeTokens())
+        runCurrent()
+        assertEquals(Place.PLAY, viewModel.uiState.value.place)
+        viewModel.onArm()
+
+        viewModel.onPlaceChange(Place.SETTINGS)
+        assertEquals(Place.SETTINGS, viewModel.uiState.value.place)
+        assertFalse(viewModel.onThrowKey(ThrowKey.Down(MOCK_PRESS_MS, repeatCount = 0)))
+        viewModel.onPlaceChange(Place.SAVED)
+        runCurrent()
+        assertEquals(Place.SAVED, viewModel.uiState.value.place)
+        assertFalse(viewModel.uiState.value.settingsOpen)
+        assertEquals("http://10.0.2.2:8000/v1/results?limit=50", client.requests.single().url)
+        assertFalse(viewModel.onThrowKey(ThrowKey.Down(MOCK_PRESS_MS, repeatCount = 0)))
+        viewModel.onPlaceChange(Place.PLAY)
+        assertEquals(Place.PLAY, viewModel.uiState.value.place)
+        assertNull(viewModel.uiState.value.saved)
+
+        assertTrue(viewModel.onThrowKey(ThrowKey.Down(MOCK_PRESS_MS, repeatCount = 0)))
+        viewModel.onPlaceChange(Place.SETTINGS)
+        viewModel.onPlaceChange(Place.SAVED)
+        assertEquals(Place.PLAY, viewModel.uiState.value.place)
+        assertTrue(viewModel.capture.phase is CapturePhase.Recording)
+    }
+
+    @Test
+    fun theSensorReadingsOpenOnTheSettingsAndCloseWithThem() = runTest {
+        val viewModel = viewModel()
+        viewModel.onReadingsOpen()
+        assertFalse(viewModel.uiState.value.readingsOpen)
+
+        viewModel.onPlaceChange(Place.SETTINGS)
+        viewModel.onReadingsOpen()
+        assertTrue(viewModel.uiState.value.readingsOpen)
+        viewModel.onPlaceChange(Place.SETTINGS)
+        assertFalse(viewModel.uiState.value.readingsOpen)
+        assertEquals(Place.SETTINGS, viewModel.uiState.value.place)
+
+        viewModel.onReadingsOpen()
+        viewModel.onPlaceChange(Place.PLAY)
+        viewModel.onPlaceChange(Place.SETTINGS)
+        assertFalse(viewModel.uiState.value.readingsOpen)
     }
 
     @Test
@@ -1717,7 +1791,7 @@ class MainViewModelTest {
         assertEquals(SavedList.Loading, viewModel.uiState.value.saved!!.list)
         val request = client.requests.single()
         assertEquals("GET", request.method)
-        assertEquals("http://10.0.2.2:8000/v1/results?limit=20", request.url)
+        assertEquals("http://10.0.2.2:8000/v1/results?limit=50", request.url)
         assertEquals("token-1", request.token)
         now = 125_000_000
         client.answer(0, 200, savedList("t-2", "t-1"))
@@ -1737,7 +1811,7 @@ class MainViewModelTest {
         runCurrent()
         viewModel.onSavedOpen()
         runCurrent()
-        assertEquals("https://disclab-api.example.run.app/v1/results?limit=20", client.requests[0].url)
+        assertEquals("https://disclab-api.example.run.app/v1/results?limit=50", client.requests[0].url)
 
         client.answer(0, 401, """{"error":{"kind":"unauthorized","reason":"expired"}}""")
         runCurrent()
@@ -1829,6 +1903,38 @@ class MainViewModelTest {
     }
 
     @Test
+    fun theSavedThrowsShowFiveEntriesAndFiveMorePerTapUntilThePageIsLeft() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = viewModel(settings = FakeSettings(edge), client = client, cloud = cloud, tokens = FakeTokens())
+        runCurrent()
+        viewModel.onSavedShowMore()
+        assertNull(viewModel.uiState.value.saved)
+        viewModel.onPlaceChange(Place.SAVED)
+        runCurrent()
+        client.answer(0, 200, savedList("t-1", "t-2", "t-3", "t-4", "t-5", "t-6"))
+        runCurrent()
+        assertEquals(5, viewModel.uiState.value.saved!!.shown)
+
+        viewModel.onSavedShowMore()
+        assertEquals(10, viewModel.uiState.value.saved!!.shown)
+        assertEquals(1, client.requests.size)
+        viewModel.onSavedThrowOpen("t-6")
+        runCurrent()
+        val figures = SaveClient("0.5.0", Route.EDGE, 120.5, 900.0, 47000, 2100)
+        client.answer(1, 200, ResultsApi.saveBody("t-6", "s", PowerMode.ENHANCED, figures, computedAnswer("t-6")))
+        runCurrent()
+        assertNotNull(viewModel.uiState.value.playback)
+        viewModel.onPlaybackClose()
+        viewModel.onSavedLoadAgain()
+        runCurrent()
+        assertEquals(10, viewModel.uiState.value.saved!!.shown)
+
+        viewModel.onPlaceChange(Place.PLAY)
+        viewModel.onPlaceChange(Place.SAVED)
+        assertEquals(5, viewModel.uiState.value.saved!!.shown)
+    }
+
+    @Test
     fun aSavedThrowThatCantBeReadShowsWhyAndOpensNothing() = runTest {
         val client = FakeThrowClient()
         val viewModel = viewModel(settings = FakeSettings(edge), client = client, cloud = cloud, tokens = FakeTokens())
@@ -1869,5 +1975,1503 @@ class MainViewModelTest {
         runCurrent()
         assertNull(viewModel.uiState.value.saved)
         assertTrue(client.requests.isEmpty())
+    }
+
+    /** Settings with the Auto route and the mock edge PC's address. */
+    private fun autoSettings() = FakeSettings(edge, RangeSettings(route = Route.AUTO))
+
+    /** The mock edge PC's health answer. */
+    private val edgeHealth = """{"apiVersion":1,"status":"ok","tier":"edge"}"""
+
+    /** Returns the computed answer of the throw [throwId] from the cloud. */
+    private fun cloudAnswer(throwId: String) = computedAnswer(throwId).replace("\"tier\":\"edge\"", "\"tier\":\"cloud\"")
+
+    /**
+     * Returns a view model on the Auto route with the mock cloud, sending to the cloud through
+     * [client] and to the edge PC through [quick], whose first health check the edge PC answered.
+     */
+    private fun TestScope.autoViewModel(
+        client: FakeThrowClient,
+        quick: FakeThrowClient,
+        saveStore: FakeSaveStore? = null,
+        haptics: FakeHaptics = FakeHaptics(),
+        evaluationLog: FakeEvaluationLog? = null,
+    ): MainViewModel {
+        val viewModel = viewModel(
+            recorderWithSamples(),
+            settings = autoSettings(),
+            client = client,
+            haptics = haptics,
+            cloud = cloud,
+            tokens = FakeTokens(),
+            saveStore = saveStore,
+            autoEdgeClient = quick,
+            evaluationLog = evaluationLog,
+        )
+        runCurrent()
+        quick.answer(0, 200, edgeHealth)
+        runCurrent()
+        return viewModel
+    }
+
+    @Test
+    fun autoChecksTheEdgeAfterTheSearchAndSendsAThrowToItWhileItAnswers() = runTest {
+        val client = FakeThrowClient()
+        val quick = FakeThrowClient()
+        val viewModel = viewModel(
+            recorderWithSamples(), settings = autoSettings(), client = client, cloud = cloud, tokens = FakeTokens(), autoEdgeClient = quick,
+        )
+        runCurrent()
+
+        val check = quick.requests.single()
+        assertEquals("GET", check.method)
+        assertEquals("http://10.0.2.2:8000/v1/health", check.url)
+        assertNull(check.token)
+        quick.answer(0, 200, edgeHealth)
+        runCurrent()
+        assertEquals(EdgeStatus.Answering("10.0.2.2:8000", 0L), viewModel.uiState.value.edge)
+
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        val sent = quick.requests[1]
+        assertEquals("http://10.0.2.2:8000/v1/throws", sent.url)
+        assertNull(sent.token)
+        assertEquals(SendState.Sending("mock-id", "10.0.2.2:8000"), viewModel.send)
+        quick.answer(1, 200, computedAnswer("mock-id"))
+        advanceUntilIdle()
+
+        val computed = viewModel.send as SendState.Computed
+        assertEquals("edge", computed.result.tier)
+        assertFalse(computed.fellBack)
+        assertTrue(client.requests.isEmpty())
+    }
+
+    @Test
+    fun autoSendsToTheCloudWhileTheEdgeIsNotConfirmed() = runTest {
+        val checks: List<(FakeThrowClient) -> Unit> = listOf(
+            { it.answer(0, 503, "Service Unavailable") },
+            { it.answer(0, 200, """{"apiVersion":1,"status":"ok","tier":"cloud"}""") },
+            { it.answer(0, 200, """{"apiVersion":2,"status":"ok","tier":"edge"}""") },
+            { it.fail(0, ConnectException("Failed to connect")) },
+        )
+        for ((index, answer) in checks.withIndex()) {
+            val client = FakeThrowClient()
+            val quick = FakeThrowClient()
+            val viewModel = viewModel(
+                recorderWithSamples(), settings = autoSettings(), client = client, cloud = cloud, tokens = FakeTokens(), autoEdgeClient = quick,
+            )
+            runCurrent()
+            answer(quick)
+            runCurrent()
+            assertEquals("$index", EdgeStatus.NotAnswering("10.0.2.2:8000", 0L), viewModel.uiState.value.edge)
+
+            viewModel.throwOnce()
+            advanceUntilIdle()
+
+            val sent = client.requests.single()
+            assertEquals("$index", "https://disclab-api.example.run.app/v1/throws", sent.url)
+            assertEquals("$index", "token-1", sent.token)
+            assertEquals("$index", 1, quick.requests.size)
+        }
+    }
+
+    @Test
+    fun anEdgeThatCantBeReachedFallsBackToTheCloudOnceWithTheSameBytes() = runTest {
+        for (error in listOf(ConnectException("Failed to connect"), SocketTimeoutException("timeout"))) {
+            val client = FakeThrowClient()
+            val quick = FakeThrowClient()
+            val haptics = FakeHaptics()
+            val viewModel = autoViewModel(client, quick, FakeSaveStore(), haptics)
+            viewModel.throwOnce()
+            advanceUntilIdle()
+            val edgeAttempt = quick.requests[1]
+
+            quick.fail(1, error)
+            runCurrent()
+
+            val cloudAttempt = client.requests.single()
+            assertEquals("https://disclab-api.example.run.app/v1/throws", cloudAttempt.url)
+            assertArrayEquals(edgeAttempt.body, cloudAttempt.body)
+            assertEquals("token-1", cloudAttempt.token)
+            assertEquals(SendState.Sending("mock-id", "disclab-api.example.run.app"), viewModel.send)
+            assertEquals(EdgeStatus.NotAnswering("10.0.2.2:8000", 0L), viewModel.uiState.value.edge)
+            client.answer(0, 200, cloudAnswer("mock-id"))
+            runCurrent()
+
+            val computed = viewModel.send as SendState.Computed
+            assertTrue(computed.fellBack)
+            assertEquals("cloud", computed.result.tier)
+            assertEquals(1, viewModel.uiState.value.stats.of(PowerMode.ENHANCED).attempts)
+            assertEquals(1, haptics.results)
+            val save = client.requests[1]
+            assertEquals("https://disclab-api.example.run.app/v1/results/mock-id", save.url)
+            val figures = Json.parseToJsonElement(save.body.decodeToString()).jsonObject["client"]!!.jsonObject
+            assertEquals("cloud", figures["route"]!!.jsonPrimitive.content)
+            assertEquals(2, client.requests.size)
+            assertEquals(2, quick.requests.size)
+        }
+    }
+
+    @Test
+    fun aThrowSentToAnEarlierEdgeAddressSaysNothingAboutTheSavedOne() = runTest {
+        for (newAnswers in listOf(true, false)) {
+            val quick = FakeThrowClient()
+            val viewModel = autoViewModel(FakeThrowClient(), quick)
+            viewModel.throwOnce()
+            advanceUntilIdle()
+            assertEquals("http://10.0.2.2:8000/v1/throws", quick.requests[1].url)
+            viewModel.onEdgeAddressSave("10.0.2.3:8000")
+            runCurrent()
+            assertEquals("http://10.0.2.3:8000/v1/health", quick.requests[2].url)
+            if (newAnswers) quick.answer(2, 200, edgeHealth) else quick.fail(2, ConnectException("Failed to connect"))
+            runCurrent()
+            val checked = viewModel.uiState.value.edge
+            assertEquals(if (newAnswers) EdgeStatus.Answering("10.0.2.3:8000", 0L) else EdgeStatus.NotAnswering("10.0.2.3:8000", 0L), checked)
+
+            // The earlier PC's outcome is the opposite of the saved one's check.
+            if (newAnswers) quick.fail(1, ConnectException("Failed to connect")) else quick.answer(1, 200, computedAnswer("mock-id"))
+            runCurrent()
+
+            assertEquals(checked, viewModel.uiState.value.edge)
+        }
+    }
+
+    @Test
+    fun anAnswerOfTheEdgeEndsTheThrowWithoutAFallback() = runTest {
+        val answers = listOf(
+            400 to """{"apiVersion":1,"throwId":"mock-id","error":{"kind":"badRequest","reason":"bad"}}""",
+            413 to """{"apiVersion":1,"throwId":"mock-id","error":{"kind":"badRequest","reason":"too large"}}""",
+            422 to """{"apiVersion":1,"throwId":"mock-id","error":{"kind":"uncalibrated","reason":"no aim"}}""",
+            500 to "Internal Server Error",
+            503 to "Service Unavailable",
+            200 to "{}",
+        )
+        for ((status, body) in answers) {
+            val client = FakeThrowClient()
+            val quick = FakeThrowClient()
+            val viewModel = autoViewModel(client, quick)
+            viewModel.throwOnce()
+            advanceUntilIdle()
+
+            quick.answer(1, status, body)
+            advanceUntilIdle()
+
+            assertTrue("$status", client.requests.isEmpty())
+            assertTrue("$status", viewModel.send is SendState.Refused || viewModel.send is SendState.Failed)
+            assertEquals("$status", EdgeStatus.Answering("10.0.2.2:8000", 0L), viewModel.uiState.value.edge)
+        }
+    }
+
+    @Test
+    fun theForcedRoutesNeverSwitchTiers() = runTest {
+        val client = FakeThrowClient()
+        val quick = FakeThrowClient()
+        val onEdge = viewModel(
+            recorderWithSamples(), settings = FakeSettings(edge), client = client, cloud = cloud, tokens = FakeTokens(), autoEdgeClient = quick,
+        )
+        runCurrent()
+        onEdge.throwOnce()
+        advanceUntilIdle()
+        client.fail(0, ConnectException("Failed to connect"))
+        advanceUntilIdle()
+
+        assertEquals("http://10.0.2.2:8000/v1/throws", client.requests.single().url)
+        assertTrue((onEdge.send as SendState.Failed).canSendAgain)
+        assertTrue(quick.requests.isEmpty())
+
+        val cloudClient = FakeThrowClient()
+        val cloudQuick = FakeThrowClient()
+        val onCloud = viewModel(
+            recorderWithSamples(), settings = cloudSettings(), client = cloudClient, cloud = cloud, tokens = FakeTokens(), autoEdgeClient = cloudQuick,
+        )
+        runCurrent()
+        onCloud.throwOnce()
+        advanceUntilIdle()
+        cloudClient.answer(0, 503, "Service Unavailable")
+        advanceUntilIdle()
+
+        assertEquals("https://disclab-api.example.run.app/v1/throws", cloudClient.requests.single().url)
+        assertTrue((onCloud.send as SendState.Failed).canSendAgain)
+        assertTrue(cloudQuick.requests.isEmpty())
+    }
+
+    @Test
+    fun sendAgainGoesToTheTierTriedLastWithoutAFallback() = runTest {
+        val client = FakeThrowClient()
+        val quick = FakeThrowClient()
+        val viewModel = autoViewModel(client, quick)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        quick.fail(1, ConnectException("Failed to connect"))
+        runCurrent()
+        client.fail(0, SocketTimeoutException("timeout"))
+        advanceUntilIdle()
+        assertTrue((viewModel.send as SendState.Failed).canSendAgain)
+
+        viewModel.onSendAgain()
+        advanceUntilIdle()
+        assertEquals("https://disclab-api.example.run.app/v1/throws", client.requests[1].url)
+        client.fail(1, ConnectException("Failed to connect"))
+        advanceUntilIdle()
+
+        assertEquals(2, client.requests.size)
+        assertEquals(2, quick.requests.size)
+        assertFalse((viewModel.send as? SendState.Computed)?.fellBack ?: false)
+
+        val edgeClient = FakeThrowClient()
+        val edgeQuick = FakeThrowClient()
+        val again = autoViewModel(edgeClient, edgeQuick)
+        again.throwOnce()
+        advanceUntilIdle()
+        edgeQuick.answer(1, 503, "Service Unavailable")
+        advanceUntilIdle()
+        again.onSendAgain()
+        advanceUntilIdle()
+
+        assertEquals("http://10.0.2.2:8000/v1/throws", edgeClient.requests.single().url)
+        assertEquals(2, edgeQuick.requests.size)
+    }
+
+    @Test
+    fun autoWithoutACloudSendsToTheEdgeWithoutAFallback() = runTest {
+        val client = FakeThrowClient()
+        val quick = FakeThrowClient()
+        val viewModel = viewModel(recorderWithSamples(), settings = autoSettings(), client = client, autoEdgeClient = quick)
+        runCurrent()
+        quick.fail(0, ConnectException("Failed to connect"))
+        runCurrent()
+
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        assertEquals("http://10.0.2.2:8000/v1/throws", quick.requests[1].url)
+        quick.fail(1, ConnectException("Failed to connect"))
+        advanceUntilIdle()
+
+        assertTrue(client.requests.isEmpty())
+        assertTrue((viewModel.send as SendState.Failed).canSendAgain)
+    }
+
+    @Test
+    fun theEdgeIsCheckedWhenAutoIsChosenAndOnFindPcButNotBeforeEachThrow() = runTest {
+        val client = FakeThrowClient()
+        val quick = FakeThrowClient()
+        val viewModel = viewModel(
+            recorderWithSamples(), settings = FakeSettings(edge), client = client, cloud = cloud, tokens = FakeTokens(), autoEdgeClient = quick,
+        )
+        runCurrent()
+        assertTrue(quick.requests.isEmpty())
+
+        viewModel.onRangeSettingsChange(RangeSettings(route = Route.AUTO))
+        runCurrent()
+        assertEquals("http://10.0.2.2:8000/v1/health", quick.requests.single().url)
+        quick.answer(0, 200, edgeHealth)
+        runCurrent()
+
+        viewModel.onFindEdge()
+        runCurrent()
+        assertEquals("http://10.0.2.2:8000/v1/health", quick.requests[1].url)
+        quick.answer(1, 200, edgeHealth)
+        runCurrent()
+
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        assertEquals(3, quick.requests.size)
+        assertEquals("http://10.0.2.2:8000/v1/throws", quick.requests[2].url)
+    }
+
+    @Test
+    fun anEdgeThatStoppedAnsweringIsCheckedAgainOnceAMinuteWhileTheScreenIsStarted() = runTest {
+        val client = FakeThrowClient()
+        val quick = FakeThrowClient()
+        val finder = FakeEdgeFinder()
+        val viewModel = viewModel(
+            recorderWithSamples(), settings = autoSettings(), client = client, finder = finder, cloud = cloud, tokens = FakeTokens(),
+            autoEdgeClient = quick,
+        )
+        runCurrent()
+        quick.fail(0, ConnectException("Failed to connect"))
+        runCurrent()
+        viewModel.onScreenStarted()
+        assertEquals(1, finder.searches)
+
+        advanceTimeBy(59_000)
+        runCurrent()
+        assertEquals(1, quick.requests.size)
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals("http://10.0.2.2:8000/v1/health", quick.requests[1].url)
+        quick.fail(1, ConnectException("Failed to connect"))
+        runCurrent()
+        assertEquals(2, finder.searches)
+        assertEquals(2, quick.requests.size)
+
+        viewModel.onScreenStopped()
+        advanceTimeBy(120_000)
+        runCurrent()
+        assertEquals(2, quick.requests.size)
+        viewModel.onScreenStarted()
+        runCurrent()
+        assertEquals(3, quick.requests.size)
+        quick.answer(2, 200, edgeHealth)
+        runCurrent()
+        assertEquals(EdgeStatus.Answering("10.0.2.2:8000", 0L), viewModel.uiState.value.edge)
+
+        advanceTimeBy(180_000)
+        runCurrent()
+        assertEquals(3, quick.requests.size)
+    }
+
+    @Test
+    fun aNewEdgeAddressIsCheckedAlsoWhileTheEarlierOneIsBeingChecked() = runTest {
+        val quick = FakeThrowClient()
+        val viewModel = viewModel(settings = autoSettings(), cloud = cloud, tokens = FakeTokens(), autoEdgeClient = quick)
+        runCurrent()
+        assertEquals("http://10.0.2.2:8000/v1/health", quick.requests.single().url)
+
+        viewModel.onEdgeAddressSave("10.0.2.3:8000")
+        runCurrent()
+        assertEquals(listOf("http://10.0.2.2:8000/v1/health", "http://10.0.2.3:8000/v1/health"), quick.requests.map { it.url })
+        quick.fail(0, ConnectException("Failed to connect"))
+        runCurrent()
+        assertEquals(EdgeStatus.Unknown, viewModel.uiState.value.edge)
+        quick.answer(1, 200, edgeHealth)
+        runCurrent()
+
+        assertEquals(EdgeStatus.Answering("10.0.2.3:8000", 0L), viewModel.uiState.value.edge)
+    }
+
+    @Test
+    fun withoutASavedAddressAutoSearchesOnceAMinuteAndChecksThePcItFinds() = runTest {
+        val quick = FakeThrowClient()
+        val finder = FakeEdgeFinder()
+        val viewModel = viewModel(
+            settings = FakeSettings("", RangeSettings(route = Route.AUTO)), finder = finder, cloud = cloud, tokens = FakeTokens(), autoEdgeClient = quick,
+        )
+        viewModel.onScreenStarted()
+        runCurrent()
+        assertEquals(1, finder.searches)
+
+        advanceTimeBy(61_000)
+        runCurrent()
+        assertEquals(2, finder.searches)
+        assertEquals(0, quick.requests.size)
+        viewModel.onScreenStopped()
+        advanceTimeBy(120_000)
+        runCurrent()
+        assertEquals(2, finder.searches)
+
+        finder.found = EdgeAddress("192.168.1.53", 8000)
+        viewModel.onScreenStarted()
+        runCurrent()
+        assertEquals(3, finder.searches)
+        assertEquals("http://192.168.1.53:8000/v1/health", quick.requests.single().url)
+        quick.answer(0, 200, edgeHealth)
+        runCurrent()
+        assertEquals(EdgeStatus.Answering("192.168.1.53:8000", 0L), viewModel.uiState.value.edge)
+
+        advanceTimeBy(180_000)
+        runCurrent()
+        assertEquals(3, finder.searches)
+    }
+
+    @Test
+    fun onAForcedRouteNothingSearchesForTheEdgeAgain() = runTest {
+        val finder = FakeEdgeFinder()
+        val viewModel = viewModel(settings = FakeSettings("", RangeSettings(route = Route.CLOUD)), finder = finder, cloud = cloud, tokens = FakeTokens())
+        viewModel.onScreenStarted()
+        runCurrent()
+
+        advanceTimeBy(180_000)
+        runCurrent()
+
+        assertEquals(1, finder.searches)
+    }
+
+    @Test
+    fun clearingTheSavedAddressOnAutoSearchesForThePcAgain() = runTest {
+        val quick = FakeThrowClient()
+        val finder = FakeEdgeFinder()
+        val viewModel = viewModel(settings = autoSettings(), finder = finder, cloud = cloud, tokens = FakeTokens(), autoEdgeClient = quick)
+        viewModel.onScreenStarted()
+        runCurrent()
+        quick.answer(0, 200, edgeHealth)
+        runCurrent()
+        assertEquals(EdgeStatus.Answering("10.0.2.2:8000", 0L), viewModel.uiState.value.edge)
+
+        viewModel.onEdgeAddressSave("")
+        finder.found = EdgeAddress("192.168.1.53", 8000)
+        advanceTimeBy(61_000)
+        runCurrent()
+
+        assertEquals(2, finder.searches)
+        assertEquals("http://192.168.1.53:8000/v1/health", quick.requests.last().url)
+        quick.answer(quick.requests.lastIndex, 200, edgeHealth)
+        runCurrent()
+        assertEquals(EdgeStatus.Answering("192.168.1.53:8000", 0L), viewModel.uiState.value.edge)
+    }
+
+    @Test
+    fun anAutoThrowThatWentToTheCloudFirstIsNeverSentThereTwice() = runTest {
+        val client = FakeThrowClient()
+        val quick = FakeThrowClient()
+        val viewModel = viewModel(
+            recorderWithSamples(), settings = autoSettings(), client = client, cloud = cloud, tokens = FakeTokens(), autoEdgeClient = quick,
+        )
+        runCurrent()
+        quick.fail(0, ConnectException("Failed to connect"))
+        runCurrent()
+
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        client.fail(0, SocketTimeoutException("timeout"))
+        advanceUntilIdle()
+
+        assertEquals("https://disclab-api.example.run.app/v1/throws", client.requests.single().url)
+        assertEquals(1, quick.requests.size)
+        assertTrue((viewModel.send as SendState.Failed).canSendAgain)
+    }
+
+    @Test
+    fun anEdgeThatStaysSilentKeepsTheTimeItStoppedAnswering() = runTest {
+        var nowMs = 1_000L
+        val quick = FakeThrowClient()
+        val viewModel = viewModel(settings = autoSettings(), cloud = cloud, tokens = FakeTokens(), autoEdgeClient = quick, wallClockMs = { nowMs })
+        viewModel.onScreenStarted()
+        runCurrent()
+        quick.fail(0, ConnectException("Failed to connect"))
+        runCurrent()
+        assertEquals(EdgeStatus.NotAnswering("10.0.2.2:8000", 1_000L), viewModel.uiState.value.edge)
+
+        nowMs = 62_000L
+        advanceTimeBy(61_000)
+        runCurrent()
+        quick.fail(1, ConnectException("Failed to connect"))
+        runCurrent()
+
+        assertEquals(2, quick.requests.size)
+        assertEquals(EdgeStatus.NotAnswering("10.0.2.2:8000", 1_000L), viewModel.uiState.value.edge)
+    }
+
+    @Test
+    fun aNewRoundLeavesARangeThrowThatIsStillComputingAlone() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = holeViewModel(client)
+        viewModel.onPlayHole(false)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        viewModel.onPlayHole(true)
+
+        viewModel.onNewRound()
+        client.answer(0, 200, computedAnswer("t-1"))
+        advanceUntilIdle()
+
+        assertNull((viewModel.send as SendState.Computed).hole)
+        assertEquals(1, viewModel.uiState.value.stats.of(PowerMode.ENHANCED).attempts)
+    }
+
+    @Test
+    fun onAutoTheSavesAndReadsGoThroughTheEdgeWhileItAnswers() = runTest {
+        val client = FakeThrowClient()
+        val quick = FakeThrowClient()
+        val viewModel = autoViewModel(client, quick, FakeSaveStore())
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        quick.answer(1, 200, computedAnswer("mock-id"))
+        advanceUntilIdle()
+
+        val save = client.requests.single()
+        assertEquals("http://10.0.2.2:8000/v1/results/mock-id", save.url)
+        assertEquals("token-1", save.token)
+        val figures = Json.parseToJsonElement(save.body.decodeToString()).jsonObject["client"]!!.jsonObject
+        assertEquals("edge", figures["route"]!!.jsonPrimitive.content)
+        client.answer(0, 200, """{"apiVersion":1,"throwId":"mock-id","stored":true}""")
+        advanceUntilIdle()
+
+        viewModel.onSavedOpen()
+        runCurrent()
+        assertEquals("http://10.0.2.2:8000/v1/results?limit=50", client.requests[1].url)
+    }
+
+    @Test
+    fun theRouteNotificationIsPostedWhenTheEdgeIsLostAndWhenItIsBack() = runTest {
+        val client = FakeThrowClient()
+        val quick = FakeThrowClient()
+        val notifier = FakeNotifier()
+        val viewModel = viewModel(
+            recorderWithSamples(), settings = autoSettings(), client = client, notifier = notifier, cloud = cloud, tokens = FakeTokens(),
+            autoEdgeClient = quick,
+        )
+        runCurrent()
+        quick.answer(0, 200, edgeHealth)
+        runCurrent()
+        viewModel.onScreenStarted()
+        assertEquals(emptyList<RouteNotice>(), notifier.routeNotices)
+
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        quick.fail(1, ConnectException("Failed to connect"))
+        runCurrent()
+        assertEquals(emptyList<RouteNotice>(), notifier.routeNotices)
+        client.answer(0, 200, cloudAnswer("mock-id"))
+        runCurrent()
+        assertEquals(listOf(RouteNotice.EDGE_LOST), notifier.routeNotices)
+
+        advanceTimeBy(61_000)
+        runCurrent()
+        quick.answer(2, 200, edgeHealth)
+        runCurrent()
+        assertEquals(listOf(RouteNotice.EDGE_LOST, RouteNotice.EDGE_BACK), notifier.routeNotices)
+    }
+
+    @Test
+    fun theRouteNotificationStaysSilentWithoutACloudResultOnTheForcedRoutesAndWhenSwitchedOff() = runTest {
+        val checkOnly = FakeNotifier()
+        val quick = FakeThrowClient()
+        viewModel(recorderWithSamples(), settings = autoSettings(), notifier = checkOnly, cloud = cloud, tokens = FakeTokens(), autoEdgeClient = quick)
+        runCurrent()
+        quick.answer(0, 200, edgeHealth)
+        runCurrent()
+        assertEquals(emptyList<RouteNotice>(), checkOnly.routeNotices)
+
+        val forced = FakeNotifier()
+        val client = FakeThrowClient()
+        val onEdge = viewModel(recorderWithSamples(), settings = FakeSettings(edge), client = client, notifier = forced, cloud = cloud, tokens = FakeTokens())
+        runCurrent()
+        onEdge.throwOnce()
+        advanceUntilIdle()
+        client.fail(0, ConnectException("Failed to connect"))
+        advanceUntilIdle()
+        assertEquals(emptyList<RouteNotice>(), forced.routeNotices)
+
+        val off = FakeNotifier()
+        val offClient = FakeThrowClient()
+        val offQuick = FakeThrowClient()
+        val switchedOff = viewModel(
+            recorderWithSamples(), settings = FakeSettings(edge, RangeSettings(route = Route.AUTO, notifications = false)), client = offClient,
+            notifier = off, cloud = cloud, tokens = FakeTokens(), autoEdgeClient = offQuick,
+        )
+        runCurrent()
+        offQuick.answer(0, 200, edgeHealth)
+        runCurrent()
+        switchedOff.throwOnce()
+        advanceUntilIdle()
+        offQuick.fail(1, ConnectException("Failed to connect"))
+        runCurrent()
+        offClient.answer(0, 200, cloudAnswer("mock-id"))
+        runCurrent()
+        assertTrue((switchedOff.send as SendState.Computed).fellBack)
+        assertEquals(emptyList<RouteNotice>(), off.routeNotices)
+    }
+
+    @Test
+    fun aSaveThatWaitedIsNotifiedWhenItIsSavedButAnImmediateOneIsNot() = runTest {
+        val client = FakeThrowClient()
+        val notifier = FakeNotifier()
+        val kept = FakeSaveStore(listOf(StoredSave("old-id", "{\"throwId\":\"old-id\"}", queuedAtMs = 1)))
+        viewModel(settings = cloudSettings(), client = client, notifier = notifier, cloud = cloud, tokens = FakeTokens(), saveStore = kept)
+        runCurrent()
+        client.answer(0, 200, """{"apiVersion":1,"throwId":"old-id","stored":true}""")
+        advanceUntilIdle()
+        assertEquals(listOf(1), notifier.savedCounts)
+
+        val fresh = FakeNotifier()
+        val freshClient = FakeThrowClient()
+        val viewModel = viewModel(
+            recorderWithSamples(), settings = FakeSettings(edge), client = freshClient, notifier = fresh, cloud = cloud, tokens = FakeTokens(),
+            saveStore = FakeSaveStore(),
+        )
+        runCurrent()
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        freshClient.answer(0, 200, computedAnswer("mock-id"))
+        advanceUntilIdle()
+        freshClient.answer(1, 200, """{"apiVersion":1,"throwId":"mock-id","stored":true}""")
+        advanceUntilIdle()
+        assertEquals(emptyList<Int>(), fresh.savedCounts)
+
+        val off = FakeNotifier()
+        val offClient = FakeThrowClient()
+        viewModel(
+            settings = FakeSettings(edge, RangeSettings(route = Route.CLOUD, notifications = false)), client = offClient, notifier = off, cloud = cloud,
+            tokens = FakeTokens(), saveStore = FakeSaveStore(listOf(StoredSave("old-id", "{\"throwId\":\"old-id\"}", queuedAtMs = 1))),
+        )
+        runCurrent()
+        offClient.answer(0, 200, """{"apiVersion":1,"throwId":"old-id","stored":true}""")
+        advanceUntilIdle()
+        assertEquals(emptyList<Int>(), off.savedCounts)
+    }
+
+    /** URL of the mock edge PC's throw endpoint. */
+    private val edgeThrows = "http://10.0.2.2:8000/v1/throws"
+
+    /** URL of the mock cloud's throw endpoint. */
+    private val cloudThrows = "https://disclab-api.example.run.app/v1/throws"
+
+    private val MainViewModel.evaluationRun get() = checkNotNull(uiState.value.evaluation.run)
+
+    /** Returns the stored answer to the save of [throwId]. */
+    private fun storedAnswer(throwId: String) = """{"apiVersion":1,"throwId":"$throwId","stored":true}"""
+
+    /**
+     * Returns a view model on the forced edge route with the mock cloud, [log] and the developer
+     * export on, whose throw "mock-id" the edge PC computed as the first request of [client], and
+     * whose save, with [saveStore], the edge PC stored as the second.
+     */
+    private fun TestScope.comparingViewModel(
+        client: FakeThrowClient,
+        log: FakeEvaluationLog,
+        haptics: FakeHaptics = FakeHaptics(),
+        notifier: FakeNotifier = FakeNotifier(),
+        saveStore: FakeSaveStore? = null,
+        clockNs: () -> Long = { 0L },
+    ): MainViewModel {
+        val viewModel = viewModel(
+            recorderWithSamples(),
+            settings = FakeSettings(edge),
+            client = client,
+            clockNs = clockNs,
+            haptics = haptics,
+            notifier = notifier,
+            cloud = cloud,
+            tokens = FakeTokens(),
+            saveStore = saveStore,
+            evaluationLog = log,
+        )
+        runCurrent()
+        viewModel.onExportEnabledChange(true)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        client.answer(0, 200, computedAnswer("mock-id"))
+        advanceUntilIdle()
+        if (saveStore != null) {
+            client.answer(1, 200, storedAnswer("mock-id"))
+            advanceUntilIdle()
+        }
+        return viewModel
+    }
+
+    /** Answers each request of [client] with an index from [from] until [until] as it is sent, through [answer]. */
+    private fun TestScope.answerEach(client: FakeThrowClient, from: Int, until: Int, answer: (Int, FakeThrowClient.Request) -> Unit) {
+        for (index in from until until) {
+            runCurrent()
+            answer(index, client.requests[index])
+        }
+        advanceUntilIdle()
+    }
+
+    /** Answers the throw request [index] of [client] as computed on the tier of its URL. */
+    private fun computedOnItsTier(client: FakeThrowClient, index: Int) {
+        val request = client.requests[index]
+        client.answer(index, 200, if (request.url == cloudThrows) cloudAnswer("mock-id") else computedAnswer("mock-id"))
+    }
+
+    @Test
+    fun aComparisonReplaysTheLastCaptureOnBothTiersWarmUpsFirstThenTenAlternatingPairs() = runTest {
+        val client = FakeThrowClient()
+        val log = FakeEvaluationLog()
+        val haptics = FakeHaptics()
+        val notifier = FakeNotifier()
+        val saves = FakeSaveStore()
+        val viewModel = comparingViewModel(client, log, haptics, notifier, saves)
+        val shown = viewModel.send
+        val stats = viewModel.uiState.value.stats
+        assertEquals("mock-id", viewModel.uiState.value.evaluation.comparable)
+
+        viewModel.onEvaluationLabelChange(ThrowLabel.HARD)
+        viewModel.onCompareLastThrow()
+        answerEach(client, 2, 24) { index, _ -> computedOnItsTier(client, index) }
+
+        val replays = client.requests.drop(2)
+        val pairs = (1..10).flatMap { if (it % 2 == 1) listOf(edgeThrows, cloudThrows) else listOf(cloudThrows, edgeThrows) }
+        assertEquals(listOf(edgeThrows, cloudThrows) + pairs, replays.map { it.url })
+        assertTrue(replays.all { it.method == "POST" && it.body.contentEquals(client.requests[0].body) })
+        assertEquals(replays.map { if (it.url == cloudThrows) "token-1" else null }, replays.map { it.token })
+        val run = viewModel.evaluationRun
+        assertEquals(RunKind.COMPARE, run.kind)
+        assertFalse(run.running)
+        assertEquals(List(2) { RunState.WARMUP } + List(20) { RunState.WARM }, run.rows.map { it.state })
+        assertEquals(listOf(null, null) + (1..10).flatMap { listOf(it, it) }, run.rows.map { it.pair })
+        assertEquals(replays.map { if (it.url == cloudThrows) "cloud" else "edge" }, run.rows.map { it.tier })
+        assertTrue(run.rows.all { it.operation == Operation.COMPUTE && it.label == ThrowLabel.HARD && it.outcome == Outcome.OK })
+        assertTrue(run.rows.all { it.sameFlight == true && it.mode == PowerMode.ENHANCED && it.totalMs == 5.72 })
+        assertEquals(RouteFigures(attempted = 10, succeeded = 10, medianMs = 0.0), RouteFigures.of(run.rows, Route.CLOUD))
+        assertEquals(0, run.flightsDiffering)
+        assertEquals(listOf("live", "save") + List(22) { "compute" }, log.rows.map { it.split(",")[4] })
+        assertEquals((1..24).map { "$it" }, log.rows.map { it.split(",")[11] })
+        assertTrue(log.files.values.single().none { it.contains("token-") })
+
+        assertSame(shown, viewModel.send)
+        assertEquals(stats, viewModel.uiState.value.stats)
+        assertEquals(1, haptics.results)
+        assertEquals(1, saves.puts.size)
+        assertTrue(replays.none { it.method == "PUT" })
+        assertTrue(notifier.routeNotices.isEmpty())
+        assertEquals(CapturePhase.Idle, viewModel.capture.phase)
+    }
+
+    @Test
+    fun aComparisonWritesARowForEveryRequestWithItsTimeoutOrFailureAndGoesOn() = runTest {
+        val client = FakeThrowClient()
+        var now = 0L
+        val viewModel = comparingViewModel(client, FakeEvaluationLog(), clockNs = { now })
+
+        viewModel.onCompareLastThrow()
+        answerEach(client, 1, 23) { index, _ ->
+            when (index) {
+                2 -> {
+                    now += 3_000_000_000
+                    client.fail(index, SocketTimeoutException("timeout"))
+                }
+
+                3 -> client.fail(index, ConnectException("Failed to connect"))
+                4 -> client.answer(index, 503, "Service Unavailable")
+                5 -> client.answer(index, 422, """{"error":{"kind":"unusableMotion","reason":"the phone never rested"}}""")
+                else -> computedOnItsTier(client, index)
+            }
+        }
+
+        val rows = viewModel.evaluationRun.rows
+        assertEquals(22, rows.size)
+        assertEquals(23, client.requests.size)
+        assertEquals(Outcome.TIMEOUT, rows[1].outcome)
+        assertEquals("SocketTimeoutException", rows[1].error)
+        assertEquals(3000.0, rows[1].roundTripMs, 1e-9)
+        assertNull(rows[1].httpStatus)
+        assertNull(rows[1].responseBytes)
+        assertNull(rows[1].sameFlight)
+        assertEquals(listOf(Outcome.FAILED, Outcome.FAILED, Outcome.FAILED), rows.subList(2, 5).map { it.outcome })
+        assertEquals(listOf("ConnectException", "unreadable", "unusableMotion"), rows.subList(2, 5).map { it.error })
+        assertEquals(listOf(null, 503, 422), rows.subList(2, 5).map { it.httpStatus })
+        assertTrue(rows.drop(5).all { it.outcome == Outcome.OK && it.sameFlight == true })
+        assertEquals(RouteFigures(attempted = 10, succeeded = 9, medianMs = 0.0), RouteFigures.of(rows, Route.EDGE))
+        assertEquals(RouteFigures(attempted = 10, succeeded = 8, medianMs = 0.0), RouteFigures.of(rows, Route.CLOUD))
+    }
+
+    @Test
+    fun aComparisonChecksEachFlightAgainstTheRunsFirstAndShowsHowFarApartTheyLand() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = comparingViewModel(client, FakeEvaluationLog())
+        val moved = computedAnswer("mock-id").replace("[1.0557,17.732,2.492,0.0]", "[1.0557,17.732,2.742,0.0]")
+
+        viewModel.onCompareLastThrow()
+        answerEach(client, 1, 23) { index, _ ->
+            if (index == 6) client.answer(index, 200, moved) else computedOnItsTier(client, index)
+        }
+
+        val run = viewModel.evaluationRun
+        assertEquals(listOf(5), run.rows.withIndex().filter { it.value.sameFlight == false }.map { it.index })
+        assertEquals(1, run.flightsDiffering)
+        assertEquals(0.25, run.largestGapM, 1e-9)
+    }
+
+    @Test
+    fun anIdleRunStartsOnTheCloudAndAStoppedRunKeepsItsRows() = runTest {
+        val client = FakeThrowClient()
+        val log = FakeEvaluationLog()
+        val viewModel = comparingViewModel(client, log)
+
+        viewModel.onEvaluationAfterIdleChange(true)
+        viewModel.onCompareLastThrow()
+        runCurrent()
+        assertFalse(viewModel.uiState.value.evaluation.afterIdle)
+        assertEquals(23, viewModel.evaluationRun.planned)
+        assertEquals(cloudThrows, client.requests[1].url)
+        client.answer(1, 200, cloudAnswer("mock-id"))
+        runCurrent()
+        assertEquals(edgeThrows, client.requests[2].url)
+
+        viewModel.onEvaluationStop()
+        advanceUntilIdle()
+
+        val run = viewModel.evaluationRun
+        assertFalse(run.running)
+        assertEquals(listOf(RunState.AFTER_IDLE), run.rows.map { it.state })
+        assertEquals(3, client.requests.size)
+        assertEquals(listOf("live", "compute"), log.rows.map { it.split(",")[4] })
+        assertEquals("afterIdle", log.rows[1].split(",")[10])
+        assertEquals("/mock/evaluation/evaluation-19700101T000000Z.csv", viewModel.uiState.value.evaluation.file)
+    }
+
+    @Test
+    fun aRunNeedsTheExportAComputedThrowAndNoOtherRun() = runTest {
+        val refusedClient = FakeThrowClient()
+        val refused = viewModel(
+            recorderWithSamples(), settings = FakeSettings(edge), client = refusedClient, cloud = cloud, tokens = FakeTokens(),
+            evaluationLog = FakeEvaluationLog(),
+        )
+        runCurrent()
+        refused.onExportEnabledChange(true)
+        refused.throwOnce()
+        advanceUntilIdle()
+        refusedClient.answer(0, 422, """{"error":{"kind":"unusableMotion","reason":"never still"}}""")
+        advanceUntilIdle()
+        refused.onCompareLastThrow()
+        advanceUntilIdle()
+        assertNull(refused.uiState.value.evaluation.comparable)
+        assertNull(refused.uiState.value.evaluation.run)
+        assertEquals(1, refusedClient.requests.size)
+
+        val fileClient = FakeThrowClient()
+        val fromFile = viewModel(
+            store = FakeStore().apply { newestJson = RecordingJson.encode(mockRecording(mockSensors(), emptyList())) },
+            settings = FakeSettings(edge), client = fileClient, cloud = cloud, tokens = FakeTokens(),
+        )
+        runCurrent()
+        fromFile.onExportEnabledChange(true)
+        fromFile.onSendNewestExport()
+        advanceUntilIdle()
+        val fileThrow = fileClient.requests[0].body.decodeToString().substringAfter("\"throwId\":\"").substringBefore('"')
+        fileClient.answer(0, 200, computedAnswer(fileThrow))
+        advanceUntilIdle()
+        assertEquals(fileThrow, fromFile.uiState.value.evaluation.comparable)
+        assertTrue(fileThrow.isNotEmpty())
+        fromFile.onCompareLastThrow()
+        runCurrent()
+        assertArrayEquals(fileClient.requests[0].body, fileClient.requests[1].body)
+        assertTrue(fromFile.uiState.value.evaluation.run!!.running)
+
+        val client = FakeThrowClient()
+        val viewModel = comparingViewModel(client, FakeEvaluationLog())
+        viewModel.onExportEnabledChange(false)
+        viewModel.onCompareLastThrow()
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.evaluation.run)
+        assertEquals(1, client.requests.size)
+
+        viewModel.onExportEnabledChange(true)
+        viewModel.onCompareLastThrow()
+        runCurrent()
+        viewModel.onCompareLastThrow()
+        viewModel.onTimeReads()
+        runCurrent()
+        assertEquals(1, viewModel.evaluationRun.number)
+        assertEquals(2, client.requests.size)
+    }
+
+    @Test
+    fun aRunNeedsADestinationOnBothTiers() = runTest {
+        for (withEdge in listOf(true, false)) {
+            val client = FakeThrowClient()
+            val viewModel = viewModel(
+                recorderWithSamples(),
+                settings = if (withEdge) FakeSettings(edge) else FakeSettings(initialRange = RangeSettings(route = Route.CLOUD)),
+                client = client,
+                cloud = if (withEdge) null else cloud,
+                tokens = FakeTokens(),
+                evaluationLog = FakeEvaluationLog(),
+            )
+            runCurrent()
+            viewModel.onExportEnabledChange(true)
+            viewModel.throwOnce()
+            advanceUntilIdle()
+            client.answer(0, 200, if (withEdge) computedAnswer("mock-id") else cloudAnswer("mock-id"))
+            advanceUntilIdle()
+            assertEquals("$withEdge", "mock-id", viewModel.uiState.value.evaluation.comparable)
+
+            viewModel.onCompareLastThrow()
+            advanceUntilIdle()
+
+            assertNull("$withEdge", viewModel.uiState.value.evaluation.run)
+            assertEquals("$withEdge", 1, client.requests.size)
+        }
+    }
+
+    @Test
+    fun liveAttemptsAndSavesAddRowsWhileTheExportIsOnAndARetryLinksToTheAttemptItRepeats() = runTest {
+        val client = FakeThrowClient()
+        val quick = FakeThrowClient()
+        val log = FakeEvaluationLog()
+        var now = 0L
+        val viewModel = viewModel(
+            recorderWithSamples(),
+            settings = autoSettings(),
+            client = client,
+            clockNs = { now },
+            cloud = cloud,
+            tokens = FakeTokens(),
+            saveStore = FakeSaveStore(),
+            autoEdgeClient = quick,
+            evaluationLog = log,
+        )
+        runCurrent()
+        quick.answer(0, 200, edgeHealth)
+        runCurrent()
+        viewModel.onExportEnabledChange(true)
+
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        quick.fail(1, ConnectException("Failed to connect"))
+        runCurrent()
+        now += 150_000_000
+        client.answer(0, 200, cloudAnswer("mock-id"))
+        advanceUntilIdle()
+        now += 80_000_000
+        client.answer(1, 200, storedAnswer("mock-id"))
+        advanceUntilIdle()
+
+        val rows = log.rows.map { it.split(",") }
+        assertEquals(listOf("live", "live", "save"), rows.map { it[4] })
+        assertEquals(listOf("edge", "cloud", "cloud"), rows.map { it[5] })
+        assertEquals(listOf("failed", "ok", "ok"), rows.map { it[13] })
+        assertEquals(listOf("", "1", ""), rows.map { it[12] })
+        assertEquals(listOf("ConnectException", "", ""), rows.map { it[15] })
+        assertEquals(listOf("0.000", "150.000", "80.000"), rows.map { it[16] })
+        assertEquals("cloud", rows[1][6])
+        assertEquals("%.3f".format(Locale.ROOT, (150_000_000 - MOCK_RELEASE_NS) / 1e6), rows[1][17])
+        assertEquals(listOf("", "200", "200"), rows.map { it[14] })
+
+        viewModel.onExportEnabledChange(false)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        assertEquals(3, log.rows.size)
+    }
+
+    @Test
+    fun timingReadsReadsEachSavedThrowThroughThePcAndFromTheCloudInAlternatingOrder() = runTest {
+        val client = FakeThrowClient()
+        val log = FakeEvaluationLog()
+        var throws = 0
+        val viewModel = viewModel(
+            recorderWithSamples(),
+            settings = FakeSettings(edge),
+            client = client,
+            newRecordingId = { "mock-id-${++throws}" },
+            cloud = cloud,
+            tokens = FakeTokens(),
+            saveStore = FakeSaveStore(),
+            evaluationLog = log,
+        )
+        runCurrent()
+        viewModel.onExportEnabledChange(true)
+        for (index in 1..2) {
+            viewModel.throwOnce()
+            advanceUntilIdle()
+            client.answer(client.requests.size - 1, 200, computedAnswer("mock-id-$index"))
+            advanceUntilIdle()
+            client.answer(client.requests.size - 1, 200, storedAnswer("mock-id-$index"))
+            advanceUntilIdle()
+        }
+        val before = client.requests.size
+        val stored = { id: String ->
+            ResultsApi.saveBody(id, "session-1", PowerMode.ENHANCED, SaveClient("1.0", Route.EDGE, 40.0, 500.0, 64000, 3700), computedAnswer(id))
+        }
+
+        viewModel.onTimeReads()
+        answerEach(client, before, before + 4) { index, request ->
+            if (index == before + 3) {
+                client.fail(index, SocketTimeoutException("timeout"))
+            } else {
+                client.answer(index, 200, stored(request.url.substringAfterLast('/')))
+            }
+        }
+
+        val reads = client.requests.drop(before)
+        assertEquals(
+            listOf(
+                "http://10.0.2.2:8000/v1/results/mock-id-1",
+                "https://disclab-api.example.run.app/v1/results/mock-id-1",
+                "https://disclab-api.example.run.app/v1/results/mock-id-2",
+                "http://10.0.2.2:8000/v1/results/mock-id-2",
+            ),
+            reads.map { it.url },
+        )
+        assertTrue(reads.all { it.method == "GET" && it.token == "token-1" })
+        val run = viewModel.evaluationRun
+        assertEquals(RunKind.READS, run.kind)
+        assertEquals(4, run.planned)
+        assertEquals(listOf(1, 1, 2, 2), run.rows.map { it.pair })
+        assertEquals(listOf(1, 2, 1, 2), run.rows.map { it.order })
+        assertEquals(listOf(Outcome.OK, Outcome.OK, Outcome.OK, Outcome.TIMEOUT), run.rows.map { it.outcome })
+        assertTrue(run.rows.all { it.operation == Operation.READ && it.requestBytes == 0 && it.state == null })
+        assertEquals(RouteFigures(attempted = 2, succeeded = 1, medianMs = 0.0), RouteFigures.of(run.rows, Route.EDGE))
+        assertEquals(listOf("live", "save", "live", "save", "read", "read", "read", "read"), log.rows.map { it.split(",")[4] })
+        assertEquals(null, viewModel.uiState.value.playback)
+    }
+
+    /** The wind in the body of the mock client's request; null in calm air. */
+    private val FakeThrowClient.Request.wind get() = Json.parseToJsonElement(body.decodeToString()).jsonObject["wind"]
+
+    @Test
+    fun aThrowFreezesTheSessionsWindWhileItIsOn() = runTest {
+        val client = FakeThrowClient()
+        val windSource = FakeWindSource()
+        var throws = 0
+        val viewModel = viewModel(
+            recorderWithSamples(), settings = FakeSettings(edge), client = client, newRecordingId = { "mock-id-${++throws}" }, windSource = windSource,
+        )
+        runCurrent()
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        assertNull(client.requests[0].wind)
+        assertEquals(0, windSource.lookups)
+
+        viewModel.onWindChange(true)
+        runCurrent()
+        assertEquals(Wind(4.2, 315.0), viewModel.uiState.value.wind.inForce)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        assertEquals(Json.parseToJsonElement("""{"speedMps":4.2,"fromDeg":315.0}"""), client.requests[1].wind)
+
+        client.fail(1, SocketTimeoutException("timeout"))
+        advanceUntilIdle()
+        viewModel.onWindChange(false)
+        viewModel.onSendAgain()
+        runCurrent()
+        assertArrayEquals(client.requests[1].body, client.requests[2].body)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        assertNull(client.requests[3].wind)
+        viewModel.onWindChange(true)
+        runCurrent()
+        assertEquals(WindState(on = true, wind = Wind(4.2, 315.0)), viewModel.uiState.value.wind)
+        assertEquals(1, windSource.lookups)
+
+        viewModel.onWindRaise(10.0)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        assertEquals(Json.parseToJsonElement("""{"speedMps":10.0,"fromDeg":315.0,"measuredMps":4.2}"""), client.requests[4].wind)
+        viewModel.onWindRaise(null)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        assertEquals(Json.parseToJsonElement("""{"speedMps":4.2,"fromDeg":315.0}"""), client.requests[5].wind)
+    }
+
+    @Test
+    fun anExportSentAgainFliesInTheWindAndACalmReasonShows() = runTest {
+        val client = FakeThrowClient()
+        val windSource = FakeWindSource(WindResult.None(NoWind.NO_FIX))
+        val viewModel = viewModel(
+            store = FakeStore().apply { newestJson = RecordingJson.encode(mockRecording(mockSensors(), emptyList())) },
+            settings = FakeSettings(edge), client = client, windSource = windSource,
+        )
+        runCurrent()
+        viewModel.onExportEnabledChange(true)
+        viewModel.onWindChange(true)
+        runCurrent()
+        assertEquals(WindState(reason = NoWind.NO_FIX), viewModel.uiState.value.wind)
+        viewModel.onSendNewestExport()
+        advanceUntilIdle()
+        assertNull(client.requests[0].wind)
+
+        windSource.result = WindResult.Found(Wind(7.0, 90.0))
+        viewModel.onWindChange(true)
+        runCurrent()
+        viewModel.onSendNewestExport()
+        advanceUntilIdle()
+        assertEquals(Json.parseToJsonElement("""{"speedMps":7.0,"fromDeg":90.0}"""), client.requests[1].wind)
+
+        viewModel.onWindRefused()
+        runCurrent()
+        assertEquals(WindState(wind = Wind(7.0, 90.0), reason = NoWind.REFUSED), viewModel.uiState.value.wind)
+    }
+
+    /** The body of the mock client's request as JSON. */
+    private val FakeThrowClient.Request.json get() = Json.parseToJsonElement(body.decodeToString()).jsonObject
+
+    private val MainViewModel.round get() = checkNotNull(uiState.value.hole.round)
+
+    /** Returns the answer to the throw [throwId] whose disc rises straight to 5 m above ([xM], [yM]) and drops to the ground there. */
+    private fun landedAnswer(throwId: String, xM: Double, yM: Double) = computedAnswer(throwId)
+        .replace("[0.5,8.4,1.2,1.9],[1.0557,17.732,2.492,0.0]", "[1.0,$xM,$yM,5.0],[1.5,$xM,$yM,0.0]")
+
+    /** Returns the launch of a request from the lie ([xM], [yM]) with the heading [headingDeg]. */
+    private fun launch(xM: Double, yM: Double, headingDeg: Double) =
+        Json.parseToJsonElement("""{"teeM":[$xM,$yM],"forwardHeadingDeg":$headingDeg,"releaseHeightM":1.0}""")
+
+    /** Returns a view model that plays the hole on the forced edge route, whose throws are "t-1", "t-2", and so on, and whose rounds "round-1", and so on. */
+    private fun TestScope.holeViewModel(
+        client: FakeThrowClient,
+        tokens: FakeTokens? = null,
+        saveStore: FakeSaveStore? = null,
+        store: FakeStore = FakeStore(),
+        notifier: FakeNotifier = FakeNotifier(),
+        notifications: Boolean = true,
+    ): MainViewModel {
+        var throws = 0
+        var rounds = 0
+        val viewModel = viewModel(
+            recorderWithSamples(), store = store, settings = FakeSettings(edge, RangeSettings(route = Route.EDGE, notifications = notifications)),
+            client = client, newRecordingId = { "t-${++throws}" }, notifier = notifier, cloud = cloud, tokens = tokens, saveStore = saveStore,
+            newRoundId = { "round-${++rounds}" },
+        )
+        runCurrent()
+        viewModel.onPlayHole(true)
+        return viewModel
+    }
+
+    @Test
+    fun onTheHoleEachThrowGoesFromItsLieTowardTheBasketWithTheSuggestedPower() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = holeViewModel(client)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        assertEquals(launch(0.0, 0.0, 0.0), client.requests[0].json["launch"])
+        assertEquals(Json.parseToJsonElement("[[2.0,15.0],[3.0,19.0],[4.5,22.0],[6.0,24.0]]"), client.requests[0].json["power"]!!.jsonObject["knots"])
+
+        client.answer(0, 200, landedAnswer("t-1", 40.0, 15.0))
+        advanceUntilIdle()
+        assertEquals(GroundPoint(40.0, 15.0), viewModel.round.lieM)
+        assertEquals(PowerMode.APPROACH, viewModel.uiState.value.hole.power)
+
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        assertEquals(launch(40.0, 15.0, -45.0), client.requests[1].json["launch"])
+        assertEquals(Json.parseToJsonElement("[[0.0,0.0],[6.0,15.0]]"), client.requests[1].json["power"]!!.jsonObject["knots"])
+    }
+
+    @Test
+    fun anAcceptedThrowOnTheHoleScoresOnceAndIsSavedWithItsScoreAndNotInTheRangesStatistics() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = holeViewModel(client, FakeTokens(), FakeSaveStore())
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        client.answer(0, 200, landedAnswer("t-1", 50.0, 31.0))
+        advanceUntilIdle()
+
+        val played = (viewModel.send as SendState.Computed).hole
+        assertEquals(viewModel.round.last, played)
+        assertEquals(2, viewModel.round.strokes)
+        assertEquals(ModeStats(), viewModel.uiState.value.stats.of(PowerMode.ENHANCED))
+        val save = client.requests[1]
+        assertEquals("PUT", save.method)
+        assertEquals("hole", save.json["mode"]!!.jsonPrimitive.content)
+        assertEquals(
+            Json.parseToJsonElement(
+                """{"roundId":"round-1","holeId":"flat-55","holeVersion":1,"throwNumber":1,"lieBeforeM":[0.0,0.0],"lieAfterM":[0.0,0.0],
+                "penalty":true,"tapIn":false,"hitTimeS":null,"completed":false,"strokes":2,"par":3}""",
+            ),
+            save.json["hole"],
+        )
+
+        viewModel.onPlaybackOpen()
+        assertEquals(played, viewModel.uiState.value.playback!!.hole)
+        viewModel.onPlaybackClose()
+        viewModel.onPlaybackOpen()
+        advanceUntilIdle()
+        assertEquals(2, viewModel.round.strokes)
+        assertEquals(2, client.requests.size)
+    }
+
+    @Test
+    fun cancelledRefusedAndFailedThrowsLeaveTheRoundAloneAndARetryScoresOnce() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = holeViewModel(client)
+        val start = viewModel.round
+        viewModel.onArm()
+        viewModel.onThrowKey(ThrowKey.Down(MOCK_PRESS_MS, repeatCount = 0))
+        viewModel.onInterrupted(CancelReason.APP_PAUSED)
+        advanceUntilIdle()
+        assertEquals(0, client.requests.size)
+        assertSame(start, viewModel.round)
+
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        client.answer(0, 422, """{"apiVersion":1,"throwId":"t-1","error":{"kind":"tooSmall","reason":"too gentle"}}""")
+        advanceUntilIdle()
+        assertTrue(viewModel.send is SendState.Refused)
+        assertSame(start, viewModel.round)
+
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        client.fail(1, SocketTimeoutException("timeout"))
+        advanceUntilIdle()
+        assertSame(start, viewModel.round)
+        viewModel.onSendAgain()
+        runCurrent()
+        assertArrayEquals(client.requests[1].body, client.requests[2].body)
+        client.answer(2, 200, landedAnswer("t-2", 40.0, 0.0))
+        advanceUntilIdle()
+        assertEquals(listOf("t-2"), viewModel.round.throws.keys.toList())
+        assertEquals(1, viewModel.round.strokes)
+    }
+
+    @Test
+    fun anExportSentTwiceCountsOnceInTheRound() = runTest {
+        val client = FakeThrowClient()
+        val store = FakeStore().apply { newestJson = RecordingJson.encode(mockRecording(mockSensors(), emptyList()).copy(recordingId = "file-id")) }
+        val viewModel = holeViewModel(client, store = store)
+        viewModel.onExportEnabledChange(true)
+
+        for (index in 0..1) {
+            viewModel.onSendNewestExport()
+            advanceUntilIdle()
+            client.answer(index, 200, landedAnswer("file-id", 40.0, 0.0))
+            advanceUntilIdle()
+            assertEquals(1, viewModel.round.strokes)
+        }
+
+        assertEquals(launch(40.0, 0.0, 0.0), client.requests[1].json["launch"])
+        assertNull((viewModel.send as SendState.Computed).hole)
+    }
+
+    @Test
+    fun theChosenPowerIsFrozenInTheRequestAndLastsUntilAThrowIsAccepted() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = holeViewModel(client)
+        viewModel.onHolePowerChange(PowerMode.APPROACH)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        client.answer(0, 422, """{"apiVersion":1,"throwId":"t-1","error":{"kind":"tooSmall","reason":"too gentle"}}""")
+        advanceUntilIdle()
+        assertEquals(PowerMode.APPROACH, viewModel.uiState.value.hole.power)
+
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        viewModel.onThrowKey(ThrowKey.Down(5_000, repeatCount = 0))
+        viewModel.onHolePowerChange(PowerMode.REALISTIC)
+        assertEquals(PowerMode.APPROACH, viewModel.uiState.value.hole.power)
+        assertEquals(Json.parseToJsonElement("[[0.0,0.0],[6.0,15.0]]"), client.requests[1].json["power"]!!.jsonObject["knots"])
+        client.answer(1, 200, landedAnswer("t-2", 20.0, 0.0))
+        runCurrent()
+        assertEquals(PowerMode.APPROACH, (viewModel.send as SendState.Computed).mode)
+        assertEquals(PowerMode.ENHANCED, viewModel.uiState.value.hole.power)
+    }
+
+    @Test
+    fun afterTheHoleIsCompleteFinishDisarmsAndTheNextThrowStartsANewRound() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = holeViewModel(client)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        client.answer(0, 200, landedAnswer("t-1", 55.2, 0.0))
+        advanceUntilIdle()
+        assertTrue(viewModel.round.completed)
+        assertEquals(1, viewModel.round.strokes)
+
+        viewModel.onPlaybackOpen()
+        viewModel.onFinish()
+        assertNull(viewModel.uiState.value.playback)
+        assertEquals(CapturePhase.Idle, viewModel.capture.phase)
+        assertEquals("round-1", viewModel.round.id)
+
+        viewModel.onArm()
+        assertEquals("round-2", viewModel.round.id)
+        assertEquals(Hole.FLAT_55.teeM, viewModel.round.lieM)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        client.answer(1, 200, landedAnswer("t-2", 55.2, 0.0))
+        advanceUntilIdle()
+
+        // The capture is still armed after a complete round, and its next throw opens a new one too.
+        viewModel.onThrowKey(ThrowKey.Down(MOCK_PRESS_MS, repeatCount = 0))
+        viewModel.onThrowKey(ThrowKey.Up(MOCK_RELEASE_MS, canceled = false))
+        advanceUntilIdle()
+        assertEquals("round-3", viewModel.round.id)
+        assertEquals(launch(0.0, 0.0, 0.0), client.requests[2].json["launch"])
+    }
+
+    @Test
+    fun aFinishedHoleIsNotifiedOnceWithItsScoreAndNotWithTheSwitchOff() = runTest {
+        for (notifications in listOf(true, false)) {
+            val client = FakeThrowClient()
+            val notifier = FakeNotifier()
+            val viewModel = holeViewModel(client, notifier = notifier, notifications = notifications)
+            viewModel.throwOnce()
+            advanceUntilIdle()
+            client.answer(0, 200, landedAnswer("t-1", 50.0, 31.0))
+            advanceUntilIdle()
+            assertEquals(emptyList<Pair<Int, Int>>(), notifier.finishedHoles)
+
+            // Dropping into the basket finishes the hole after the penalty with 3 strokes.
+            viewModel.throwOnce()
+            advanceUntilIdle()
+            client.answer(1, 200, landedAnswer("t-2", 55.2, 0.0))
+            advanceUntilIdle()
+            viewModel.onPlaybackOpen()
+            viewModel.onRoundPlay()
+            viewModel.onRoundPlaybackClose()
+            advanceUntilIdle()
+
+            assertEquals(if (notifications) listOf(3 to 3) else emptyList(), notifier.finishedHoles)
+        }
+    }
+
+    @Test
+    fun aCompleteRoundPlaysThrowByThrowAndSendsSavesAndCountsNothing() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = holeViewModel(client)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        client.answer(0, 200, landedAnswer("t-1", 50.0, 31.0))
+        advanceUntilIdle()
+        viewModel.onRoundPlay()
+        assertNull(viewModel.uiState.value.roundPlayback)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        client.answer(1, 200, landedAnswer("t-2", 55.2, 0.0))
+        advanceUntilIdle()
+        val round = viewModel.round
+        viewModel.onPlaybackOpen()
+
+        viewModel.onRoundPlay()
+
+        val playback = viewModel.uiState.value.roundPlayback!!
+        assertEquals(listOf("t-1", "t-2"), playback.throws.map { it.throwId })
+        assertEquals(round.throws.values.toList(), playback.throws.map { it.hole })
+        assertEquals(listOf(true, false), playback.throws.map { it.hole!!.penalty })
+        assertNull(playback.readMs)
+        assertNull(viewModel.uiState.value.playback)
+        assertEquals(CapturePhase.Idle, viewModel.capture.phase)
+        assertFalse(viewModel.onThrowKey(ThrowKey.Down(5_000, repeatCount = 0)))
+
+        viewModel.onRoundPlaybackClose()
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.roundPlayback)
+        assertSame(round, viewModel.round)
+        assertEquals(2, client.requests.size)
+        viewModel.onNewRound()
+        assertEquals(emptyList<SendState.Computed>(), viewModel.uiState.value.roundThrows)
+        viewModel.onRoundPlay()
+        assertNull(viewModel.uiState.value.roundPlayback)
+    }
+
+    /** Returns the stored save of the mock throw [throwId], the throw [number] of the round "old-round". */
+    private fun savedOnHole(throwId: String, number: Int) = ResultsApi.saveBody(
+        throwId, "s", PowerMode.APPROACH, SaveClient("0.5.0", Route.CLOUD, 120.5, 900.0, 47000, 2100), computedAnswer(throwId),
+        HoleThrow(
+            "old-round", Hole.FLAT_55, number, GroundPoint(0.0, 0.0), GroundPoint(17.732, 2.492),
+            penalty = false, tapIn = false, hitTimeS = null, completed = false, strokes = number,
+        ),
+    )
+
+    /** Returns the list answer of the round "old-round" with the mock throws "old-2" and "old-1", the newest first. */
+    private val savedRoundList = listOf(2, 1).joinToString(",", """{"apiVersion":1,"results":[""", "]}") {
+        """{"throwId":"old-$it","sessionId":"s","mode":"hole","powerMode":"approach","tier":"edge","distanceM":17.9,"flightTimeS":1.06,""" +
+            """"createdAt":"2026-12-16T18:42:25.390Z","hole":{"roundId":"old-round","throwNumber":$it,"strokes":$it,"par":3,"completed":false}}"""
+    }
+
+    @Test
+    fun aSavedRoundIsReadThrowByThrowInItsOrderAndPlayed() = runTest {
+        var now = 0L
+        val client = FakeThrowClient()
+        val saves = FakeSaveStore()
+        val viewModel = viewModel(settings = FakeSettings(edge), client = client, clockNs = { now }, cloud = cloud, tokens = FakeTokens(), saveStore = saves)
+        runCurrent()
+        viewModel.onSavedOpen()
+        runCurrent()
+        client.answer(0, 200, savedRoundList)
+        runCurrent()
+
+        viewModel.onSavedRoundOpen("another-round")
+        runCurrent()
+        assertEquals(1, client.requests.size)
+        viewModel.onSavedRoundOpen("old-round")
+        for (number in 1..2) {
+            runCurrent()
+            assertEquals("old-round", viewModel.uiState.value.saved!!.reading)
+            assertEquals(number + 1, client.requests.size)
+            assertEquals("http://10.0.2.2:8000/v1/results/old-$number", client.requests[number].url)
+            now += 40_000_000
+            client.answer(number, 200, savedOnHole("old-$number", number))
+        }
+        advanceUntilIdle()
+
+        val playback = viewModel.uiState.value.roundPlayback!!
+        assertEquals(listOf("old-1", "old-2"), playback.throws.map { it.throwId })
+        assertEquals(listOf(1, 2), playback.throws.map { it.hole!!.number })
+        assertEquals(80.0, playback.readMs!!, 1e-9)
+        assertNull(viewModel.uiState.value.saved!!.reading)
+        assertNull(viewModel.uiState.value.hole.round)
+        assertTrue(saves.puts.isEmpty())
+        assertEquals(3, client.requests.size)
+
+        viewModel.onRoundPlaybackClose()
+        assertNotNull(viewModel.uiState.value.saved)
+    }
+
+    @Test
+    fun aSavedRoundWithAThrowThatCantBeReadShowsWhyAndOpensNothing() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = viewModel(settings = FakeSettings(edge), client = client, cloud = cloud, tokens = FakeTokens())
+        runCurrent()
+        viewModel.onSavedOpen()
+        runCurrent()
+        client.answer(0, 200, savedRoundList)
+        runCurrent()
+        viewModel.onSavedRoundOpen("old-round")
+        runCurrent()
+        client.answer(1, 200, savedOnHole("old-1", 1))
+        runCurrent()
+        client.fail(2, SocketTimeoutException("timeout"))
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.roundPlayback)
+        assertNull(viewModel.uiState.value.saved!!.reading)
+        assertEquals(SavedFailure("SocketTimeoutException: timeout", canLoadAgain = true), viewModel.uiState.value.saved!!.readFailure)
+    }
+
+    @Test
+    fun aNewRoundAbandonsAThrowThatIsNotComputed() = runTest {
+        val client = FakeThrowClient()
+        val saves = FakeSaveStore()
+        val viewModel = holeViewModel(client, FakeTokens(), saves)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+
+        viewModel.onNewRound()
+        client.answer(0, 200, landedAnswer("t-1", 40.0, 0.0))
+        advanceUntilIdle()
+
+        assertNull(viewModel.send)
+        assertEquals("round-2", viewModel.round.id)
+        assertEquals(0, viewModel.round.strokes)
+        assertTrue(saves.puts.isEmpty())
+        viewModel.onSendAgain()
+        runCurrent()
+        assertEquals(1, client.requests.size)
+    }
+
+    @Test
+    fun theRangeAndTheHoleKeepTheirOwnThrows() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = holeViewModel(client)
+        viewModel.throwOnce()
+        viewModel.onPlayHole(false)
+        assertTrue(viewModel.uiState.value.hole.playing)
+        advanceUntilIdle()
+        client.answer(0, 200, landedAnswer("t-1", 40.0, 0.0))
+        advanceUntilIdle()
+        val round = viewModel.round
+
+        viewModel.onPlayHole(false)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        assertEquals(launch(0.0, 0.0, 0.0), client.requests[1].json["launch"])
+        client.answer(1, 200, computedAnswer("t-2"))
+        advanceUntilIdle()
+        assertNull((viewModel.send as SendState.Computed).hole)
+        assertEquals(1, viewModel.uiState.value.stats.of(PowerMode.ENHANCED).attempts)
+        assertSame(round, viewModel.round)
+        assertEquals(listOf("t-1"), viewModel.uiState.value.roundThrows.map { it.throwId })
+
+        viewModel.onPlayHole(true)
+        viewModel.throwOnce()
+        advanceUntilIdle()
+        assertEquals(launch(40.0, 0.0, 0.0), client.requests[2].json["launch"])
+    }
+
+    @Test
+    fun aSavedThrowOnTheHolePlaysWithItsStopAndScoreAndLeavesTheRoundAlone() = runTest {
+        val client = FakeThrowClient()
+        val viewModel = holeViewModel(client, FakeTokens(), FakeSaveStore())
+        val round = viewModel.round
+        val hit = HoleThrow(
+            "old-round", Hole.FLAT_55, 2, GroundPoint(41.2, -3.5), GroundPoint(55.0, 0.0),
+            penalty = false, tapIn = false, hitTimeS = 0.9, completed = true, strokes = 2,
+        )
+        viewModel.onSavedOpen()
+        runCurrent()
+        client.answer(0, 200, savedList("old-id"))
+        runCurrent()
+        viewModel.onSavedThrowOpen("old-id")
+        runCurrent()
+        val figures = SaveClient("0.5.0", Route.CLOUD, 120.5, 900.0, 47000, 2100)
+        client.answer(1, 200, ResultsApi.saveBody("old-id", "s", PowerMode.APPROACH, figures, computedAnswer("old-id"), hit))
+        advanceUntilIdle()
+
+        assertEquals(hit, viewModel.uiState.value.playback!!.hole)
+        assertEquals(PowerMode.APPROACH, viewModel.uiState.value.playback!!.mode)
+        assertSame(round, viewModel.round)
+        assertEquals(2, client.requests.size)
     }
 }

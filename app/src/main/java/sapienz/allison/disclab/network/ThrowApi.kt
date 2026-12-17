@@ -9,11 +9,12 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
+import sapienz.allison.disclab.wind.Wind
 import java.io.IOException
 
 /**
- * Version [VERSION] of the throw API: the request body of a throw on the driving range and the
- * decoding of its answer. Speeds are in m/s, angles in degrees and durations in ms.
+ * Version [VERSION] of the throw API: the request body of a throw on the driving range or a hole and
+ * the decoding of its answer. Speeds are in m/s, angles in degrees and durations in ms.
  */
 object ThrowApi {
     /** Version of the API. */
@@ -21,6 +22,12 @@ object ThrowApi {
 
     /** Path of the throw endpoint. */
     const val PATH = "/v1/throws"
+
+    /** Path of the health route, which answers without a token. */
+    const val HEALTH_PATH = "/v1/health"
+
+    /** The tier in the health answer of an edge PC. */
+    const val EDGE_TIER = "edge"
 
     /** Where the effective release lies, as a fraction of the way from the swing's speed peak to the key-up: the peak. */
     const val ALPHA = 0.0
@@ -30,6 +37,12 @@ object ThrowApi {
 
     /** The Realistic knots: the identity, so the disc's release speed is the phone's peak speed up to 50 m/s. */
     val REALISTIC_KNOTS = listOf(0.0 to 0.0, 50.0 to 50.0)
+
+    /** The Approach knots: 2.5 times the phone's peak speed, up to 15 m/s. */
+    val APPROACH_KNOTS = listOf(0.0 to 0.0, 6.0 to 15.0)
+
+    /** The range's tee, which is the origin of the course's frame. */
+    private val ORIGIN = GroundPoint(0.0, 0.0)
 
     /** The disc's launch angle as a fraction of the phone's. */
     const val LAUNCH_SCALE = 0.4
@@ -57,10 +70,19 @@ object ThrowApi {
     /**
      * Returns the request body of the throw [throwId] with the recording's JSON text
      * [recordingJson] copied verbatim, [ALPHA], the angle mapping ([LAUNCH_SCALE], [LAUNCH_LIMITS_DEG]
-     * and [BANK_SCALE]), the knots of the power mode [mode] and the range's launch: the tee at the
-     * origin, the forward heading 0 and [RELEASE_HEIGHT_M].
+     * and [BANK_SCALE]), the knots of the power mode [mode], the launch and the [wind], left out in
+     * calm air. The disc is released [RELEASE_HEIGHT_M] above [fromM], and the aim stands for the
+     * heading [headingDeg] in degrees, counterclockwise from the x axis; on the range they are the
+     * origin and 0.
      */
-    fun requestBody(throwId: String, recordingJson: String, mode: PowerMode): String {
+    fun requestBody(
+        throwId: String,
+        recordingJson: String,
+        mode: PowerMode,
+        wind: Wind? = null,
+        fromM: GroundPoint = ORIGIN,
+        headingDeg: Double = 0.0,
+    ): String {
         val knots = mode.knots.joinToString(",") { (peak, virtual) -> "[$peak,$virtual]" }
         return buildString(recordingJson.length + 256) {
             append("{\"throwId\":").append(JsonPrimitive(throwId))
@@ -70,9 +92,20 @@ object ThrowApi {
             append(",\"launchLimitsDeg\":[").append(LAUNCH_LIMITS_DEG.first).append(',').append(LAUNCH_LIMITS_DEG.second)
             append("],\"bankScale\":").append(BANK_SCALE).append('}')
             append(",\"power\":{\"knots\":[").append(knots).append("]}")
-            append(",\"launch\":{\"teeM\":[0.0,0.0],\"forwardHeadingDeg\":0.0,\"releaseHeightM\":")
-            append(RELEASE_HEIGHT_M).append("}}")
+            append(",\"launch\":{\"teeM\":[").append(fromM.xM).append(',').append(fromM.yM)
+            append("],\"forwardHeadingDeg\":").append(headingDeg)
+            append(",\"releaseHeightM\":").append(RELEASE_HEIGHT_M).append('}')
+            if (wind != null) append(",\"wind\":").append(answerJson.encodeToString(Wind.serializer(), wind))
+            append('}')
         }
+    }
+
+    /** Returns true when the HTTP status [status] and the body [body] are an edge PC's health answer of version [VERSION]. */
+    fun isEdgeHealth(status: Int, body: String): Boolean = try {
+        status == 200 && answerJson.decodeFromString(HealthAnswer.serializer(), body)
+            .let { it.apiVersion == VERSION && it.tier == EDGE_TIER }
+    } catch (_: IllegalArgumentException) {
+        false
     }
 
     /** Returns the answer with the HTTP status [status] and the body [body] to the request of the throw [throwId]. */
@@ -100,6 +133,9 @@ enum class PowerMode(val knots: List<Pair<Double, Double>>) {
 
     /** The peak speed as it is, through [ThrowApi.REALISTIC_KNOTS]. */
     REALISTIC(ThrowApi.REALISTIC_KNOTS),
+
+    /** The peak speed amplified less, through [ThrowApi.APPROACH_KNOTS], for the short throws on a hole. */
+    APPROACH(ThrowApi.APPROACH_KNOTS),
 }
 
 /** A decoded answer of the throw API. */
@@ -166,11 +202,41 @@ data class FlightResult(
     val maxHeightM: Double,
     /** The trajectory from the release to the landing, in time order. */
     val samples: List<FlightSample>,
+    /** The wind that the disc flew in; null in calm air. */
+    val wind: Wind? = null,
+    /** The same throw without its wind; null in calm air. */
+    val calm: CalmFlight? = null,
+    /** Time in ms between two points of [calm]'s path. */
+    val sampleIntervalMs: Int = 20,
 ) {
     init {
         require(samples.isNotEmpty()) { "the flight has no samples" }
         require(samples.zipWithNext().all { (a, b) -> a.timeS <= b.timeS }) { "the flight's sample times decrease" }
     }
+}
+
+/** A throw's flight without its wind: its distance [distanceM] in m and its path [pathM] over the ground, from the release to the landing. */
+@Serializable
+data class CalmFlight(val distanceM: Double, val pathM: List<GroundPoint>)
+
+/** A point [xM], [yM] on the ground in m in the course's frame. */
+@Serializable(with = GroundPointSerializer::class)
+data class GroundPoint(val xM: Double, val yM: Double)
+
+/** Reads and writes a [GroundPoint] as the JSON array [x, y]. */
+object GroundPointSerializer : KSerializer<GroundPoint> {
+    private val values = ListSerializer(Double.serializer())
+
+    override val descriptor: SerialDescriptor = SerialDescriptor("GroundPoint", values.descriptor)
+
+    override fun deserialize(decoder: Decoder): GroundPoint {
+        val point = decoder.decodeSerializableValue(values)
+        require(point.size == 2) { "a ground point has 2 values, not ${point.size}" }
+        return GroundPoint(point[0], point[1])
+    }
+
+    override fun serialize(encoder: Encoder, value: GroundPoint) =
+        encoder.encodeSerializableValue(values, listOf(value.xM, value.yM))
 }
 
 /**
@@ -225,10 +291,17 @@ fun interface ThrowClient {
     suspend fun post(url: String, body: ByteArray, token: String?): HttpReply = send("POST", url, body, token)
 }
 
+/** The health answer of a server: its API version and its tier. */
+@Serializable
+private class HealthAnswer(val apiVersion: Int, val tier: String)
+
 /** The edge PC's [host] and [port]. */
 data class EdgeAddress(val host: String, val port: Int) {
     /** URL of the throw endpoint. */
     val throwsUrl: String get() = "$baseUrl${ThrowApi.PATH}"
+
+    /** URL of the health route. */
+    val healthUrl: String get() = "$baseUrl${ThrowApi.HEALTH_PATH}"
 
     /** URL of the server, "http://host:port". */
     val baseUrl: String get() = "http://$host:$port"

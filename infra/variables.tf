@@ -15,6 +15,12 @@ variable "image_tag" {
   default     = ""
 }
 
+variable "load_balancer" {
+  description = "Whether an external HTTPS load balancer stands in front of the service. It costs about 0.60 USD a day while it exists."
+  type        = bool
+  default     = false
+}
+
 variable "max_instances" {
   description = "The most instances the service runs at once."
   type        = number

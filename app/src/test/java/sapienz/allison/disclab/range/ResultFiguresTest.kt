@@ -1,17 +1,26 @@
 package sapienz.allison.disclab.range
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
+import sapienz.allison.disclab.network.CalmFlight
 import sapienz.allison.disclab.network.FlightResult
 import sapienz.allison.disclab.network.FlightSample
 import sapienz.allison.disclab.network.ReleaseResult
 import sapienz.allison.disclab.network.ServerTimings
 import sapienz.allison.disclab.network.ThrowResult
+import sapienz.allison.disclab.wind.Wind
 
 /** Tests [ResultFigures] on mock computed throws. */
 class ResultFiguresTest {
     /** Returns the figures of a mock computed throw with the given direction against the aim and banks in degrees. */
-    private fun figures(directionDeg: Double = 8.0, phoneBankDeg: Double = -21.5, discBankDeg: Double = -10.75) =
+    private fun figures(
+        directionDeg: Double = 8.0,
+        phoneBankDeg: Double = -21.5,
+        discBankDeg: Double = -10.75,
+        wind: Wind? = null,
+        calm: CalmFlight? = null,
+    ) =
         ResultFigures.of(
             ThrowResult(
                 apiVersion = 1,
@@ -33,6 +42,8 @@ class ResultFiguresTest {
                     flightTimeS = 3.1,
                     maxHeightM = 4.2,
                     samples = listOf(FlightSample(0.0, 0.0, 0.0, 1.0), FlightSample(3.1, 48.1, 2.5, 0.0)),
+                    wind = wind,
+                    calm = calm,
                 ),
                 timings = ServerTimings(motionMs = 3.7, flightMs = 0.8, totalMs = 5.7),
             ),
@@ -78,5 +89,15 @@ class ResultFiguresTest {
 
         assertEquals(Tilt.FLAT, figures(discBankDeg = 0.04).discBank.tilt)
         assertEquals(Tilt.FLAT, figures(discBankDeg = -0.04).discBank.tilt)
+    }
+
+    @Test
+    fun aWindyThrowHasItsWindAndItsDistanceWithoutIt() {
+        val windy = figures(wind = Wind(4.2, 315.0), calm = CalmFlight(45.1, emptyList()))
+
+        assertEquals(Wind(4.2, 315.0), windy.wind)
+        assertEquals(45.1, windy.calmDistanceM!!, 0.0)
+        assertNull(figures().wind)
+        assertNull(figures().calmDistanceM)
     }
 }

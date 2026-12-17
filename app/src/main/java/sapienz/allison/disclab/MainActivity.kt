@@ -38,9 +38,13 @@ import sapienz.allison.disclab.capture.CancelReason
 import sapienz.allison.disclab.capture.CapturePhase
 import sapienz.allison.disclab.capture.DeviceInfo
 import sapienz.allison.disclab.capture.FileRecordingStore
+import sapienz.allison.disclab.capture.ReadingsScreen
 import sapienz.allison.disclab.capture.SensorRecorder
 import sapienz.allison.disclab.capture.ThrowKey
+import sapienz.allison.disclab.evaluation.FileEvaluationLog
 import sapienz.allison.disclab.haptics.VibratorHaptics
+import sapienz.allison.disclab.hole.RoundPlaybackScreen
+import sapienz.allison.disclab.notices.AndroidNotifier
 import sapienz.allison.disclab.network.Authenticator
 import sapienz.allison.disclab.network.CloudConfig
 import sapienz.allison.disclab.network.FileSessionStore
@@ -49,23 +53,29 @@ import sapienz.allison.disclab.network.OkHttpThrowClient
 import sapienz.allison.disclab.saves.FileSaveStore
 import sapienz.allison.disclab.saves.SavedThrowsScreen
 import sapienz.allison.disclab.range.PlaybackScreen
+import sapienz.allison.disclab.settings.Connection
+import sapienz.allison.disclab.settings.DeveloperTools
 import sapienz.allison.disclab.settings.PreferencesSettingsStore
 import sapienz.allison.disclab.settings.SettingsScreen
 import sapienz.allison.disclab.settings.settingsDataStore
 import sapienz.allison.disclab.ui.theme.DiscLabTheme
+import sapienz.allison.disclab.wind.AndroidLocator
+import sapienz.allison.disclab.wind.OpenMeteoWindSource
 import java.io.File
 
 /**
- * Hosts [MainScreen], [AimScreen], [GripScreen], [PlaybackScreen] and [SettingsScreen] and forwards
- * key, lifecycle and focus events to [MainViewModel].
+ * Hosts the places of the navigation bar, [MainScreen], [SettingsScreen] with the [ReadingsScreen], and
+ * [SavedThrowsScreen], and full-screen above them [AimScreen], [GripScreen], [PlaybackScreen] and
+ * [RoundPlaybackScreen]. Forwards key, lifecycle and focus events to [MainViewModel].
  */
 class MainActivity : ComponentActivity() {
     /**
      * ViewModel created with a [SensorRecorder], a [FileRecordingStore], the settings, an
      * [NsdEdgeFinder] and the [VibratorHaptics] on the application context, an [OkHttpThrowClient],
      * the installed app version, the device's model and Android version, the elapsedRealtimeNanos
-     * clock, and the build's cloud with an [Authenticator] that keeps its session in the app's
-     * no-backup files.
+     * clock, the build's cloud with an [Authenticator] that keeps its session in the app's
+     * no-backup files, a [FileEvaluationLog], and Open-Meteo's wind at the phone's approximate
+     * location.
      */
     private val viewModel: MainViewModel by viewModels {
         viewModelFactory {
@@ -86,6 +96,7 @@ class MainActivity : ComponentActivity() {
                         wifi = appContext.getSystemService(WifiManager::class.java),
                     ),
                     haptics = VibratorHaptics.of(appContext),
+                    notifier = AndroidNotifier(appContext),
                     app = AppInfo(
                         versionName = packageInfo.versionName.orEmpty(),
                         versionCode = PackageInfoCompat.getLongVersionCode(packageInfo),
@@ -102,6 +113,10 @@ class MainActivity : ComponentActivity() {
                         Authenticator(it, client, FileSessionStore(File(appContext.noBackupFilesDir, SESSION_FILE)))
                     },
                     saveStore = FileSaveStore(File(appContext.noBackupFilesDir, SAVES_FOLDER)),
+                    autoEdgeClient = client.forAutoEdge(),
+                    // Resolves the app-specific external files directory at each write.
+                    evaluationLog = FileEvaluationLog { appContext.getExternalFilesDir(null) },
+                    windSource = OpenMeteoWindSource(AndroidLocator(appContext), client),
                 )
             }
         }
@@ -121,6 +136,7 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(armed, step != null, calibrated) { holdWindow(armed, step != null, calibrated) }
                 if (step != null || state.aim != null) FrameTicks(onFrame = viewModel::onFrame)
                 val playback = state.playback
+                val roundPlayback = state.roundPlayback
                 if (step != null) {
                     when (step.kind) {
                         StepKind.AIM -> AimScreen(
@@ -136,6 +152,14 @@ class MainActivity : ComponentActivity() {
                             onCancel = viewModel::onStepCancel,
                         )
                     }
+                } else if (roundPlayback != null) {
+                    RoundPlaybackScreen(
+                        playback = roundPlayback,
+                        saves = state.saves.states,
+                        unit = state.rangeSettings.speedUnit,
+                        showTrail = state.rangeSettings.trail,
+                        onClose = viewModel::onRoundPlaybackClose,
+                    )
                 } else if (playback != null) {
                     PlaybackScreen(
                         computed = playback,
@@ -146,47 +170,110 @@ class MainActivity : ComponentActivity() {
                         showTrail = state.rangeSettings.trail,
                         onBack = viewModel::onPlaybackClose,
                         onNextThrow = viewModel::onNextThrow,
-                    )
-                } else if (state.settingsOpen) {
-                    SettingsScreen(
-                        settings = state.rangeSettings,
-                        cloudAvailable = state.cloudHost != null,
-                        onChange = viewModel::onRangeSettingsChange,
-                        onBack = viewModel::onSettingsClose,
-                    )
-                } else if (state.saved != null) {
-                    SavedThrowsScreen(
-                        state = state.saved!!,
-                        onOpen = viewModel::onSavedThrowOpen,
-                        onLoadAgain = viewModel::onSavedLoadAgain,
-                        onBack = viewModel::onSavedClose,
+                        onPlayRound = viewModel::onRoundPlay,
+                        onFinish = viewModel::onFinish,
                     )
                 } else {
-                    Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                        MainScreen(
-                            state = state,
-                            onSettings = viewModel::onSettingsOpen,
-                            onSavedThrows = viewModel::onSavedOpen,
-                            onCalibrate = viewModel::onCalibrate,
-                            onAimAgain = viewModel::onAimAgain,
-                            onArm = viewModel::onArm,
-                            onDisarm = viewModel::onDisarm,
-                            onEdgeAddressSave = viewModel::onEdgeAddressSave,
-                            onFindEdge = viewModel::onFindEdge,
-                            onPlay = viewModel::onPlaybackOpen,
-                            onSendAgain = viewModel::onSendAgain,
-                            onRetrySaves = viewModel::onRetrySaves,
-                            onExportEnabledChange = viewModel::onExportEnabledChange,
-                            onExport = viewModel::onExportLastRecording,
-                            onSendNewestExport = viewModel::onSendNewestExport,
-                            modifier = Modifier
-                                .padding(innerPadding)
-                                .consumeWindowInsets(innerPadding),
-                        )
+                    val phase = state.capture.phase
+                    Scaffold(
+                        modifier = Modifier.fillMaxSize(),
+                        bottomBar = {
+                            PlaceBar(
+                                place = state.place,
+                                // No place is left while a throw is recorded or finalized.
+                                enabled = phase == CapturePhase.Idle || phase == CapturePhase.Ready,
+                                savedAvailable = state.cloudHost != null,
+                                waiting = state.saves.pending,
+                                onChange = viewModel::onPlaceChange,
+                            )
+                        },
+                    ) { innerPadding ->
+                        val inside = Modifier
+                            .padding(innerPadding)
+                            .consumeWindowInsets(innerPadding)
+                        when (state.place) {
+                            Place.SETTINGS -> Settings(state, inside)
+                            Place.PLAY -> Play(state, inside)
+                            Place.SAVED -> state.saved?.let { saved ->
+                                SavedThrowsScreen(
+                                    state = saved,
+                                    saves = state.saves,
+                                    onRetrySaves = viewModel::onRetrySaves,
+                                    onOpen = viewModel::onSavedThrowOpen,
+                                    onOpenRound = viewModel::onSavedRoundOpen,
+                                    onShowMore = viewModel::onSavedShowMore,
+                                    onLoadAgain = viewModel::onSavedLoadAgain,
+                                    onBack = viewModel::onSavedClose,
+                                    modifier = inside,
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+
+    /** Shows the place to play with [state]. */
+    @Composable
+    private fun Play(state: MainUiState, modifier: Modifier) = MainScreen(
+        state = state,
+        onPlayHole = viewModel::onPlayHole,
+        onHolePowerChange = viewModel::onHolePowerChange,
+        onNewRound = viewModel::onNewRound,
+        onPlayRound = viewModel::onRoundPlay,
+        onCalibrate = viewModel::onCalibrate,
+        onAimAgain = viewModel::onAimAgain,
+        onWindChange = viewModel::onWindChange,
+        onWindRefused = viewModel::onWindRefused,
+        onWindRaise = viewModel::onWindRaise,
+        onArm = viewModel::onArm,
+        onDisarm = viewModel::onDisarm,
+        onPlay = viewModel::onPlaybackOpen,
+        onSendAgain = viewModel::onSendAgain,
+        modifier = modifier,
+    )
+
+    /** Shows the settings with [state], or the sensor readings opened from them. */
+    @Composable
+    private fun Settings(state: MainUiState, modifier: Modifier) {
+        if (state.readingsOpen) {
+            ReadingsScreen(state = state, onBack = viewModel::onReadingsClose, modifier = modifier)
+            return
+        }
+        SettingsScreen(
+            settings = state.rangeSettings,
+            cloudAvailable = state.cloudHost != null,
+            onChange = viewModel::onRangeSettingsChange,
+            onBack = viewModel::onSettingsClose,
+            modifier = modifier,
+            connection = {
+                Connection(
+                    address = state.edgeAddress,
+                    route = state.rangeSettings.route,
+                    edge = state.edge,
+                    cloudHost = state.cloudHost,
+                    signedInAs = state.signedInAs,
+                    search = state.search,
+                    onSave = viewModel::onEdgeAddressSave,
+                    onFind = viewModel::onFindEdge,
+                )
+            },
+            developerTools = {
+                DeveloperTools(
+                    state = state,
+                    onReadingsOpen = viewModel::onReadingsOpen,
+                    onExportEnabledChange = viewModel::onExportEnabledChange,
+                    onExport = viewModel::onExportLastRecording,
+                    onSendNewestExport = viewModel::onSendNewestExport,
+                    onEvaluationLabelChange = viewModel::onEvaluationLabelChange,
+                    onEvaluationAfterIdleChange = viewModel::onEvaluationAfterIdleChange,
+                    onCompareLastThrow = viewModel::onCompareLastThrow,
+                    onTimeReads = viewModel::onTimeReads,
+                    onEvaluationStop = viewModel::onEvaluationStop,
+                )
+            },
+        )
     }
 
     /**

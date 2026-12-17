@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 import time
 import urllib.error
@@ -127,6 +128,20 @@ def main(argv: list[str] | None = None) -> int:
     )
     if status != 200:
         return 1
+    wind = {"speedMps": 4.0, "fromDeg": 90.0, "measuredMps": 0.5}
+    status, windy, ms = call("POST", f"{base}/v1/throws", {**body, "wind": wind}, token)
+    blown = windy.get("flight") or {}
+    moved_m = math.dist(blown.get("landingM") or [0.0, 0.0], flight.get("landingM") or [0.0, 0.0])
+    check(
+        "throw in an east wind",
+        status == 200
+        and blown.get("wind") == wind
+        and (blown.get("calm") or {}).get("distanceM") == flight.get("distanceM")
+        and moved_m > 0.1,
+        status,
+        ms,
+        f"lands {moved_m:.1f} m from the calm throw" if status == 200 else (windy.get("error") or {}).get("reason", ""),
+    )
     throw_id = body["throwId"]
     save = save_body(throw_id, answer, tier)
     url = f"{base}/v1/results/{throw_id}"
@@ -142,10 +157,30 @@ def main(argv: list[str] | None = None) -> int:
     check("the list", status == 200 and throw_id in ids, status, ms, f"{len(ids)} result(s)")
     status, read, ms = call("GET", url, token=token)
     check("the read-back", status == 200 and read == save, status, ms)
+    hole_id = throw_id[:-1] + "2"
+    hole = {
+        "roundId": "cloud-smoke", "holeId": "flat-55", "holeVersion": 1, "throwNumber": 1, "lieBeforeM": [0.0, 0.0],
+        "lieAfterM": [21.4, 0.0], "penalty": False, "tapIn": False, "hitTimeS": None, "completed": False, "strokes": 1, "par": 3,
+    }
+    on_hole = {**save_body(hole_id, answer_on(answer, hole_id), tier), "mode": "hole", "powerMode": "approach", "hole": hole}
+    hole_url = f"{base}/v1/results/{hole_id}"
+    status, _, ms = call("PUT", hole_url, on_hole, token)
+    stored_hole = call("GET", hole_url, token=token)[1]
+    check("a throw on a hole", status == 200 and stored_hole == on_hole, status, ms)
+    status, listing, ms = call("GET", f"{base}/v1/results", token=token)
+    rounds = [row.get("hole", {}).get("roundId") for row in listing.get("results", []) if row["throwId"] == hole_id]
+    check("its round in the list", rounds == [hole["roundId"]], status, ms)
+    status, refused, ms = call("PUT", hole_url, {**on_hole, "mode": "range"}, token)
+    check("a hole on the range", status == 400, status, ms, (refused.get("error") or {}).get("kind", ""))
     status, second, _ = call("POST", SIGN_UP_URL.format(key=key), {"returnSecureToken": True})
     status, _, ms = call("GET", url, token=second.get("idToken"))
     check("another user's read", status == 404, status, ms)
     return 1 if failures else 0
+
+
+def answer_on(answer: dict, throw_id: str) -> dict:
+    """Returns the computed answer answer under throw_id."""
+    return {**answer, "throwId": throw_id}
 
 
 def save_body(throw_id: str, answer: dict, tier: str) -> dict:

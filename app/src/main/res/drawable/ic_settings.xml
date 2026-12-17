@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- The gear's eight teeth. -->
+    <path
+        android:pathData="M12,5V2.6M12,19V21.4M5,12H2.6M19,12H21.4M7.05,7.05L5.35,5.35M16.95,16.95L18.65,18.65M16.95,7.05L18.65,5.35M7.05,16.95L5.35,18.65"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round" />
+    <!-- The gear's ring around its hole. -->
+    <path
+        android:pathData="M6.7,12a5.3,5.3 0 1,0 10.6,0a5.3,5.3 0 1,0 -10.6,0z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="3.6" />
+</vector>

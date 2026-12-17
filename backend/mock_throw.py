@@ -5,8 +5,9 @@ the app's recordings folder, it is the file that the app's "Send newest export" 
 
 Usage:
     python backend/mock_throw.py PATH [--speed M_S] [--direction DEG] [--launch-angle DEG] [--bank DEG]
-                                      [--turn-rate RAD_S] [--clip M_S2]
+                                      [--turn-rate RAD_S] [--clip M_S2] [--id ID]
 
+With --id the recording has that ID, so that several mocks count as throws of their own.
 With --clip the accelerometer's range ends at that limit, which makes the mock a clipped throw; its
 power then comes from the turn rate.
 """
@@ -35,6 +36,7 @@ def main(argv: list[str] | None = None) -> None:
                         help="the turn about the vertical during the swing in rad/s, positive to the left (default: 0)")
     parser.add_argument("--clip", type=float, metavar="M_S2",
                         help="the accelerometer's range limit in m/s^2, which clips the samples (default: none)")
+    parser.add_argument("--id", metavar="ID", help="the recording's ID (default: the same for every mock)")
     args = parser.parse_args(argv)
     gesture = synthetic.Gesture(
         speed=args.speed, direction_deg=args.direction, launch_angle_deg=args.launch_angle, bank_deg=args.bank,
@@ -43,6 +45,8 @@ def main(argv: list[str] | None = None) -> None:
     recording = synthetic.recording(gesture, synthetic.calibration(gesture, aim_heading_deg=0.0))
     if args.clip is not None:
         recording = synthetic.clipped(recording, args.clip)
+    if args.id is not None:
+        recording["recordingId"] = args.id
     args.path.write_text(json.dumps(recording), encoding="utf-8")
     print(f"wrote {args.path}")
 

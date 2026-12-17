@@ -12,8 +12,11 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 
-/** Where a throw is computed: on the edge PC over the local network, or in the cloud. */
+/** Where a throw is computed: on the edge PC over the local network, in the cloud, or chosen per throw. */
 enum class Route {
+    /** The edge PC when it answers, else the cloud, with one fallback to the cloud per throw. */
+    AUTO,
+
     /** The edge PC at its found or typed address, without a token. */
     EDGE,
 

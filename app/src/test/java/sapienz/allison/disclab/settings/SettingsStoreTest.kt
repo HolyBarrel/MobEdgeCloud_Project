@@ -11,6 +11,8 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -75,10 +77,37 @@ class SettingsStoreTest {
     }
 
     @Test
-    fun withoutSavedRangeSettingsTheyAreTheDefaults() = runTest {
+    fun withoutSavedRangeSettingsTheyAreTheDefaultsWithTheAutoRoute() = runTest {
         val settings = store(Job()).rangeSettings.first()
 
-        assertEquals(RangeSettings(PowerMode.ENHANCED, SpeedUnit.MPS, trail = true, haptics = true, route = Route.EDGE), settings)
+        assertEquals(RangeSettings(PowerMode.ENHANCED, SpeedUnit.MPS, trail = true, haptics = true, route = Route.AUTO), settings)
+    }
+
+    @Test
+    fun theNotificationsSwitchIsSavedUnderItsOwnKeyAndOnByDefault() = runTest {
+        val first = Job()
+        assertTrue(store(first).rangeSettings.first().notifications)
+        first.cancelAndJoin()
+        val writer = Job()
+        store(writer).setRangeSettings(RangeSettings(notifications = false))
+        writer.cancelAndJoin()
+
+        val reader = Job()
+        assertFalse(store(reader).rangeSettings.first().notifications)
+        reader.cancelAndJoin()
+    }
+
+    @Test
+    fun aSavedRouteStaysWhatWasChosen() = runTest {
+        for (route in Route.entries) {
+            val writer = Job()
+            store(writer).setRangeSettings(RangeSettings(route = route))
+            writer.cancelAndJoin()
+
+            val reader = Job()
+            assertEquals(route, store(reader).rangeSettings.first().route)
+            reader.cancelAndJoin()
+        }
     }
 
     @Test

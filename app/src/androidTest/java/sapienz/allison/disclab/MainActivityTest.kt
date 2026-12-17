@@ -4,6 +4,8 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -26,10 +28,21 @@ class MainActivityTest {
     @Test
     fun armsAndCapturesAVolumeDownPress() {
         composeRule.onNodeWithText("DiscLab").assertExists()
+
+        // The hole shows its first throw, and the range hides it again.
+        composeRule.onNodeWithText("Hole").performClick()
+        composeRule.onNodeWithText("Throw 1:", substring = true).assertExists()
+        composeRule.onNodeWithText("Driving range").performClick()
+        composeRule.onNodeWithText("Throw 1:", substring = true).assertDoesNotExist()
+
+        // The settings hold the connection and lead to the sensor readings.
+        composeRule.onNodeWithText("Settings").performClick()
+        composeRule.onNodeWithText("Connection").assertExists()
+        composeRule.onNodeWithText("Sensor readings").performScrollTo().performClick()
         composeRule.onNodeWithText("No throws yet.").assertExists()
         composeRule.onNodeWithText("Sensors on", substring = true).assertExists()
         composeRule.onNodeWithText("while in the background: 0", substring = true).assertExists()
-        composeRule.onNodeWithText("Edge PC").assertExists()
+        composeRule.onNodeWithText("Play").performClick()
 
         composeRule.onNodeWithText("Arm capture").performClick()
         composeRule.onNodeWithText("Disarm").assertIsEnabled()
@@ -40,13 +53,20 @@ class MainActivityTest {
         val pressTime = SystemClock.uptimeMillis()
         sendVolumeDown(KeyEvent.ACTION_DOWN, pressTime)
         composeRule.onNodeWithText("Disarm").assertIsNotEnabled()
+        composeRule.onNodeWithText("Settings").assertIsNotEnabled()
         SystemClock.sleep(250)
         sendVolumeDown(KeyEvent.ACTION_UP, pressTime)
 
-        // The throw is captured when the tail ends.
+        // The throw is captured when the tail ends, and the capture is ready again.
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithText("Last throw: captured").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasText("Disarm") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.onNodeWithText("Disarm").performClick()
+        composeRule.onNodeWithText("Arm capture").assertExists()
+
+        composeRule.onNodeWithText("Settings").performClick()
+        composeRule.onNodeWithText("Sensor readings").performScrollTo().performClick()
+        composeRule.onNodeWithText("Last throw: captured").assertExists()
         composeRule.onNodeWithText("Held for", substring = true).assertExists()
         composeRule.onNodeWithText("format ${ThrowRecording.FORMAT_VERSION}", substring = true).assertExists()
         composeRule.onAllNodesWithText("samples", substring = true).onFirst().assertExists()
@@ -56,8 +76,7 @@ class MainActivityTest {
         composeRule.onAllNodesWithText("timestamps increasing: yes", substring = true).onFirst().assertExists()
         composeRule.onNodeWithText("Press and release inside every stream: yes").assertExists()
 
-        composeRule.onNodeWithText("Disarm").performClick()
-        composeRule.onNodeWithText("Arm capture").assertExists()
+        composeRule.onNodeWithText("Back").performClick()
 
         // The export button appears with the switch and writes the recording to a file.
         composeRule.onNodeWithText("Export last recording").assertDoesNotExist()

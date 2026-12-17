@@ -281,5 +281,77 @@ class TurnAndFadeTest(unittest.TestCase):
             self.assertAlmostEqual(1.0, math.sqrt(sum(c * c for c in normal)), delta=1e-12)
 
 
+# A flat right-handed backhand at a typical speed.
+DRIVE = flight.Launch((0.0, 0.0, 1.0), 21.0, 0.0, 8.0, -5.0, -60.0)
+
+
+def in_wind(launch: flight.Launch, speed: float, from_deg: float, disc: flight.Disc = flight.DRIVER) -> flight.Flight:
+    """Returns the flight of launch in a wind of speed m/s from from_deg."""
+    return flight.simulate(dataclasses.replace(launch, air=flight.air_velocity(speed, from_deg)), disc)
+
+
+class WindTest(unittest.TestCase):
+    def test_a_wind_moves_the_air_away_from_where_it_comes_from(self) -> None:
+        expected = {0.0: (-4.0, 0.0), 90.0: (0.0, 4.0), 180.0: (4.0, 0.0), 270.0: (0.0, -4.0)}
+        for from_deg, (x, y) in expected.items():
+            with self.subTest(from_deg):
+                air = flight.air_velocity(4.0, from_deg)
+                self.assertAlmostEqual(x, air[0], delta=1e-12)
+                self.assertAlmostEqual(y, air[1], delta=1e-12)
+                self.assertEqual(0.0, air[2])
+
+    def test_a_wind_of_zero_leaves_the_flight_exactly_as_in_calm_air(self) -> None:
+        self.assertEqual(flight.simulate(DRIVE), in_wind(DRIVE, 0.0, 123.0))
+
+    def test_a_flight_into_the_wind_is_a_faster_one_through_calm_air_carried_back(self) -> None:
+        level = dataclasses.replace(DRIVE, speed=18.0, launch_angle_deg=0.0)
+        windy = in_wind(level, 4.0, 0.0)
+        calm = flight.simulate(dataclasses.replace(level, speed=22.0))
+
+        self.assertEqual(windy.times_s[:-1], calm.times_s[:len(windy.times_s) - 1])
+        self.assertAlmostEqual(calm.flight_time_s, windy.flight_time_s, delta=1e-9)
+        for t, (x, y, z), (cx, cy, cz) in zip(windy.times_s, windy.positions, calm.positions):
+            self.assertAlmostEqual(cx - 4.0 * t, x, delta=1e-6)
+            self.assertAlmostEqual(cy, y, delta=1e-6)
+            self.assertAlmostEqual(cz, z, delta=1e-6)
+
+    def test_drag_alone_makes_a_headwind_shorten_the_flight_and_a_tailwind_lengthen_it(self) -> None:
+        calm = flight.simulate(DRIVE, DRAG_ONLY).distance_m
+
+        self.assertLess(in_wind(DRIVE, 5.0, 0.0, DRAG_ONLY).distance_m, calm - 0.5)
+        self.assertGreater(in_wind(DRIVE, 5.0, 180.0, DRAG_ONLY).distance_m, calm + 0.5)
+
+    def test_a_headwind_lifts_the_disc_longer_and_a_tailwind_drops_it_sooner(self) -> None:
+        calm = flight.simulate(DRIVE)
+        headwind, tailwind = in_wind(DRIVE, 3.0, 0.0), in_wind(DRIVE, 3.0, 180.0)
+
+        self.assertGreater(headwind.max_height_m, calm.max_height_m)
+        self.assertGreater(headwind.flight_time_s, calm.flight_time_s)
+        self.assertLess(tailwind.flight_time_s, calm.flight_time_s)
+
+    def test_an_east_wind_pushes_the_disc_left_and_a_west_wind_right(self) -> None:
+        calm = flight.simulate(DRIVE).landing[1]
+
+        self.assertGreater(in_wind(DRIVE, 3.0, 90.0).landing[1], calm + 1.0)
+        self.assertLess(in_wind(DRIVE, 3.0, 270.0).landing[1], calm - 1.0)
+
+    def test_the_wind_keeps_its_frame_when_the_throw_turns(self) -> None:
+        west = dataclasses.replace(DRIVE, heading_deg=90.0)
+
+        self.assertLess(in_wind(west, 3.0, 0.0).landing[0], flight.simulate(west).landing[0] - 1.0)
+        for launch, from_deg in ((west, 0.0), (DRIVE, 90.0)):
+            turned = in_wind(launch, 3.0, from_deg)
+            self.assertAlmostEqual(in_wind(DRIVE, 3.0, 90.0).distance_m, turned.distance_m, delta=1e-6)
+
+    def test_a_wind_that_is_not_finite_is_refused(self) -> None:
+        with self.assertRaisesRegex(ValueError, "not finite"):
+            flight.simulate(dataclasses.replace(DRIVE, air=(math.inf, 0.0, 0.0)))
+
+    def test_the_strongest_wind_still_lands_the_disc(self) -> None:
+        for from_deg in range(0, 360, 45):
+            with self.subTest(from_deg):
+                self.assertLess(in_wind(DRIVE, 50.0, from_deg).flight_time_s, flight.MAX_FLIGHT_S)
+
+
 if __name__ == "__main__":
     unittest.main()

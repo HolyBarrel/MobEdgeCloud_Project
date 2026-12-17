@@ -17,3 +17,8 @@ output "service_url" {
   description = "The service's address, once it exists."
   value       = one(google_cloud_run_v2_service.api[*].uri)
 }
+
+output "load_balancer_url" {
+  description = "The load balancer's address, while it exists; it answers once its certificate is active."
+  value       = local.balancers == 1 ? "https://${local.balancer_host}" : null
+}

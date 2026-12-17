@@ -1,5 +1,5 @@
 @startuml throw-flow
-title DiscLab: one throw on the driving range, end to end
+title DiscLab: one throw on the driving range or the hole, end to end
 
 skinparam shadowing false
 skinparam responseMessageBelowArrow true
@@ -11,7 +11,9 @@ participant "MainViewModel\n(state holder)" as ViewModel
 participant "SensorRecorder\n(sensor thread)" as Recorder
 participant "OkHttpThrowClient\n(HTTP)" as Client
 participant "Firebase Auth\n(sign-in)" as Auth
+participant "Open-Meteo\n(weather)" as Weather
 participant "server.py\n(edge PC)" as Server
+participant "load balancer\n(HTTPS)" as LB
 participant "server.py\n(Cloud Run)" as Cloud
 database "Firestore" as Store
 participant "PlaybackScreen\n(top-down view)" as Playback
@@ -20,7 +22,19 @@ participant "PlaybackScreen\n(top-down view)" as Playback
 ViewModel -> Server : NsdEdgeFinder: mDNS search for _disclab._tcp
 Server --> ViewModel : announcement: the PC's address and port
 note right of ViewModel : saved as the edge address
-ViewModel -> Cloud : PUT /v1/results/{throwId} for each save\nthat still waits on the phone
+opt Route: Auto
+  ViewModel -> Server : GET /v1/health (1 s to connect, 3 s in all)
+  Server --> ViewModel : 200: apiVersion 1, tier edge
+  note right of ViewModel : the edge PC is confirmed; while it doesn't answer,\nit is checked again once a minute
+end
+ViewModel -> LB : PUT /v1/results/{throwId} for each save\nthat still waits on the phone
+LB -> Cloud : forwards it
+
+== Local wind, when the player turns it on ==
+ViewModel -> ViewModel : AndroidLocator: the GPS receiver's place within 10 s,\nelse the network's
+ViewModel -> Weather : GET the current wind there, rounded to 0.01 degrees
+Weather --> ViewModel : the speed and the direction it comes from
+note right of ViewModel : kept for the whole session; without a place,\na network or an answer within 15 s the air stays calm
 
 == Press and release ==
 Player -> Activity : taps "Arm capture", presses volume-down
@@ -38,37 +52,50 @@ Recorder --> ViewModel : samples of each stream
 ViewModel -> ViewModel : build the recording (format 2)\nand its JSON text
 
 == Send ==
-ViewModel -> ViewModel : freeze the request: the recording,\nalpha 0, the knots, the tee and the route
+ViewModel -> ViewModel : freeze the request: the recording, alpha 0,\nthe knots, the wind when it is on, the route, and the tee,\nor on the hole the lie and the heading to the basket
 ViewModel -> Client : post(/v1/throws, request)
-note over ViewModel : SendState.Sending
-alt Route: Edge PC
-  Client -> Server : POST /v1/throws (no token)
-  Server -> Server : validate, estimate the release,\nmap the peak speed through the knots,\nsimulate the flight (20 ms samples)
+note over ViewModel : SendState.Sending; on Auto the edge PC\nwhen it is confirmed, else the cloud
+alt Route: Edge PC, or Auto with a confirmed edge PC
+  Client -> Server : POST /v1/throws (no token; on Auto 1 s to connect, 3 s in all)
+  Server -> Server : validate, estimate the release,\nmap the peak speed through the knots,\nsimulate the flight in the wind (20 ms samples)\nand, in a wind, once more without it
   Server --> Client : 200: release, flight, tier edge, server timings
-else Route: Cloud
+  opt Auto, and the edge PC can't be reached or doesn't answer in time
+    Client -> LB : the same frozen request, once, with the token
+    LB -> Cloud : forwards it
+    Cloud --> Client : 200: the answer, tier cloud
+    note over ViewModel : computed after a fallback, and a notification says\nthat the edge PC is lost; an answer of any status\nends the throw instead
+  end
+else Route: Cloud, or Auto without a confirmed edge PC
   Client -> Auth : anonymous sign-in or renewal (REST)
   Auth --> Client : ID token
-  Client -> Cloud : POST /v1/throws with the token
+  Client -> LB : POST /v1/throws with the token
+  LB -> Cloud : forwards it
   Cloud -> Cloud : check the token, then compute as the PC does
   Cloud --> Client : 200: the same answer, tier cloud
 end
 Client --> ViewModel : answer
+opt On the hole, once per throw ID
+  ViewModel -> ViewModel : Round.with(): one stroke, then the basket hit,\nthe penalty out of bounds, the tap-in or the next lie\nand, when the hole is finished, a notification with the score
+end
 ViewModel --> Activity : SendState.Computed: the result,\nthe round trip and the release-to-result time
 Activity --> Player : shows the distance, speeds, angles and timings
 
 == Save ==
-ViewModel -> ViewModel : the save body: the answer verbatim,\nthe session, the mode and the phone's figures;\nkept in pending-saves/ before it is sent
-alt Route: Edge PC
+ViewModel -> ViewModel : the save body: the answer verbatim,\nthe session, the mode, the phone's figures and,\non the hole, what the throw did there;\nkept in pending-saves/ before it is sent
+alt Route: Edge PC, or Auto with a confirmed edge PC
   ViewModel -> Server : PUT /v1/results/{throwId} with the token
-  Server -> Cloud : passes it on with the same token
-else Route: Cloud
-  ViewModel -> Cloud : PUT /v1/results/{throwId} with the token
+  Server -> LB : passes it on with the same token
+  LB -> Cloud : forwards it
+else Route: Cloud, or Auto without a confirmed edge PC
+  ViewModel -> LB : PUT /v1/results/{throwId} with the token
+  LB -> Cloud : forwards it
 end
 Cloud -> Store : create the result if it doesn't exist
 Cloud --> ViewModel : 200: the file is removed, "Saved"
 note over ViewModel, Cloud
   A failed connection, a timeout, a 429, 502, 503 or 504 leaves the save pending:
-  it is sent again at the start, with the next save and on "Retry saves".
+  it is sent again at the start, with the next save and on "Retry saves",
+  and a notification says when the saves that waited are in the cloud.
   A 400, 409 or 413 marks it as failed for good.
 end note
 
@@ -76,17 +103,18 @@ end note
 note over ViewModel, Server
   A refusal (422 or 400) shows its reason and is never sent again.
   A timeout, a failed connection or a 429, 502, 503 or 504 offers
-  "Send again", which sends the same frozen request by the same route.
+  "Send again", which sends the same frozen request to the tier tried last,
+  without a fallback. A forced route never switches tiers.
 end note
 
 == Playback ==
 Player -> Activity : taps "Play flight"
 Activity -> ViewModel : onPlaybackOpen()
 ViewModel --> Activity : uiState.playback
-Activity -> Playback : shows the range, the tee\nand the forward line
+Activity -> Playback : shows the range, the tee and the forward line,\nor the hole with its bounds and basket
 Player -> Playback : taps the range or Play
 Playback -> Playback : moves the disc by the sample times,\ninterpolated, and draws its path
-Playback --> Player : landing marker with the distance
+Playback --> Player : landing marker with the distance,\nand on the hole the score
 Player -> Playback : taps Replay
 Playback -> Playback : flies the same trajectory again
 note right of Playback : nothing is sent or saved again

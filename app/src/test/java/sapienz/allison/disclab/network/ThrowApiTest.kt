@@ -4,9 +4,11 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import sapienz.allison.disclab.wind.Wind
 
 /** Tests [ThrowApi]'s request body and answer decoding, and [EdgeAddress.parse], on mock JSON texts. */
 class ThrowApiTest {
@@ -49,10 +51,54 @@ class ThrowApiTest {
     }
 
     @Test
+    fun aThrowOnAHoleIsLaunchedFromItsLieTowardTheBasket() {
+        val body = ThrowApi.requestBody("mock-id", recordingJson, PowerMode.APPROACH, fromM = GroundPoint(41.2, -3.5), headingDeg = 14.25)
+
+        val json = Json.parseToJsonElement(body).jsonObject
+        assertEquals(Json.parseToJsonElement("""{"teeM":[41.2,-3.5],"forwardHeadingDeg":14.25,"releaseHeightM":1.0}"""), json["launch"])
+        assertEquals(Json.parseToJsonElement("[[0.0,0.0],[6.0,15.0]]"), json["power"]!!.jsonObject["knots"])
+    }
+
+    @Test
     fun theThrowIdIsAJsonString() {
         val body = ThrowApi.requestBody("a\"b\\c", "{}", PowerMode.ENHANCED)
 
         assertEquals(JsonPrimitive("a\"b\\c"), Json.parseToJsonElement(body).jsonObject["throwId"])
+    }
+
+    @Test
+    fun aRequestHoldsItsWindAndNoneInCalmAir() {
+        val windy = Json.parseToJsonElement(ThrowApi.requestBody("mock-id", recordingJson, PowerMode.ENHANCED, Wind(4.2, 315.0))).jsonObject
+
+        assertEquals(Json.parseToJsonElement("""{"speedMps":4.2,"fromDeg":315.0}"""), windy["wind"])
+        val calm = Json.parseToJsonElement(ThrowApi.requestBody("mock-id", recordingJson, PowerMode.ENHANCED)).jsonObject
+        assertEquals(calm, windy - "wind")
+    }
+
+    @Test
+    fun aRaisedWindIsSentAndReadBackWithItsMeasuredSpeed() {
+        val raised = Wind(10.0, 60.0, measuredMps = 0.8)
+        val wind = """{"speedMps":10.0,"fromDeg":60.0,"measuredMps":0.8}"""
+
+        val request = Json.parseToJsonElement(ThrowApi.requestBody("mock-id", recordingJson, PowerMode.ENHANCED, raised)).jsonObject
+        assertEquals(Json.parseToJsonElement(wind), request["wind"])
+        val answer = ThrowApi.decode(200, computed.replace("\"maxHeightM\":1.912}", "\"maxHeightM\":1.912,\"wind\":$wind}"), "mock-id")
+        assertEquals(raised, (answer as Answer.Computed).result.flight.wind)
+    }
+
+    @Test
+    fun aWindyAnswerIsDecodedWithItsWindAndItsPathWithoutIt() {
+        val windy = computed.replace(
+            "\"maxHeightM\":1.912}",
+            "\"maxHeightM\":1.912,\"wind\":{\"speedMps\":4.2,\"fromDeg\":315.0}," +
+                "\"calm\":{\"distanceM\":16.5,\"landingM\":[16.4,1.8],\"pathM\":[[0.0,0.0],[16.4,1.8]]}}",
+        )
+        fun flight(body: String) = (ThrowApi.decode(200, body, "mock-id") as Answer.Computed).result.flight
+
+        assertEquals(Wind(4.2, 315.0), flight(windy).wind)
+        assertEquals(CalmFlight(16.5, listOf(GroundPoint(0.0, 0.0), GroundPoint(16.4, 1.8))), flight(windy).calm)
+        assertNull(flight(computed).wind)
+        assertNull(flight(computed).calm)
     }
 
     @Test
@@ -157,12 +203,24 @@ class ThrowApiTest {
     }
 
     @Test
+    fun onlyAnEdgePcsHealthAnswerOfTheApisVersionConfirmsTheEdge() {
+        assertTrue(ThrowApi.isEdgeHealth(200, """{"apiVersion":1,"status":"ok","tier":"edge"}"""))
+        assertTrue(ThrowApi.isEdgeHealth(200, """{"apiVersion":1,"tier":"edge","build":"x"}"""))
+        assertFalse(ThrowApi.isEdgeHealth(200, """{"apiVersion":1,"status":"ok","tier":"cloud"}"""))
+        assertFalse(ThrowApi.isEdgeHealth(200, """{"apiVersion":2,"status":"ok","tier":"edge"}"""))
+        assertFalse(ThrowApi.isEdgeHealth(200, """{"status":"ok","tier":"edge"}"""))
+        assertFalse(ThrowApi.isEdgeHealth(503, """{"apiVersion":1,"status":"ok","tier":"edge"}"""))
+        assertFalse(ThrowApi.isEdgeHealth(200, "<html>Sign in to the Wi-Fi</html>"))
+    }
+
+    @Test
     fun anAddressIsAHostWithAnOptionalPort() {
         assertEquals(EdgeAddress("192.168.5.200", 8000), EdgeAddress.parse("192.168.5.200:8000"))
         assertEquals(EdgeAddress("10.0.2.2", 8000), EdgeAddress.parse(" 10.0.2.2 "))
         assertEquals(EdgeAddress("my-pc.local", 65_535), EdgeAddress.parse("my-pc.local:65535"))
         assertEquals("10.0.2.2:8000", EdgeAddress("10.0.2.2", 8000).toString())
         assertEquals("http://10.0.2.2:8000/v1/throws", EdgeAddress("10.0.2.2", 8000).throwsUrl)
+        assertEquals("http://10.0.2.2:8000/v1/health", EdgeAddress("10.0.2.2", 8000).healthUrl)
     }
 
     @Test

@@ -8,6 +8,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import sapienz.allison.disclab.hole.Hole
+import sapienz.allison.disclab.hole.HoleThrow
 
 /** Tests the save body, the result URLs, the description of an answer, and the decoding of a list and of a saved throw. */
 class ResultsApiTest {
@@ -58,6 +60,53 @@ class ResultsApiTest {
         assertEquals("realistic", json["powerMode"]!!.jsonPrimitive.content)
     }
 
+    /** A mock second throw of a round, from (41.2, -3.5), that hit the basket 1.32 s after its release. */
+    private val hit = HoleThrow(
+        roundId = "round-1", hole = Hole.FLAT_55, number = 2, lieBeforeM = GroundPoint(41.2, -3.5), lieAfterM = GroundPoint(55.0, 0.0),
+        penalty = false, tapIn = false, hitTimeS = 1.32, completed = true, strokes = 2,
+    )
+
+    @Test
+    fun aThrowOnAHoleIsSavedWithWhatItDidThere() {
+        val body = ResultsApi.saveBody("t-1", "s", PowerMode.APPROACH, client, computed, hit)
+        val json = Json.parseToJsonElement(body).jsonObject
+
+        assertEquals("hole", json["mode"]!!.jsonPrimitive.content)
+        assertEquals("approach", json["powerMode"]!!.jsonPrimitive.content)
+        assertEquals(
+            Json.parseToJsonElement(
+                """{"roundId":"round-1","holeId":"flat-55","holeVersion":1,"throwNumber":2,"lieBeforeM":[41.2,-3.5],"lieAfterM":[55.0,0.0],
+                "penalty":false,"tapIn":false,"hitTimeS":1.32,"completed":true,"strokes":2,"par":3}""",
+            ),
+            json["hole"],
+        )
+        assertTrue(body.endsWith(",\"result\":$computed}"))
+        // A throw that missed the basket names its missing hit, and one on the range has no hole.
+        val missed = ResultsApi.saveBody("t-1", "s", PowerMode.APPROACH, client, computed, hit.copy(hitTimeS = null))
+        assertEquals(JsonNull, Json.parseToJsonElement(missed).jsonObject["hole"]!!.jsonObject["hitTimeS"])
+        assertNull(Json.parseToJsonElement(ResultsApi.saveBody("t-1", "s", PowerMode.ENHANCED, client, computed)).jsonObject["hole"])
+    }
+
+    @Test
+    fun aSavedThrowOnAHoleIsReadBackWithItsStopAndScore() {
+        val saved = ResultsApi.decodeSaved(ResultsApi.saveBody("t-1", "s", PowerMode.APPROACH, client, computed, hit), "t-1")!!
+
+        assertEquals(hit, saved.hole)
+        assertEquals(PowerMode.APPROACH, saved.mode)
+        assertNull(ResultsApi.decodeSaved(ResultsApi.saveBody("t-1", "s", PowerMode.ENHANCED, client, computed), "t-1")!!.hole)
+    }
+
+    @Test
+    fun aSavedThrowOfAnUnknownHoleOrWithAHoleOutOfPlaceIsNull() {
+        val body = ResultsApi.saveBody("t-1", "s", PowerMode.APPROACH, client, computed, hit)
+
+        assertNull(ResultsApi.decodeSaved(body.replace("flat-55", "hilly-80"), "t-1"))
+        assertNull(ResultsApi.decodeSaved(body.replace("\"holeVersion\":1", "\"holeVersion\":2"), "t-1"))
+        assertNull(ResultsApi.decodeSaved(body.replace("\"mode\":\"hole\"", "\"mode\":\"range\""), "t-1"))
+        val range = ResultsApi.saveBody("t-1", "s", PowerMode.ENHANCED, client, computed)
+        assertNull(ResultsApi.decodeSaved(range.replace("\"mode\":\"range\"", "\"mode\":\"hole\""), "t-1"))
+    }
+
     @Test
     fun theResultUrlJoinsTheServerAndTheEncodedThrowId() {
         assertEquals("http://10.0.2.2:8000/v1/results/t-1", ResultsApi.resultUrl("http://10.0.2.2:8000", "t-1"))
@@ -76,8 +125,8 @@ class ResultsApiTest {
     }
 
     @Test
-    fun theListUrlAsksForTheNewest20() {
-        assertEquals("https://a.run.app/v1/results?limit=20", ResultsApi.listUrl("https://a.run.app/"))
+    fun theListUrlAsksForTheNewest50() {
+        assertEquals("https://a.run.app/v1/results?limit=50", ResultsApi.listUrl("https://a.run.app/"))
         assertEquals("http://10.0.2.2:8000/v1/results?limit=5", ResultsApi.listUrl("http://10.0.2.2:8000", 5))
     }
 
@@ -88,8 +137,20 @@ class ResultsApiTest {
         val list = ResultsApi.decodeList(body)!!
 
         assertEquals(listOf("t-2", "t-1"), list.map { it.throwId })
-        assertEquals(SavedSummary("t-2", "enhanced", "cloud", 54.5, 3.1, "2026-12-13T10:43:35.159Z"), list[0])
+        assertEquals(SavedSummary("t-2", "range", "enhanced", "cloud", 54.5, 3.1, "2026-12-13T10:43:35.159Z"), list[0])
         assertEquals(emptyList<SavedSummary>(), ResultsApi.decodeList("""{"apiVersion":1,"results":[]}"""))
+    }
+
+    @Test
+    fun aListedThrowOnAHoleHasItsPlaceInTheRound() {
+        val row = summary("t-3", "cloud", 8.1).replace("\"mode\":\"range\"", "\"mode\":\"hole\"")
+            .replace("\"createdAt\"", "\"hole\":{\"roundId\":\"round-1\",\"throwNumber\":3,\"strokes\":4,\"par\":3,\"completed\":true},\"createdAt\"")
+
+        val list = ResultsApi.decodeList("""{"apiVersion":1,"results":[$row,${summary("t-1", "edge", 44.8)}]}""")!!
+
+        assertEquals(SavedHole("round-1", throwNumber = 3, strokes = 4, par = 3, completed = true), list[0].hole)
+        assertEquals("hole", list[0].mode)
+        assertNull(list[1].hole)
     }
 
     @Test

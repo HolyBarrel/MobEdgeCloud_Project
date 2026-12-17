@@ -17,7 +17,7 @@ import json
 import math
 import threading
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol
+from typing import Annotated, Any, Literal, Protocol
 from urllib.parse import quote
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -29,6 +29,8 @@ MAX_SAVE_BYTES = 256_000
 # The number of results a list holds without a limit, and at most.
 DEFAULT_LIST_LIMIT = 20
 MAX_LIST_LIMIT = 50
+# The fields of a throw's hole object that the list answers.
+LISTED_HOLE_FIELDS = ("roundId", "throwNumber", "strokes", "par", "completed")
 # The OAuth scope of Firestore's REST API.
 DATASTORE_SCOPE = "https://www.googleapis.com/auth/datastore"
 # The time in s that a request to Firestore may take.
@@ -42,6 +44,9 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False, strict=True)
 
 
+Point = Annotated[list[float], Field(min_length=2, max_length=2)]
+
+
 class SaveClient(_Strict):
     """The phone's figures of a saved throw: its version, the route and the request's timings and sizes."""
 
@@ -53,14 +58,41 @@ class SaveClient(_Strict):
     responseBytes: int = Field(ge=0)
 
 
+class HoleSave(_Strict):
+    """What a throw did in a round on a hole, as the phone's rules scored it.
+
+    The round and the hole are named by their IDs and the hole's version. The lies before and after
+    the throw are [x, y] in m. hitTimeS is the time in s after the release at which the disc hit the
+    basket, or None. strokes are the round's after the throw, with penalties and the tap-in, and par
+    is the hole's. The server doesn't know the holes, so it checks the shape only.
+    """
+
+    roundId: str = Field(min_length=1, max_length=100)
+    holeId: str = Field(min_length=1, max_length=100)
+    holeVersion: int = Field(ge=1)
+    throwNumber: int = Field(ge=1)
+    lieBeforeM: Point
+    lieAfterM: Point
+    penalty: bool
+    tapIn: bool
+    hitTimeS: float | None = Field(default=..., ge=0.0)
+    completed: bool
+    strokes: int = Field(ge=1)
+    par: int = Field(ge=1)
+
+
 class SaveBody(_Strict):
-    """The save body of a computed throw: its IDs, mode, power mode, the phone's figures and the throw API's answer."""
+    """The save body of a computed throw: its IDs, mode, power mode, the phone's figures and the throw API's answer.
+
+    A throw on a hole also holds what it did there, and a throw on the range doesn't.
+    """
 
     throwId: str = Field(min_length=1, max_length=100)
     sessionId: str = Field(min_length=1, max_length=100)
-    mode: Literal["range"]
-    powerMode: Literal["enhanced", "realistic"]
+    mode: Literal["range", "hole"]
+    powerMode: Literal["enhanced", "realistic", "approach"]
     client: SaveClient
+    hole: HoleSave | None = None
     result: dict[str, Any]
 
     @field_validator("result")
@@ -81,6 +113,13 @@ class SaveBody(_Strict):
         """Returns the body when its result is that of its throw and raises ValueError otherwise."""
         if self.result.get("throwId") != self.throwId:
             raise ValueError("the result's throwId is not the body's")
+        return self
+
+    @model_validator(mode="after")
+    def _hole_with_its_mode(self) -> SaveBody:
+        """Returns the body when it has a hole exactly in the hole mode and raises ValueError otherwise."""
+        if (self.mode == "hole") != (self.hole is not None):
+            raise ValueError("a throw has a hole object in the mode hole, and only there")
         return self
 
     def summary_fields(self) -> dict[str, Any]:
@@ -116,8 +155,12 @@ class StoredResult:
     summary: dict[str, Any]
 
     def summary_json(self, throw_id: str) -> dict[str, Any]:
-        """Returns the result's summary as the list answers it."""
-        return {"throwId": throw_id, **self.summary, "createdAt": self.created_at}
+        """Returns the result's summary as the list answers it, with the round of a throw on a hole from its body."""
+        listed = {"throwId": throw_id, **self.summary, "createdAt": self.created_at}
+        if self.summary.get("mode") == "hole":
+            hole = json.loads(self.body)["hole"]
+            listed["hole"] = {name: hole[name] for name in LISTED_HOLE_FIELDS}
+        return listed
 
 
 def stored_result(body: bytes, parsed: SaveBody, now: datetime.datetime) -> StoredResult:

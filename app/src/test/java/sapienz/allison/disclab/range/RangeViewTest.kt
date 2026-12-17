@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import sapienz.allison.disclab.network.FlightSample
+import sapienz.allison.disclab.network.GroundPoint
 import kotlin.math.abs
 
 /** Tests [RangeView] on a canvas of 1000 by 1600 px and mock flights. */
@@ -70,7 +71,7 @@ class RangeViewTest {
 
     @Test
     fun aFlightThatTheWidthLimitsKeepsItsScaleWithATopInset() {
-        val sideways = Trajectory(listOf(FlightSample(0.0, 0.0, 0.0, 1.0), FlightSample(1.5, 30.0, 20.0, 0.0)))
+        val sideways = Trajectory(listOf(FlightSample(0.0, 0.0, 0.0, 1.0), FlightSample(1.5, 30.0, 40.0, 0.0)))
 
         assertEquals(1000f / 44f, RangeView(1000f, 1600f, sideways).pxPerM, 1e-4f)
         assertEquals(1000f / 44f, RangeView(1000f, 1600f, sideways, topInsetPx = 200f).pxPerM, 1e-4f)
@@ -88,5 +89,60 @@ class RangeViewTest {
         assertEquals((0..view.topM.toInt() / 10).map { it * 10.0 }, view.gridAcrossM())
         assertTrue(view.gridAlongM().containsAll(listOf(-10.0, 10.0)))
         assertTrue(view.gridAlongM().none { it == 0.0 || abs(it) > view.sideM })
+    }
+
+    @Test
+    fun thePathWithoutTheWindFitsTheCanvasBesideTheFlight() {
+        val calm = Trajectory(listOf(FlightSample(0.0, 0.0, 0.0, 0.0), FlightSample(1.4, 40.0, -25.0, 0.0)))
+        val both = RangeView(1000f, 1600f, leftThrow, calm = calm)
+
+        for (point in (leftThrow.samples + calm.samples).map { both.toScreen(it.xM, it.yM) }) {
+            assertTrue(point.x in 0f..1000f && point.y in 0f..1600f)
+        }
+        assertEquals(1000f / 37f, both.pxPerM, 1e-4f)
+        assertTrue(view.pxPerM > both.pxPerM)
+    }
+
+    @Test
+    fun aThrowFarToOneSideMovesTheForwardLineAndUsesTheWholeCanvas() {
+        val right = RangeView(1000f, 1600f, Trajectory(listOf(FlightSample(0.0, 0.0, 0.0, 1.0), FlightSample(2.0, 40.0, -44.0, 0.0))))
+
+        assertEquals(1000f / 48f, right.pxPerM, 1e-4f)
+        // The tee and the landing lie one margin from the canvas's sides.
+        assertEquals(RangeView.MARGIN_M * right.pxPerM, right.toScreen(0.0, 0.0).x.toDouble(), 1e-2)
+        assertEquals(1000f - RangeView.MARGIN_M.toFloat() * right.pxPerM, right.toScreen(40.0, -44.0).x, 1e-2f)
+    }
+
+    @Test
+    fun onAHoleTheViewFitsTheFlightAndTheBasketInPlaceOfTheRange() {
+        // A short putt from 5 m before the basket shows those meters, not the 50 m back to the tee.
+        val putt = Trajectory(listOf(FlightSample(0.0, 50.0, 1.0, 1.0), FlightSample(0.5, 53.0, 0.5, 0.0)))
+        val near = RangeView(1000f, 1600f, putt, basketM = GroundPoint(55.0, 0.0))
+
+        assertEquals(48.0, near.bottomM, 1e-9)
+        assertEquals(1000f / 14f, near.pxPerM, 1e-4f)
+        assertTrue(near.topM >= 57.0)
+        // A throw from behind the basket shows both ends too.
+        val back = Trajectory(listOf(FlightSample(0.0, 80.0, 0.0, 1.0), FlightSample(1.0, 70.0, 3.0, 0.0)))
+        val behind = RangeView(1000f, 1600f, back, basketM = GroundPoint(55.0, 0.0))
+        assertEquals(53.0, behind.bottomM, 1e-9)
+        assertTrue(behind.topM >= 82.0)
+    }
+
+    @Test
+    fun onAHoleTheViewMovesSidewaysOnlyAsFarAsTheThrowNeeds() {
+        val basket = GroundPoint(55.0, 0.0)
+        // The height limits the scale of a drive from the tee, so the tee's line stays in the middle.
+        val drive = RangeView(1000f, 1600f, Trajectory(listOf(FlightSample(0.0, 0.0, 0.0, 1.0), FlightSample(2.0, 48.0, 6.0, 0.0))), basketM = basket)
+        assertEquals(0.0, drive.middleM, 1e-9)
+        assertEquals(500f, drive.toScreen(0.0, 0.0).x, 1e-3f)
+
+        // The width limits one that lands 46 m to the left, and the 50 m it needs fill the canvas.
+        val out = RangeView(1000f, 1600f, Trajectory(listOf(FlightSample(0.0, 36.0, 6.0, 1.0), FlightSample(3.0, 70.0, 46.0, 0.0))), basketM = basket)
+        assertEquals(1000f / 50f, out.pxPerM, 1e-4f)
+        assertEquals(960f, out.toScreen(55.0, 0.0).x, 1e-2f)
+        assertEquals(40f, out.toScreen(70.0, 46.0).x, 1e-2f)
+        assertTrue(out.gridAlongM().containsAll(listOf(10.0, 20.0, 30.0, 40.0)))
+        assertTrue(out.gridAlongM().none { it < -2.0 })
     }
 }

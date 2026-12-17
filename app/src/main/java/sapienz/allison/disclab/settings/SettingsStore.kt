@@ -46,6 +46,7 @@ class PreferencesSettingsStore(private val dataStore: DataStore<Preferences>) : 
             trail = it[TRAIL] ?: defaults.trail,
             haptics = it[HAPTICS] ?: defaults.haptics,
             route = Route.entries.firstOrNull { route -> route.name == it[ROUTE] } ?: defaults.route,
+            notifications = it[NOTIFICATIONS] ?: defaults.notifications,
         )
     }
 
@@ -60,6 +61,7 @@ class PreferencesSettingsStore(private val dataStore: DataStore<Preferences>) : 
             it[TRAIL] = settings.trail
             it[HAPTICS] = settings.haptics
             it[ROUTE] = settings.route.name
+            it[NOTIFICATIONS] = settings.notifications
         }
     }
 
@@ -81,6 +83,9 @@ class PreferencesSettingsStore(private val dataStore: DataStore<Preferences>) : 
 
         /** Key of the route's name. */
         val ROUTE = stringPreferencesKey("route")
+
+        /** Key of whether notifications are posted. */
+        val NOTIFICATIONS = booleanPreferencesKey("notifications")
     }
 }
 

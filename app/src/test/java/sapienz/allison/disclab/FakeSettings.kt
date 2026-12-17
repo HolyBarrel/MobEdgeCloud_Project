@@ -1,17 +1,18 @@
 package sapienz.allison.disclab
 
 import kotlinx.coroutines.flow.MutableStateFlow
+import sapienz.allison.disclab.network.Route
 import sapienz.allison.disclab.settings.RangeSettings
 import sapienz.allison.disclab.settings.SettingsStore
 
 /**
  * Mock [SettingsStore] that keeps the edge address in [address], [initialAddress] at first, and the
- * range's settings in [range], [initialRange] at first. Each saved range setting is added to
+ * range's settings in [range], [initialRange] at first, which by default force the edge route. Each saved range setting is added to
  * [writes], and it reaches [range] only while [emitsWrites], as a store that hasn't emitted yet.
  */
 class FakeSettings(
     initialAddress: String = "",
-    initialRange: RangeSettings = RangeSettings(),
+    initialRange: RangeSettings = RangeSettings(route = Route.EDGE),
     private val emitsWrites: Boolean = true,
 ) : SettingsStore {
     /** The saved edge address. */
